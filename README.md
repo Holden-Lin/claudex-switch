@@ -10,10 +10,6 @@
 
 **语言 / Languages:** [中文](./README.md) | [English](./README.en.md)
 
-![claudex-switch 功能概览：一个入口，按别名选择 Claude Code / Codex / OpenCode Go 账号](./docs/media/hero.png)
-
-**🎬 60 秒看懂：** [中文解说视频](./docs/media/claudex-switch-explainer-zh-60s.mp4) · [English explainer](./docs/media/claudex-switch-explainer-en-60s.mp4)
-
 ---
 
 ## 💡 它解决什么痛点？

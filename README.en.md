@@ -10,10 +10,6 @@
 
 **Languages:** [中文](./README.md) | [English](./README.en.md)
 
-![claudex-switch feature overview: one entry point, pick a Claude Code / Codex / OpenCode Go account by alias](./docs/media/hero.png)
-
-**🎬 Get it in 60 seconds:** [English explainer](./docs/media/claudex-switch-explainer-en-60s.mp4) · [中文解说视频](./docs/media/claudex-switch-explainer-zh-60s.mp4)
-
 ---
 
 ## 💡 What Pain Points Does It Solve?
