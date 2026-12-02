@@ -1,9 +1,18 @@
 # claudex-switch
 
+[![Release](https://img.shields.io/github/v/release/Holden-Lin/claudex-switch?style=flat-square)](https://github.com/Holden-Lin/claudex-switch/releases/latest)
+[![License: MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-blue?style=flat-square)](./LICENSE)
+![Platforms: macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey?style=flat-square)
+[![Built with Bun](https://img.shields.io/badge/built%20with-Bun-f9f1e1?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
+
 > **告别多账号管理的繁琐与撕裂。**  
 > 一款专为 Claude Code、Codex 和 OpenCode Go 打造的本地 CLI 多账号管理工具与实时额度看板。
 
 **语言 / Languages:** [中文](./README.md) | [English](./README.en.md)
+
+![claudex-switch 功能概览：一个入口，按别名选择 Claude Code / Codex / OpenCode Go 账号](./docs/media/hero.png)
+
+**🎬 60 秒看懂：** [中文解说视频](./docs/media/claudex-switch-explainer-zh-60s.mp4) · [English explainer](./docs/media/claudex-switch-explainer-en-60s.mp4)
 
 ---
 
@@ -81,6 +90,12 @@ Claude 用量 API 返回 Fable 专属周窗口时，追加 `fable 58% Sun16`（�
   ```bash
   claudex-switch personal
   ```
+
+---
+
+## 🔎 运行模式细节与注意事项
+
+以下是 `--run`、代理账号与设置行为的补充说明，快速上手只需要上面 3 步。
 
 `claudex-switch add <alias>` 支持 WorkBuddy（国际版 / 国内版）、Antigravity 和 Cursor。保存后的 AGY 别名运行 `claudex-switch <alias> --run`，会直接打开该账号的独立原生 `agy` profile。首次使用时在 `agy` 的 Google OAuth 界面选对账号，之后沿用该目录的登录、设置和会话。用 `/usage` 看订阅额度，用 `/model` 保存原生默认模型，或用 `--model gemini-4-neon xhigh` 指定本次模型。原生 profile 的目录与文件凭据选项已在 agy 1.5.17 验证，属于未公开接口。
 
