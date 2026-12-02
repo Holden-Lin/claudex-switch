@@ -140,6 +140,8 @@ Antigravity 首次确认代理使用风险后打开浏览器登录。WorkBuddy /
 claudex-switch refresh <alias>
 ```
 
+Antigravity 的 `refresh agy` 打开与 `agy --run` 相同的原生账号目录。按提示完成登录后退出 agy，下次启动沿用该登录。Claude Code 代理使用独立凭据，需要刷新代理时运行 `claudex-switch refresh agy --cliproxy claudecode`。已登录的原生账号无需退出或清除登录。
+
 ---
 
 ## 📖 常用命令速查
@@ -152,7 +154,7 @@ claudex-switch refresh <alias>
 | `claudex-switch <alias>` | `use` | 切换全局生效的默认账号（含本机 CLIProxyAPI 账号） |
 | `claudex-switch add <alias>` | - | 添加新账号（支持 OAuth 登录 / API Key / 中转站） |
 | `claudex-switch import` | - | 从 `claude-switch` / `codex-auth` 一键导入旧账号 |
-| `claudex-switch refresh <alias>` | - | 重新登录并刷新该账号过期的凭据快照 |
+| `claudex-switch refresh <alias> [--cliproxy claudecode]` | - | 重新登录；AGY 默认刷新原生登录，带 `--cliproxy claudecode` 刷新代理登录 |
 | `claudex-switch webconfig` | - | 打开本地可视化配置网页，批量管理账号与模型 |
 | `claudex-switch model <alias> <model>` | - | 修改指定账号的默认模型 |
 | `claudex-switch rename <old> <new>` | - | 重命名账号别名 |

@@ -48,7 +48,7 @@ const HELP = `
     claudex-switch model <alias> <model>  Update an account's default model (Claude: 5.5, sonnet5, fable; Codex: astra → gpt-6.2-astra, sol → gpt-6.2-sol, terra → gpt-6.1-terra, luna; OpenCode: provider/model)
     claudex-switch remove <alias>      Remove an alias only
     claudex-switch purge <alias>       Delete an account and all linked aliases
-    claudex-switch refresh <alias>     Refresh and resave an account login
+    claudex-switch refresh <alias> [--cliproxy claudecode]  Refresh a login (AGY defaults to native)
     claudex-switch doctor <alias> [--live] [--restart] [--binary <path>]  Check or update this account's local provider proxy (Antigravity / WorkBuddy / Cursor)
     claudex-switch webconfig [--port <n>] [--no-open]  Open the local config UI
     claudex-switch current             Show active accounts
@@ -263,7 +263,7 @@ async function main(): Promise<void> {
       }
     }
 
-    if (args.includes("--cliproxy") && !jsonListCommand) {
+    if (args.includes("--cliproxy") && !jsonListCommand && command !== "refresh") {
       const runFlag = command === "use" ? args[1] : args[0];
       if (!isRunFlag(runFlag)) {
         error("--cliproxy can only be used with --run.");
@@ -385,13 +385,13 @@ async function main(): Promise<void> {
         break;
 
       case "refresh":
-        if (!args[0]) {
+        if (!args[0] || !(args.length === 1 || args.length === 3 && args[1] === "--cliproxy" && args[2] === "claudecode")) {
           console.error(
-            chalk.red("\n  Usage: claudex-switch refresh <alias>\n"),
+            chalk.red("\n  Usage: claudex-switch refresh <alias> [--cliproxy claudecode]\n"),
           );
           process.exit(1);
         }
-        await refresh(args[0]);
+        await refresh(args[0], { cliproxy: args.length === 3 });
         break;
 
       case "doctor": {

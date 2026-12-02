@@ -1,0 +1,5 @@
+$ bun build ./src/index.ts --target node --outfile ./dist/claudex-switch.js
+Bundled 121 modules in 9ms
+
+  claudex-switch.js  0.84 MB  (entry point)
+

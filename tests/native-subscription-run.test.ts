@@ -7,6 +7,7 @@ import { saveAliases } from "../src/alias/store";
 import { claudeProfileDir, cliProxyAPIProfileDir } from "../src/lib/paths";
 import { saveLocalCLIProxyAPIProfile } from "../src/providers/claude/profiles";
 import { initializeManagedCLIProxyAPI, stopManagedCLIProxyAPI } from "../src/providers/cliproxyapi/managed";
+import { NATIVE_AGY_TOKEN_FILE } from "../src/providers/cliproxyapi/native-antigravity";
 import type { LocalCLIProxyAPIProfileData } from "../src/types";
 import { resetTestHome, TEST_HOME } from "./helpers";
 
@@ -39,6 +40,13 @@ function run(args: string[], preload?: string) {
   return spawnSync(process.execPath, [preload ?? "src/index.ts", "workbuddy", ...args], {
     cwd: process.cwd(), encoding: "utf8", input: "", timeout: 30_000,
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDEX_DISABLE_AUTO_UPDATE: "1", NO_COLOR: "1", CLAUDEX_FAKE_MODELS: profile.upstream === "antigravity" ? "claude-opus-5-5-high,claude-sonnet-5-5-high" : "hy4free" },
+  });
+}
+
+function refreshNative(args: string[] = [], env: NodeJS.ProcessEnv = {}, entryPoint = "src/index.ts") {
+  return spawnSync(process.execPath, [entryPoint, "refresh", "workbuddy", ...args], {
+    cwd: process.cwd(), encoding: "utf8", timeout: 30_000,
+    env: { ...process.env, ...env, PATH: `${bin}:${process.env.PATH}`, CLAUDEX_DISABLE_AUTO_UPDATE: "1", NO_COLOR: "1" },
   });
 }
 
@@ -89,11 +97,84 @@ test("Antigravity starts the native OAuth profile even without a proxy login or 
   expect(await Bun.file(join(cliProxyAPIProfileDir(profile.profileId), "state.json")).exists()).toBe(false);
 });
 
+test.each(["src/index.ts", "dist/claudex-switch.js"])("Antigravity refresh establishes the same native login used by the next run, preserving the proxy credential (%s)", async (entryPoint) => {
+  await seed("antigravity");
+  const authDir = join(cliProxyAPIProfileDir(profile.profileId), "auth");
+  await mkdir(authDir, { recursive: true });
+  const proxyFile = join(authDir, "fixture.json");
+  await writeFile(proxyFile, "proxy-login-unchanged");
+  await writeFile(join(bin, "agy"), `#!/usr/bin/env bun
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+const args = process.argv.slice(2);
+const dir = join(args[args.indexOf("--gemini_dir") + 1], args[args.indexOf("--app_data_dir") + 1]);
+const file = join(dir, ${JSON.stringify(NATIVE_AGY_TOKEN_FILE)});
+if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== "1") process.exit(9);
+if (Object.keys(process.env).some(key => key.startsWith("AGY_LLM_GATEWAY_")) || process.env.AGY_ADC_AUTH) process.exit(10);
+if (args.includes("-p")) {
+  console.log((await readFile(file, "utf8")) === "fixture-native-login" ? "already logged in" : "not logged in");
+} else {
+  await mkdir(dir, { recursive: true });
+  await writeFile(file, "fixture-native-login");
+}
+`, { mode: 0o755 });
+  const result = refreshNative([], { AGY_LLM_GATEWAY_API_KEY: "fixture-gateway", AGY_ADC_AUTH: "true", AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "0" }, entryPoint);
+  expect({ status: result.status, error: result.stderr }).toEqual({ status: 0, error: "" });
+  expect(result.stdout).toContain("native login is ready");
+  const next = run(["--run", "--model", "gemini-4-neon-xhigh", "-p", "hello"], entryPoint);
+  expect({ status: next.status, error: next.stderr }).toEqual({ status: 0, error: "" });
+  expect(next.stdout).toContain("already logged in");
+  expect(await readFile(proxyFile, "utf8")).toBe("proxy-login-unchanged");
+});
+
+test.each([0, 1])("Antigravity refresh does not claim a login when agy exits %i without saving one", async (code) => {
+  await seed("antigravity");
+  await writeFile(join(bin, "agy"), `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
+  const result = refreshNative();
+  expect(result.status).toBe(1);
+  expect(result.stdout + result.stderr).not.toContain("native login is ready");
+  expect(result.stdout + result.stderr).toContain("claudex-switch refresh workbuddy");
+});
+
+test("Antigravity cancelled native refresh leaves both saved logins intact", async () => {
+  await seed("antigravity");
+  const directory = join(claudeProfileDir("subscription"), "agy-native", "antigravity-cli");
+  await mkdir(directory, { recursive: true });
+  const tokenFile = join(directory, NATIVE_AGY_TOKEN_FILE);
+  await writeFile(tokenFile, "existing-native-login");
+  const authDir = join(cliProxyAPIProfileDir(profile.profileId), "auth");
+  await mkdir(authDir, { recursive: true });
+  const proxyFile = join(authDir, "fixture.json");
+  await writeFile(proxyFile, "existing-proxy-login");
+  await writeFile(join(bin, "agy"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  expect(refreshNative().status).toBe(1);
+  expect(await readFile(tokenFile, "utf8")).toBe("existing-native-login");
+  expect(await readFile(proxyFile, "utf8")).toBe("existing-proxy-login");
+});
+
+test("Antigravity explicit proxy refresh retains the proxy identity check and never opens native agy", async () => {
+  await seed("antigravity");
+  const result = refreshNative(["--cliproxy", "claudecode"]);
+  expect(result.status).toBe(1);
+  expect(result.stderr + result.stdout).toContain("no saved identity fingerprint");
+  expect(result.stdout).not.toContain("agy argument:");
+  expect(result.stdout).not.toContain("Opening Antigravity native login");
+});
+
+test.each([["--cliproxy", "unknown"], ["--ignored"]])("refresh rejects unsupported options %j", async (...args) => {
+  await seed("antigravity");
+  const result = refreshNative(args);
+  expect(result.status).toBe(1);
+  expect(result.stderr + result.stdout).toContain("Usage: claudex-switch refresh");
+  expect(result.stdout).not.toContain("agy argument:");
+});
+
 test("Antigravity consumes repeated --run flags, preserves native arguments and normalizes model effort without consulting the proxy catalog", async () => {
   await seed("antigravity");
   await inspectNativeAgy();
   for (const spelling of [
     ["--model", "gemini-4-neon", "xhigh"],
+    ["--model", "gemini-4-neon-xhigh"],
     ["--model", "gemini-4-neon xhigh"],
     ["--model", "gemini-4-neon-high", "--effort", "xhigh"],
     ["--model=gemini-4-neon-xhigh"],

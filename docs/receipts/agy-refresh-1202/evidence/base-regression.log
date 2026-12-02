@@ -1,0 +1,48 @@
+$ bun test tests/home-isolation.test.ts
+bun test v1.4.5 (a7733435c)
+
+tests/home-isolation.test.ts:
+(pass) home isolation > paths follow a CLAUDEX_TEST_HOME set after import [21.51ms]
+106 |         process.execPath,
+107 |         [join(repo, "tests/fixtures/import-then-set-home.ts"), probeHome],
+108 |         { cwd: repo, env, encoding: "utf-8" },
+109 |       );
+110 |       expect(result.status).toBe(0);
+111 |       expect(await listFiles(standInRealHome)).toEqual([]);
+                                                     ^
+error: expect(received).toEqual(expected)
+
+- []
++ [
++   "Library",
++   "Library/Caches",
++   "Library/Caches/bun",
++   "Library/Caches/bun/@t@",
++   "Library/Caches/bun/@t@/21597b5dbc109c2f.pile",
++   "Library/Caches/bun/@t@/5ff4fc9b7acc2236.pile",
++   "Library/Caches/bun/@t@/81afa8981092320d.pile",
++   "Library/Caches/bun/@t@/8d609a8d80fbb1a3.pile",
++   "Library/Caches/bun/@t@/a8c13bc58adb2ad0.pile",
++   "Library/Caches/bun/@t@/c9d74d15626b552c.pile",
++ ]
+
+- Expected  - 1
++ Received  + 12
+
+      at <anonymous> (/private/tmp/cx-agy-base-jd7c5x/tests/home-isolation.test.ts:111:48)
+(fail) home isolation > incident probe (import stores, then set HOME) writes only the probe home [42.70ms]
+(pass) home isolation > a test run never resolves paths to the real home [0.60ms]
+(pass) home isolation > NODE_ENV=test with the real HOME is refused before any path is used [27.38ms]
+(pass) home isolation > a store write aimed at the real home is refused and nothing is written [1.07ms]
+(pass) store backups > aliases.json is copied before an alias change, not before a no-op rewrite [2.02ms]
+(pass) store backups > registry usage refreshes do not rotate backups out; account changes do [10.44ms]
+(pass) store backups > an unchanged store is still copied once a day [2.15ms]
+(pass) store backups > keeps only the newest 20 backups [10.61ms]
+claudex-switch: could not back up /var/folders/fn/5_k1xj3x045b0kl0q5z7ctrw0000gn/T/claudex-switch-test-home-2Z3xxA/.claudex-switch/aliases.json before writing: EEXIST: file already exists, mkdir '/var/folders/fn/5_k1xj3x045b0kl0q5z7ctrw0000gn/T/claudex-switch-test-home-2Z3xxA/.claudex-switch/backups/aliases'
+(pass) store backups > a failed backup does not block the store write [3.24ms]
+
+ 9 pass
+ 1 fail
+ 24 expect() calls
+Ran 10 tests across 1 file. [136.00ms]
+error: script "test" exited with code 1

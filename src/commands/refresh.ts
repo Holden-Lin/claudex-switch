@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import { stat } from "node:fs/promises";
 import chalk from "chalk";
 import { CLI_PROXY_API_UPSTREAMS } from "../providers/cliproxyapi/upstreams";
 import { findAlias, loadAliases, updateAlias } from "../alias/store";
@@ -17,6 +18,7 @@ import {
   updateLocalCLIProxyAPIProfileIdentity,
 } from "../providers/claude/profiles";
 import { runManagedCLIProxyAPILogin } from "../providers/cliproxyapi/managed";
+import { prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
 import { isSubscriptionUpstream } from "../providers/subscription-plugins";
 import {
   decodeIdToken,
@@ -48,7 +50,7 @@ import { resolveOpenCodeV2Key } from "./opencode-key";
 import { loginOpenCodeConsole } from "../providers/opencode/console";
 import type { OAuthAccount } from "../types";
 
-export async function refresh(aliasOrName: string): Promise<void> {
+export async function refresh(aliasOrName: string, options: { cliproxy?: boolean } = {}): Promise<void> {
   blank();
 
   const aliasReg = await loadAliases();
@@ -63,8 +65,11 @@ export async function refresh(aliasOrName: string): Promise<void> {
     process.exit(1);
   }
 
+  if (options.cliproxy && entry.target.provider !== "claude") {
+    throw new Error("--cliproxy claudecode refresh requires a local provider proxy alias.");
+  }
   if (entry.target.provider === "claude") {
-    await refreshClaude(entry.alias, entry.target.profileName);
+    await refreshClaude(entry.alias, entry.target.profileName, options.cliproxy);
   } else if (entry.target.provider === "codex") {
     await refreshCodex(entry.alias, entry.target.accountKey);
   } else {
@@ -174,6 +179,7 @@ async function refreshOpenCode(alias: string, profileId: string): Promise<void> 
 async function refreshClaude(
   alias: string,
   profileName: string,
+  cliproxy = false,
 ): Promise<void> {
   if (!(await profileExists(profileName))) {
     error(`Claude profile "${profileName}" no longer exists.`);
@@ -184,9 +190,14 @@ async function refreshClaude(
 
   const profile = await getProfileData(profileName);
   if (profile.type === "local-cliproxyapi") {
+    if (profile.upstream === "antigravity" && !cliproxy) {
+      await refreshNativeAntigravity(alias, profileName);
+      return;
+    }
     await refreshLocalCLIProxyAPI(alias, profileName, profile);
     return;
   }
+  if (cliproxy) throw new Error("--cliproxy claudecode refresh requires a local provider proxy alias.");
   if (profile.type !== "oauth") {
     error("Claude API key accounts do not need refresh.");
     blank();
@@ -255,6 +266,24 @@ async function refreshClaude(
   success(
     `Refreshed ${chalk.bold(alias)}  ${formatProvider("claude")}  ${formatType("oauth")}  ${label}${email}`,
   );
+  blank();
+}
+
+async function refreshNativeAntigravity(alias: string, profileName: string): Promise<void> {
+  const { args, env, tokenFile } = await prepareNativeAntigravity(profileName);
+  info(`Opening Antigravity native login for ${chalk.bold(alias)}...`);
+  hint("Complete sign-in if prompted, then exit agy. This is the same profile used by --run.");
+  hint(`To renew the Claude Code proxy login instead, run claudex-switch refresh ${alias} --cliproxy claudecode.`);
+  const exitCode = await runLoginCommand("agy", args, env);
+  const saved = await stat(tokenFile).catch(() => null);
+  if (exitCode !== 0 || !saved?.isFile() || saved.size === 0) {
+    error(exitCode !== 0 ? "Antigravity login failed or was cancelled." : "Antigravity exited without saving a native login.");
+    hint(`Retry claudex-switch refresh ${alias} and complete sign-in before exiting agy.`);
+    blank();
+    process.exit(1);
+    return;
+  }
+  success(`${chalk.bold(alias)} Antigravity native login is ready. Run claudex-switch ${alias} --run.`);
   blank();
 }
 
@@ -450,11 +479,12 @@ function formatClaudeIdentity(account: OAuthAccount | null): string {
 async function runLoginCommand(
   command: string,
   args: string[],
+  extraEnv?: NodeJS.ProcessEnv,
 ): Promise<number | null> {
   const browserScript = createPrivateBrowserScript();
   const env = browserScript
-    ? { ...process.env, BROWSER: browserScript }
-    : undefined;
+    ? { ...(extraEnv ?? process.env), BROWSER: browserScript }
+    : extraEnv;
   try {
     const proc = spawn(command, args, { stdio: "inherit", env });
     return await new Promise<number | null>((resolve, reject) => {

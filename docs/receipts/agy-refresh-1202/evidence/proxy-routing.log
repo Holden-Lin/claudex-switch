@@ -1,0 +1,12 @@
+$ bun test tests/native-subscription-run.test.ts --test-name-pattern "workbuddy cc"
+bun test v1.4.5 (a7733435c)
+
+tests/native-subscription-run.test.ts:
+(pass) workbuddy cc --model hy4free preserves explicit Claude routing and print arguments {"args":[]} [662.88ms]
+(pass) workbuddy cc --model hy4free preserves explicit Claude routing and print arguments {"args":["-p","reply OK"]} [349.32ms]
+
+ 2 pass
+ 9 filtered out
+ 0 fail
+ 10 expect() calls
+Ran 2 tests across 1 file. [1053.00ms]

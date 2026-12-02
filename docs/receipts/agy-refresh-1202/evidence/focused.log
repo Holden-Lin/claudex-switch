@@ -1,0 +1,37 @@
+$ bun test tests/native-subscription-run.test.ts tests/refresh.test.ts
+bun test v1.4.5 (a7733435c)
+
+tests/refresh.test.ts:
+(pass) refresh > refreshes a codex alias by resaving the refreshed auth snapshot [7.30ms]
+  ✗ Codex login completed for a different account (other@example.com).
+(pass) refresh > keeps active and saved auth unchanged after login to another account [3.93ms]
+(pass) refresh > refreshes a claude oauth alias by resaving the current credentials [5.80ms]
+(pass) refresh > replaces an OpenCode V2 key without launching the TUI or touching global auth.json [4.33ms]
+(pass) refresh > imports the local OpenCode V2 credential to replace a stale saved key [5.91ms]
+(pass) refresh > rejects an unchanged OpenCode V1 TUI capture instead of reporting refresh success [2.82ms]
+(pass) refresh > rejects an unchanged OpenCode V2 key instead of reporting a refresh [2.18ms]
+
+tests/native-subscription-run.test.ts:
+(pass) cursor launches native frontend and preserves native arguments, consuming repeated --run flags without creating proxy state [107.48ms]
+(pass) Antigravity starts the native OAuth profile even without a proxy login or daemon [105.27ms]
+(pass) Antigravity refresh establishes the same native login used by the next run, preserving the proxy credential (src/index.ts) [205.86ms]
+(pass) Antigravity refresh establishes the same native login used by the next run, preserving the proxy credential (dist/claudex-switch.js) [200.65ms]
+(pass) Antigravity refresh does not claim a login when agy exits 0 without saving one [158.64ms]
+(pass) Antigravity refresh does not claim a login when agy exits 1 without saving one [155.93ms]
+(pass) Antigravity cancelled native refresh leaves both saved logins intact [116.01ms]
+(pass) Antigravity explicit proxy refresh retains the proxy identity check and never opens native agy [88.06ms]
+(pass) refresh rejects unsupported options "--cliproxy" [110.26ms]
+(pass) refresh rejects unsupported options "--ignored" [73.42ms]
+(pass) Antigravity consumes repeated --run flags, preserves native arguments and normalizes model effort without consulting the proxy catalog [722.30ms]
+(pass) Antigravity aliases select separate persistent directories and clear inherited gateway auth [210.58ms]
+(pass) Antigravity cannot use a forwarded flag to change the alias's profile directory [151.49ms]
+(pass) Antigravity reports native executable failure without starting a proxy [79.64ms]
+(pass) workbuddy bare run gives an explicit proxy instruction [107.49ms]
+(pass) workbuddy-ai bare run gives an explicit proxy instruction [88.12ms]
+(pass) workbuddy cc --model hy4free preserves explicit Claude routing and print arguments {"args":[]} [624.33ms]
+(pass) workbuddy cc --model hy4free preserves explicit Claude routing and print arguments {"args":["-p","reply OK"]} [330.16ms]
+
+ 25 pass
+ 0 fail
+ 140 expect() calls
+Ran 25 tests across 2 files. [3.71s]
