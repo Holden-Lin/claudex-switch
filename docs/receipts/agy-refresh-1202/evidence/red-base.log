@@ -1,0 +1,59 @@
+$ bun test tests/native-subscription-run.test.ts --test-name-pattern "refresh establishes"
+bun test v1.4.5 (a7733435c)
+
+tests/native-subscription-run.test.ts:
+117 |   await mkdir(dir, { recursive: true });
+118 |   await writeFile(file, "fixture-native-login");
+119 | }
+120 | `, { mode: 0o755 });
+121 |   const result = refreshNative([], { AGY_LLM_GATEWAY_API_KEY: "fixture-gateway", AGY_ADC_AUTH: "true", AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "0" }, entryPoint);
+122 |   expect({ status: result.status, error: result.stderr }).toEqual({ status: 0, error: "" });
+                                                                ^
+error: expect(received).toEqual(expected)
+
+  {
+-   "error": "",
+-   "status": 0,
++   "error": 
++ "  ✗ This local provider proxy account has no saved identity fingerprint and cannot be safely refreshed.
++ "
++ ,
++   "status": 1,
+  }
+
+- Expected  - 2
++ Received  + 5
+
+      at <anonymous> (/private/tmp/cx-agy-base-jd7c5x/tests/native-subscription-run.test.ts:122:59)
+(fail) Antigravity refresh establishes the same native login used by the next run, preserving the proxy credential (src/index.ts) [107.74ms]
+117 |   await mkdir(dir, { recursive: true });
+118 |   await writeFile(file, "fixture-native-login");
+119 | }
+120 | `, { mode: 0o755 });
+121 |   const result = refreshNative([], { AGY_LLM_GATEWAY_API_KEY: "fixture-gateway", AGY_ADC_AUTH: "true", AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "0" }, entryPoint);
+122 |   expect({ status: result.status, error: result.stderr }).toEqual({ status: 0, error: "" });
+                                                                ^
+error: expect(received).toEqual(expected)
+
+  {
+-   "error": "",
+-   "status": 0,
++   "error": 
++ "  ✗ This local provider proxy account has no saved identity fingerprint and cannot be safely refreshed.
++ "
++ ,
++   "status": 1,
+  }
+
+- Expected  - 2
++ Received  + 5
+
+      at <anonymous> (/private/tmp/cx-agy-base-jd7c5x/tests/native-subscription-run.test.ts:122:59)
+(fail) Antigravity refresh establishes the same native login used by the next run, preserving the proxy credential (dist/claudex-switch.js) [83.54ms]
+
+ 0 pass
+ 16 filtered out
+ 2 fail
+ 2 expect() calls
+Ran 2 tests across 1 file. [245.00ms]
+error: script "test" exited with code 1

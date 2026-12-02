@@ -1,0 +1,66 @@
+$ bun test tests/native-subscription-run.test.ts
+bun test v1.4.5 (a7733435c)
+
+tests/native-subscription-run.test.ts:
+(pass) cursor launches native frontend and preserves native arguments, consuming repeated --run flags without creating proxy state [267.53ms]
+(pass) Antigravity starts the native OAuth profile even without a proxy login or daemon [263.83ms]
+(pass) Antigravity consumes repeated --run flags, preserves native arguments and normalizes model effort without consulting the proxy catalog [358.61ms]
+(pass) Antigravity aliases select separate persistent directories and clear inherited gateway auth [149.32ms]
+(pass) Antigravity cannot use a forwarded flag to change the alias's profile directory [99.91ms]
+(pass) Antigravity reports native executable failure without starting a proxy [55.72ms]
+(pass) workbuddy bare run gives an explicit proxy instruction [54.10ms]
+(pass) workbuddy-ai bare run gives an explicit proxy instruction [50.77ms]
+180 |   ? Promise.resolve(Response.json({ code: 0, data: { agents: [{ name: "cli", models: ["hy4free"] }], models: [{ id: "hy4free", name: "HY", credits: "x0.00", maxInputTokens: 200000 }] } }))
+181 |   : realFetch(input, init);
+182 | await import(${JSON.stringify(join(process.cwd(), "src/index.ts"))});
+183 | `);
+184 |   const result = run(["cc", "--model", "hy4free", ...args], preload);
+185 |   expect({ status: result.status, error: result.stderr }).toEqual({ status: 0, error: "" });
+                                                                ^
+error: expect(received).toEqual(expected)
+
+  {
+-   "error": "",
+-   "status": 0,
++   "error": 
++ "  ✗ Failed to listen at 127.0.0.1
++ "
++ ,
++   "status": 1,
+  }
+
+- Expected  - 2
++ Received  + 5
+
+      at <anonymous> (/Users/holden/code/claudex-switch/.worktrees/agy-refresh-1202/tests/native-subscription-run.test.ts:185:59)
+(fail) workbuddy cc --model hy4free preserves explicit Claude routing and print arguments {"args":[]} [60.74ms]
+180 |   ? Promise.resolve(Response.json({ code: 0, data: { agents: [{ name: "cli", models: ["hy4free"] }], models: [{ id: "hy4free", name: "HY", credits: "x0.00", maxInputTokens: 200000 }] } }))
+181 |   : realFetch(input, init);
+182 | await import(${JSON.stringify(join(process.cwd(), "src/index.ts"))});
+183 | `);
+184 |   const result = run(["cc", "--model", "hy4free", ...args], preload);
+185 |   expect({ status: result.status, error: result.stderr }).toEqual({ status: 0, error: "" });
+                                                                ^
+error: expect(received).toEqual(expected)
+
+  {
+-   "error": "",
+-   "status": 0,
++   "error": 
++ "  ✗ Failed to listen at 127.0.0.1
++ "
++ ,
++   "status": 1,
+  }
+
+- Expected  - 2
++ Received  + 5
+
+      at <anonymous> (/Users/holden/code/claudex-switch/.worktrees/agy-refresh-1202/tests/native-subscription-run.test.ts:185:59)
+(fail) workbuddy cc --model hy4free preserves explicit Claude routing and print arguments {"args":["-p","reply OK"]} [59.80ms]
+
+ 8 pass
+ 2 fail
+ 60 expect() calls
+Ran 10 tests across 1 file. [1478.00ms]
+error: script "test" exited with code 1

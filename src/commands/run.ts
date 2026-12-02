@@ -1,6 +1,5 @@
 import chalk from "chalk";
 import { spawn, type ChildProcess } from "child_process";
-import { chmod, mkdir } from "node:fs/promises";
 import { findAlias, loadAliases } from "../alias/store";
 import { ensureOpenCodeProfileReady, syncCodexSessionVisibility } from "./use";
 import { updateDefaultModel } from "./model";
@@ -12,7 +11,7 @@ import {
 } from "./cliproxy";
 import { blank, error, hint, info } from "../lib/ui";
 import { readJson } from "../lib/fs";
-import { claudeProfileDir } from "../lib/paths";
+import { prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
 import { join } from "path";
 import {
   isModelEffort,
@@ -789,22 +788,10 @@ async function runNativeAntigravity(
 ): Promise<number> {
   try {
     const requested = splitNativeAgyModelArgs(forwardedArgs);
-    const directory = join(claudeProfileDir(profileName), "agy-native");
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    if (process.platform !== "win32") await chmod(directory, 0o700);
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      // --gemini_dir alone still shares agy's OS keychain login on macOS.
-      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
-    };
-    for (const key of Object.keys(env)) {
-      if (key.startsWith("AGY_LLM_GATEWAY_")) delete env[key];
-    }
-    delete env.AGY_ADC_AUTH;
+    const { args, env } = await prepareNativeAntigravity(profileName);
     const { model, effort } = requested;
     const modelId = model ? resolveModelShorthand("claude", model) : undefined;
     const tiered = !!(modelId && effort && /^(?:claude|gemini|gpt)-[\w.-]+$/i.test(modelId));
-    const args = ["--gemini_dir", directory, "--app_data_dir", "antigravity-cli"];
     if (modelId) args.push("--model", tiered ? `${antigravityModelBase(modelId)}-${effort}` : modelId);
     if (effort && !tiered) args.push("--effort", effort);
     args.push(...requested.rest);

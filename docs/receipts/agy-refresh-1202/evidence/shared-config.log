@@ -1,0 +1,15 @@
+$ bun test tests/native-subscription-run.test.ts --test-name-pattern "Antigravity (starts|consumes|aliases|cannot|reports)"
+bun test v1.4.5 (a7733435c)
+
+tests/native-subscription-run.test.ts:
+(pass) Antigravity starts the native OAuth profile even without a proxy login or daemon [159.51ms]
+(pass) Antigravity consumes repeated --run flags, preserves native arguments and normalizes model effort without consulting the proxy catalog [515.80ms]
+(pass) Antigravity aliases select separate persistent directories and clear inherited gateway auth [197.96ms]
+(pass) Antigravity cannot use a forwarded flag to change the alias's profile directory [160.38ms]
+(pass) Antigravity reports native executable failure without starting a proxy [88.83ms]
+
+ 5 pass
+ 6 filtered out
+ 0 fail
+ 37 expect() calls
+Ran 5 tests across 1 file. [1174.00ms]
