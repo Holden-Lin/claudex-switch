@@ -1,5 +1,10 @@
 # claudex-switch
 
+[![Release](https://img.shields.io/github/v/release/Holden-Lin/claudex-switch?style=flat-square)](https://github.com/Holden-Lin/claudex-switch/releases/latest)
+[![License: MIT + Commons Clause](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-blue?style=flat-square)](./LICENSE)
+![Platforms: macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey?style=flat-square)
+[![Built with Bun](https://img.shields.io/badge/built%20with-Bun-f9f1e1?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
+
 > **Say goodbye to multi-account chaos and quota anxiety.**  
 > A local CLI multi-account manager and real-time quota dashboard built for Claude Code, Codex, and OpenCode Go.
 
@@ -80,6 +85,12 @@ Displays account status, 5-hour / weekly remaining quota percentages (e.g., `5h 
   ```bash
   claudex-switch personal
   ```
+
+---
+
+## 🔎 Run Mode Details & Caveats
+
+Extra notes on `--run`, proxy accounts, and settings behavior. The 3 steps above are all you need to get started.
 
 `claudex-switch add <alias>` supports WorkBuddy (international / China), Antigravity, and Cursor. For a saved Antigravity alias, `claudex-switch <alias> --run` opens an independent native `agy` profile. On first launch, select the intended account in agy's Google OAuth flow. Later runs reuse that profile's sign-in, settings, and sessions. Use `/usage` for subscription quota, `/model` to save the native default, or `--model gemini-4-neon xhigh` to select a model for this run. The profile directory and file credential options are undocumented and have been checked with agy 1.5.17.
 
