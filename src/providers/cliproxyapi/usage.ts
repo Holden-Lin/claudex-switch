@@ -5,7 +5,7 @@ import type { LocalCLIProxyAPIProfileData, UsageFetchResult, UsageInfo } from ".
 import { fetchSubscriptionUsage } from "../subscription-plugins";
 
 export async function fetchCLIProxyAPIUsage(profile: LocalCLIProxyAPIProfileData): Promise<UsageFetchResult> {
-  if (profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
+  if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
   }
   if (profile.upstream !== "antigravity") return { usage: null, note: null };

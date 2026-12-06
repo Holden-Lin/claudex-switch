@@ -276,6 +276,7 @@ export interface UsageInfo {
   monthlyResetsAt?: number | null;
   groups?: Array<{ name: string; usage: UsageInfo }>;
   credits?: { used: number; total: number };
+  windows?: Array<{ name: string; usedPercent: number; resetsAt: number | null }>;
 }
 
 export interface UsageFetchResult {

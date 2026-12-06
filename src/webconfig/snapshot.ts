@@ -37,6 +37,7 @@ import type {
   WebConfigSnapshot,
 } from "../types";
 import { CLI_PROXY_API_UPSTREAMS } from "../providers/cliproxyapi/upstreams";
+import { readManagedCLIProxyAPIEmail } from "../providers/cliproxyapi/managed";
 
 export async function buildSnapshot(): Promise<WebConfigSnapshot> {
   const aliasReg = await loadAliases();
@@ -133,7 +134,7 @@ async function describeClaudeAccount(
       ...base,
       type: "local-cliproxyapi",
       label: CLI_PROXY_API_UPSTREAMS[data.upstream ?? "codex"].label,
-      email: null,
+      email: await readManagedCLIProxyAPIEmail(data),
       fields: {
         defaultModel: data.defaultModel ?? "",
         binaryPath: data.binaryPath ?? "",

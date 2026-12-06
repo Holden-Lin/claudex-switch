@@ -130,6 +130,9 @@ export function formatUsage(
       const quota = formatUsage(group.usage, null);
       if (quota) parts.push(`${chalk.dim(group.name)} ${quota}`);
     }
+    for (const window of usage.windows ?? []) {
+      parts.push(`${chalk.dim(window.name)} ${colorRemaining(100 - window.usedPercent)}`);
+    }
     if (usage.credits) {
       const { used, total } = usage.credits;
       const left = Math.max(0, total - used);

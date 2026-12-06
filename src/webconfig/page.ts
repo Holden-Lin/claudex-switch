@@ -672,6 +672,16 @@ const PAGE = `<!doctype html>
   }
 
   var NEW_ACCOUNT_SPECS = {
+    cursor: {
+      scope: "new-cursor",
+      provider: "claude",
+      title: "新增 Cursor 订阅账号",
+      note: "创建别名后，在终端运行 claudex-switch <别名> --run --cliproxy claudecode 完成登录。多个账号请选择浏览器登录；原生 cursor agent 仍使用自己的当前登录。",
+      secretFields: [],
+      readonly: [],
+      supportsEnv: false,
+      fields: []
+    },
     claude: {
       scope: "new-claude",
       provider: "claude",
@@ -875,6 +885,7 @@ const PAGE = `<!doctype html>
     }
 
     var payload = { provider: spec.provider, alias: form.alias, fields: fields };
+    if (provider === "cursor") fields.upstream = "cursor";
     if (spec.supportsEnv) payload.env = envToObject(form.env);
 
     api("/api/accounts/create", {
@@ -888,7 +899,9 @@ const PAGE = `<!doctype html>
       delete newForms[provider];
       snapshot = data.snapshot;
       render();
-      setStatus("已创建 " + created + "，并切为当前生效账号", "ok");
+      setStatus(provider === "cursor"
+        ? "已创建 " + created + "；请在终端运行 claudex-switch " + created + " --run --cliproxy claudecode 完成登录"
+        : "已创建 " + created + "，并切为当前生效账号", "ok");
     }).catch(function (err) {
       form.busy = false;
       form.error = err.message;
@@ -1141,7 +1154,8 @@ const PAGE = `<!doctype html>
   function render() {
     listEl.textContent = "";
     if (!snapshot) return;
-    listEl.appendChild(renderGroup("Claude", snapshot.claude, "claude"));
+    listEl.appendChild(renderGroup("Claude", snapshot.claude.filter(function (account) { return account.label !== "Cursor"; }), "claude"));
+    listEl.appendChild(renderGroup("Cursor", snapshot.claude.filter(function (account) { return account.label === "Cursor"; }), "cursor"));
     listEl.appendChild(renderGroup("Codex", snapshot.codex, "codex"));
     subEl.textContent = "共 " + accounts().length + " 个账号 · " +
       "改完点底部保存；当前生效的账号会立即同步到全局配置";

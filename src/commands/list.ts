@@ -36,7 +36,7 @@ import { fetchCodexUsage } from "../providers/codex/usage";
 import { fetchRelayBalance } from "../lib/oneapi";
 import {
   inspectManagedCLIProxyAPI,
-  readManagedCLIProxyAPIEmail,
+  readManagedCLIProxyAPIAccount,
   resolveManagedLocalCLIProxyAPIDefaultModel,
 } from "../providers/cliproxyapi/managed";
 import { getLinkedClaudeProfile } from "../providers/cliproxyapi/links";
@@ -106,6 +106,8 @@ interface ListAccountInfo extends AccountInfo {
 
 export interface JsonListAccount {
   alias: string;
+  section?: string;
+  usageNote?: string | null;
   provider: "claude" | "codex" | "opencode";
   authMode:
     | "oauth"
@@ -595,7 +597,9 @@ function renderSection(infos: ListAccountInfo[]): void {
       : info.alias;
     const paddedName =
       name + " ".repeat(Math.max(0, maxAliasLen - info.alias.length));
-    const type = info.authMode === "local-cliproxyapi" ? "" : formatType(info.authMode);
+    const type = info.authMode === "local-cliproxyapi"
+      ? info.section === "Cursor" ? formatType("subscription") : ""
+      : formatType(info.authMode);
     const plan = formatPlan(info.plan);
     const email = info.email ? chalk.dim(info.email) : "";
     const apiProvider = info.apiProvider
@@ -609,7 +613,7 @@ function renderSection(infos: ListAccountInfo[]): void {
       : "";
     const usage = formatUsage(info.section === "Antigravity"
       ? info.usage?.groups?.find((group) => group.name === "Gemini")?.usage ?? null
-      : info.usage, info.usageNote);
+      : info.usage, info.section === "Cursor" && !info.usage ? "无用量数据" : info.usageNote);
     const balance = formatBalance(info.balance);
     const quota = usage || balance;
     const age =
@@ -662,7 +666,9 @@ async function getClaudeAccountInfo(
         : profileData.defaultModel ?? null;
 
     if (profileData.type === "local-cliproxyapi") {
-      info.email = await readManagedCLIProxyAPIEmail(profileData);
+      const account = await readManagedCLIProxyAPIAccount(profileData);
+      info.email = account.email;
+      info.plan = account.plan;
       const status = await inspectManagedCLIProxyAPI({
         profileId: profileData.profileId,
         binaryPath: profileData.binaryPath,
@@ -688,7 +694,7 @@ async function getClaudeAccountInfo(
         const result = await fetchCLIProxyAPIUsage(profileData);
         info.usage = result.usage;
         info.usageNote = result.note;
-        info.plan = result.plan ?? null;
+        info.plan = result.plan ?? info.plan;
       }
       if (!status.loggedIn) info.status = "login-required";
     } else if (profileData.type === "api-key" && profileData.apiKey) {
@@ -932,8 +938,10 @@ function safeMoney(value: number | null | undefined): number | null {
 function toJsonListAccount(info: ListAccountInfo): JsonListAccount {
   return {
     alias: info.alias,
+    ...(info.section && info.section !== "Claude" ? { section: info.section } : {}),
     provider: info.provider,
-    authMode: safeAuthMode(info.provider, info.authMode),
+    authMode: info.section === "Cursor" ? "subscription" : safeAuthMode(info.provider, info.authMode),
+    ...(info.section === "Cursor" ? { usageNote: info.usage ? null : "无用量数据" } : {}),
     plan: safePlan(info.plan, info.authMode),
     defaultModel: safeDefaultModel(info.defaultModel),
     isActive: info.isActive,
@@ -975,6 +983,7 @@ function jsonUsage(usage: UsageInfo | null): UsageInfo | null {
     monthlyResetsAt: safeTimestamp(usage.monthlyResetsAt),
     ...(usage.groups ? { groups: usage.groups.map(({ name, usage }) => ({ name, usage: jsonUsage(usage)! })) } : {}),
     ...(usage.credits ? { credits: { used: usage.credits.used, total: usage.credits.total } } : {}),
+    ...(usage.windows ? { windows: usage.windows } : {}),
   };
 }
 
