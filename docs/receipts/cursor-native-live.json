@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-07",
+  "version": "1.33.0",
+  "nativeClient": "Cursor Agent 2026.12.04-3564be9",
+  "liveVerification": {
+    "description": "已有 Cursor 浏览器订阅的副本，经真实命令入口启动原生客户端，读取临时测试文件并输出其内容。",
+    "entrypoint": "bun src/index.ts native-live --run --print --trust --mode ask --model auto <读取测试文件的提示>",
+    "expected": "CXS_NATIVE_FILE_OK",
+    "actual": "CXS_NATIVE_FILE_OK",
+    "exitCode": 0,
+    "proxyStarted": false,
+    "defaultAuthFileCreated": false,
+    "isolatedHome": true
+  },
+  "automatedVerification": {
+    "description": "真实启动入口配合测试客户端，分别向两个并发别名传入不同凭据；真实订阅插件配合合成登录接口验证首次登录、刷新、错误账号及取消。",
+    "focusedTests": 31,
+    "fullTests": 591,
+    "fullAssertions": 2968,
+    "fullVerification": "BUN_RUNTIME_TRANSPILER_CACHE_PATH=/private/tmp/cxs-bun-transpiler-cache bun run verify；类型检查 bunx tsc --noEmit 通过。",
+    "differentAccountCredentials": "通过；合成凭据",
+    "liveAccounts": 1
+  },
+  "review": {
+    "decision": "ACCEPT",
+    "mode": "R0 / --without-review；本次由单会话实现并自审，未进行独立评审。",
+    "checks": [
+      "复用订阅登录的暂存、身份校验与原子替换，不增加凭据 schema 写入者。",
+      "原生子进程使用所选别名的凭据；不启动代理；不改变 HOME 或原生默认凭据。",
+      "保留原生参数、退出码与信号转发；旧代理入口保持可用。"
+    ]
+  }
+}

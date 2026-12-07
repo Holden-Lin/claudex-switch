@@ -19,6 +19,7 @@ import {
 } from "../providers/claude/profiles";
 import { runManagedCLIProxyAPILogin } from "../providers/cliproxyapi/managed";
 import { prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
+import { prepareNativeCursor } from "../providers/cliproxyapi/native-cursor";
 import { isSubscriptionUpstream } from "../providers/subscription-plugins";
 import {
   decodeIdToken,
@@ -192,6 +193,12 @@ async function refreshClaude(
   if (profile.type === "local-cliproxyapi") {
     if (profile.upstream === "antigravity" && !cliproxy) {
       await refreshNativeAntigravity(alias, profileName);
+      return;
+    }
+    if (profile.upstream === "cursor" && !cliproxy) {
+      await prepareNativeCursor(alias, profileName, profile, true);
+      success(`${chalk.bold(alias)} Cursor login is ready. Run claudex-switch ${alias} --run.`);
+      blank();
       return;
     }
     await refreshLocalCLIProxyAPI(alias, profileName, profile);

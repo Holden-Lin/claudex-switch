@@ -676,7 +676,7 @@ const PAGE = `<!doctype html>
       scope: "new-cursor",
       provider: "claude",
       title: "新增 Cursor 订阅账号",
-      note: "创建别名后，在终端运行 claudex-switch <别名> --run --cliproxy claudecode 完成登录。多个账号请选择浏览器登录；原生 cursor agent 仍使用自己的当前登录。",
+      note: "创建别名后，在终端运行 claudex-switch <别名> --run，首次浏览器登录后使用该账号启动原生 Cursor。每个别名保存独立账号；加 --cliproxy claudecode 可在 Claude Code 中使用同一订阅。",
       secretFields: [],
       readonly: [],
       supportsEnv: false,

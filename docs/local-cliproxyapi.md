@@ -48,7 +48,9 @@ WorkBuddy 的非流式请求没有明确指定推理强度时，本地桥设置 
 
 内部复用 [Cursor](https://github.com/magpie-community/plugins/tree/main/packages/cursor) 与 [WorkBuddy](https://github.com/magpie-community/plugins/tree/main/packages/workbuddy) 独立插件，随 claudex-switch 分发，无需安装完整 magpie。插件负责订阅登录、续期和原生协议；CLIProxyAPI 负责 Anthropic Messages 转换。请求由本机发往对应订阅服务。
 
-浏览器登录使用 claudex-switch 私有目录中的 `plugin-auth.json`（0600）。选择沿用桌面应用 / Cursor Agent 登录时，只保存引用，**之后会跟随原应用当前登录的账号**，不复制其轮换令牌；希望账号固定时用浏览器登录。`refresh <alias>` 可重新登录，取消或登录错账号不会替换原凭据；使用中的会话会阻止刷新及删除。
+浏览器登录使用 claudex-switch 私有目录中的 `plugin-auth.json`（0600）。选择沿用桌面应用 / Cursor Agent 登录时，只保存引用，**之后会跟随原应用当前登录的账号**，不复制其轮换令牌；希望账号固定时用浏览器登录。`refresh <alias>` 可重新登录，取消或登录错账号不会替换原凭据；使用中的 Claude Code 代理会话会阻止刷新及删除。
+
+Cursor 原生启动可直接用 `claudex-switch <别名> --run`。程序优先运行 `cursor-agent`，未找到时使用 `cursor agent`，把该别名的浏览器凭据传给原生 CLI；配置目录按别名底层 profile 隔离，凭据只放进子进程内存，不修改原生默认登录。首次未登录、登录过期或此前只保存原应用引用时，会要求独立浏览器登录。两个别名可同时运行；改名后沿用原登录和配置。`refresh <别名>` 更新原生与代理共用的订阅凭据。`--model`、`--print`、`--resume` 等原生参数照常传递。
 
 希望保存多个同类账号时，可先 `rename cursor cursor-work`，再运行首次命令建立另一个 `cursor` 别名。`--run` 不改变全局活跃账号。模型目录在代理启动时获取；订阅增加新模型后，结束该账号会话并运行 `doctor <alias> --restart` 刷新。已有代理供多窗口复用，不因另开窗口而重启。
 

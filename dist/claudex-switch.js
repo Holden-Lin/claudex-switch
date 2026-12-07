@@ -11646,7 +11646,7 @@ async function hasManagedCLIProxyAPILogin(profileId) {
     return Boolean(managed.upstreamKey);
   return (await inspectAuthDirectory(profilePaths(profileId).authDir, spec.authType)).valid;
 }
-async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expectedIdentity, expectedAccount) {
+async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expectedIdentity, expectedAccount, options = {}) {
   assertProfileId(profile.profileId);
   const paths = profilePaths(profile.profileId);
   await mkdirPrivate(CLI_PROXY_API_DIR());
@@ -11664,13 +11664,10 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
       const staging = join7(paths.dir, `.login-${randomUUID3()}`);
       await mkdirPrivate(staging);
       try {
-        const methods = await subscriptionLoginMethods(staging, upstream);
+        const methods = (await subscriptionLoginMethods(staging, upstream)).map(({ label }, value) => ({ name: label, value })).filter(({ name }) => !options.browserOnly || /browser/i.test(name));
         if (!methods.length)
           throw new Error(`${spec.label} has no supported login methods.`);
-        const method = await esm_default5({
-          message: `${spec.label} login`,
-          choices: methods.map(({ label }, value) => ({ name: label, value }))
-        });
+        const method = options.browserOnly && methods.length === 1 ? methods[0].value : await esm_default5({ message: `${spec.label} login`, choices: methods });
         const identity = await loginSubscriptionPlugin(staging, upstream, method, info);
         if (expectedIdentity && identity !== expectedIdentity) {
           return { success: false, identity: null, identityMismatch: true };
@@ -12435,7 +12432,7 @@ async function aliasSection(entry) {
 
 // src/index.ts
 import { existsSync, readFileSync as readFileSync2 } from "fs";
-import { basename as basename4, dirname as dirname8, join as join22, resolve as resolve4 } from "path";
+import { basename as basename4, dirname as dirname8, join as join23, resolve as resolve4 } from "path";
 
 // src/alias/store.ts
 import { mkdir as mkdir6 } from "fs/promises";
@@ -15722,7 +15719,7 @@ async function add(alias) {
       if (accountType === "antigravity") {
         hint(`Run ${source_default.cyan(`claudex-switch ${alias} --run`)} and sign in through agy to set up this alias's native profile.`);
       } else if (accountType === "cursor") {
-        hint(`Run ${source_default.cyan(`claudex-switch ${alias} --run`)} to launch cursor agent with its native login.`);
+        hint(`Run ${source_default.cyan(`claudex-switch ${alias} --run`)} to sign in and launch native Cursor with this alias's account.`);
       }
       hint(`Run ${source_default.cyan(`claudex-switch ${alias} --run --cliproxy claudecode`)} to use this subscription in Claude Code.`);
       blank();
@@ -16926,7 +16923,7 @@ async function syncCodexSessionVisibility(reg, account) {
 }
 
 // src/commands/run.ts
-import { spawn as spawn7 } from "child_process";
+import { spawn as spawn7, spawnSync as spawnSync9 } from "child_process";
 
 // src/lib/model-shorthand.ts
 var CLAUDE_SHORTHAND = /^(?:(opus|sonnet|haiku|fable)[-]?)?(\d+(?:\.\d+)*)$/i;
@@ -17107,14 +17104,58 @@ async function prepareNativeAntigravity(profileName) {
   };
 }
 
+// src/providers/cliproxyapi/native-cursor.ts
+import { chmod as chmod12, mkdir as mkdir16 } from "node:fs/promises";
+import { join as join17 } from "node:path";
+async function prepareNativeCursor(alias, profileName, profile, refresh = false) {
+  const directory = cliProxyAPIProfileDir(profile.profileId);
+  let token = cursorAccessToken(await readSubscriptionAuth(directory, "cursor"));
+  if (refresh || !token) {
+    info(`Opening Cursor browser login for ${alias}. Sign in to this alias's account.`);
+    const login = await runManagedCLIProxyAPILogin(profile, undefined, profile.authIdentity, undefined, { browserOnly: true });
+    if (!login.success || !login.identity) {
+      throw new Error(login.identityMismatch ? "Cursor login completed for a different account; the saved login was left unchanged." : "Cursor login failed or was cancelled; the saved login was left unchanged.");
+    }
+    await updateLocalCLIProxyAPIProfileIdentity(profileName, login.identity);
+    token = cursorAccessToken(await readSubscriptionAuth(directory, "cursor"));
+  }
+  if (!token)
+    throw new Error(`Cursor has no independent login. Retry claudex-switch refresh ${alias}.`);
+  const config = join17(directory, "cursor-native");
+  await mkdir16(config, { recursive: true, mode: 448 });
+  if (process.platform !== "win32")
+    await chmod12(config, 448);
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^(?:CURSOR|GROK_BUILD)_(?:API_KEY|AUTH_TOKEN|REFRESH_TOKEN|SERVICE_ACCOUNT_KEY)(?:_FILE)?$/.test(key) || key === "CURSOR_TOKEN_COMMAND")
+      delete env[key];
+  }
+  return { ...env, CURSOR_CONFIG_DIR: config, AGENT_CLI_CREDENTIAL_STORE: "memory", CURSOR_AUTH_TOKEN: token };
+}
+function cursorAccessToken(auth) {
+  if (typeof auth?.access !== "string" || !auth.access.trim() || auth.refresh === "cursor-agent" || auth.source === "desktop")
+    return;
+  let expires = typeof auth.expires === "number" ? auth.expires : undefined;
+  if (!expires) {
+    try {
+      const claims = JSON.parse(Buffer.from(auth.access.split(".")[1] ?? "", "base64url").toString());
+      if (typeof claims.exp === "number")
+        expires = claims.exp * 1000;
+    } catch {}
+  }
+  if (expires && expires <= Date.now())
+    return;
+  return auth.access;
+}
+
 // src/commands/run.ts
-import { join as join18 } from "path";
+import { join as join19 } from "path";
 
 // src/providers/codex/run-home.ts
 import {
-  chmod as chmod12,
+  chmod as chmod13,
   lstat as lstat2,
-  mkdir as mkdir16,
+  mkdir as mkdir17,
   readdir as readdir7,
   readlink as readlink2,
   rename as rename8,
@@ -17122,7 +17163,7 @@ import {
   unlink as unlink5,
   writeFile as writeFile12
 } from "fs/promises";
-import { join as join17 } from "path";
+import { join as join18 } from "path";
 var AUTH_FILE = "auth.json";
 var CONFIG_FILE = "config.toml";
 var PRIVATE_ENTRIES = new Set([AUTH_FILE, CONFIG_FILE, "accounts"]);
@@ -17140,26 +17181,26 @@ async function isDefaultCodexAccount(reg, account) {
 }
 async function prepareCodexRunHome(account) {
   const home = codexRunHome(account.account_key);
-  await mkdir16(home, { recursive: true, mode: 448 });
-  await chmod12(home, 448);
-  await mkdir16(CODEX_DIR(), { recursive: true });
+  await mkdir17(home, { recursive: true, mode: 448 });
+  await chmod13(home, 448);
+  await mkdir17(CODEX_DIR(), { recursive: true });
   await syncCodexRunAuth(account);
   const auth = await readAccountAuth(account.account_key);
   if (!auth) {
     throw new Error(`Auth file not found for account: ${account.account_key}`);
   }
-  await writeFile12(join17(home, AUTH_FILE), JSON.stringify(normalizeAuthForCodexCli(auth), null, 2), { mode: 384 });
-  await chmod12(join17(home, AUTH_FILE), 384);
+  await writeFile12(join18(home, AUTH_FILE), JSON.stringify(normalizeAuthForCodexCli(auth), null, 2), { mode: 384 });
+  await chmod13(join18(home, AUTH_FILE), 384);
   const privateConfig = await renderCodexRunConfig(account.auth_mode === "apikey" ? account.api_provider : null, auth.auth_mode === "apikey" ? auth.OPENAI_API_KEY ?? undefined : undefined);
-  const configPath = join17(home, CONFIG_FILE);
+  const configPath = join18(home, CONFIG_FILE);
   await removeEntry(configPath);
   if (privateConfig === null) {
-    if (await fileExists(join17(CODEX_DIR(), CONFIG_FILE))) {
-      await linkEntry(join17(CODEX_DIR(), CONFIG_FILE), configPath);
+    if (await fileExists(join18(CODEX_DIR(), CONFIG_FILE))) {
+      await linkEntry(join18(CODEX_DIR(), CONFIG_FILE), configPath);
     }
   } else {
     await writeFile12(configPath, privateConfig, { mode: 384 });
-    await chmod12(configPath, 384);
+    await chmod13(configPath, 384);
   }
   await linkSharedEntries(home);
   return home;
@@ -17167,7 +17208,7 @@ async function prepareCodexRunHome(account) {
 async function syncCodexRunAuth(account) {
   if (account.auth_mode !== "chatgpt")
     return;
-  const runAuth = await readJson(join17(codexRunHome(account.account_key), AUTH_FILE), null);
+  const runAuth = await readJson(join18(codexRunHome(account.account_key), AUTH_FILE), null);
   if (!runAuth || !authMatchesAccount(runAuth, account))
     return;
   const snapshot = await readAccountAuth(account.account_key);
@@ -17186,17 +17227,17 @@ async function linkSharedEntries(home) {
   for (const entry of await readdir7(home, { withFileTypes: true })) {
     if (PRIVATE_ENTRIES.has(entry.name) || entry.isSymbolicLink())
       continue;
-    const shared = join17(CODEX_DIR(), entry.name);
+    const shared = join18(CODEX_DIR(), entry.name);
     if (await exists2(shared))
       continue;
     try {
-      await rename8(join17(home, entry.name), shared);
+      await rename8(join18(home, entry.name), shared);
     } catch {}
   }
   for (const entry of await readdir7(CODEX_DIR(), { withFileTypes: true })) {
     if (PRIVATE_ENTRIES.has(entry.name))
       continue;
-    await linkEntry(join17(CODEX_DIR(), entry.name), join17(home, entry.name));
+    await linkEntry(join18(CODEX_DIR(), entry.name), join18(home, entry.name));
   }
 }
 async function linkEntry(source, destination) {
@@ -17363,7 +17404,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
           return runNativeAntigravity(nativeEntry.alias, nativeEntry.target.profileName, forwardedArgs, spawnCommand);
         }
         if (profile.upstream === "cursor") {
-          return runNativeSubscription(profile.upstream, forwardedArgs, spawnCommand);
+          return runNativeCursor(nativeEntry.alias, nativeEntry.target.profileName, profile, forwardedArgs, spawnCommand);
         }
       }
     }
@@ -17539,7 +17580,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
       localSettingsFile = await prepareLocalCLIProxyAPIClaudeSettings(profile, runtime, {
         inheritModel: inheritProxyModel,
         modelOverride: runOptions.modelOverride ? resolvedModel : undefined,
-        savedModel: (await readJson(join18(configDir, "settings.json"), {})).model
+        savedModel: (await readJson(join19(configDir, "settings.json"), {})).model
       });
     } catch (err) {
       try {
@@ -17684,6 +17725,19 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
     });
   });
 }
+async function runNativeCursor(alias, profileName, profile, forwardedArgs, spawnCommand) {
+  try {
+    if (forwardedArgs.some((arg) => /^--(?:api-key|auth-token|token-command)(?:=|$)/.test(arg))) {
+      throw new Error("Cursor login is selected by alias. Use claudex-switch refresh to change its saved login.");
+    }
+    const env = await prepareNativeCursor(alias, profileName, profile);
+    info(`Using Cursor account ${source_default.cyan(alias)}.`);
+    return await runNativeSubscription("cursor", forwardedArgs, spawnCommand, env);
+  } catch (err) {
+    error(`Failed to start Cursor for ${alias}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
 async function runNativeAntigravity(alias, profileName, forwardedArgs, spawnCommand) {
   try {
     const requested = splitNativeAgyModelArgs(forwardedArgs);
@@ -17742,10 +17796,9 @@ function splitNativeAgyModelArgs(args) {
   return { model, effort, rest };
 }
 function runNativeSubscription(upstream, forwardedArgs, spawnCommand, env) {
-  const command = upstream === "antigravity" ? "agy" : "cursor";
-  const args = upstream === "cursor" ? ["agent", ...forwardedArgs] : forwardedArgs;
-  if (upstream === "cursor")
-    info("Using the native CLI's own login; the saved proxy alias login is only used with --cliproxy claudecode.");
+  const hasCursorAgent = upstream === "cursor" && spawnSync9(process.platform === "win32" ? "where" : "which", ["cursor-agent"], { stdio: "ignore", timeout: 5000 }).status === 0;
+  const command = upstream === "antigravity" ? "agy" : hasCursorAgent ? "cursor-agent" : "cursor";
+  const args = command === "cursor" ? ["agent", ...forwardedArgs] : forwardedArgs;
   info(`Running ${source_default.cyan([command, ...args].join(" "))}`);
   return new Promise((resolve) => {
     let proc;
@@ -18137,7 +18190,7 @@ async function refreshOAuthToken(creds) {
 
 // src/lib/usage-cache.ts
 import { spawn as spawn8 } from "child_process";
-import { mkdir as mkdir17, open as open4, readFile as readFile13, rename as rename9, stat as stat6, unlink as unlink6, writeFile as writeFile13 } from "fs/promises";
+import { mkdir as mkdir18, open as open4, readFile as readFile13, rename as rename9, stat as stat6, unlink as unlink6, writeFile as writeFile13 } from "fs/promises";
 var LOCK_STALE_MS = 2 * 60000;
 var TRANSIENT_NOTES = new Set(["usage n/a", "quota unavailable"]);
 function emptyUsageCache() {
@@ -18155,7 +18208,7 @@ async function readUsageCache() {
   }
 }
 async function writeUsageCache(cache) {
-  await mkdir17(CLAUDEX_DIR(), { recursive: true });
+  await mkdir18(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${USAGE_CACHE_FILE()}.${process.pid}.tmp`;
   await writeFile13(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
   await rename9(tmp, USAGE_CACHE_FILE());
@@ -18213,7 +18266,7 @@ function formatAge(ms) {
   return `${Math.floor(hours / 24)}d ago`;
 }
 async function acquireRefreshLock() {
-  await mkdir17(CLAUDEX_DIR(), { recursive: true });
+  await mkdir18(CLAUDEX_DIR(), { recursive: true });
   for (let attempt = 0;attempt < 2; attempt++) {
     try {
       const handle = await open4(USAGE_REFRESH_LOCK(), "wx", 384);
@@ -18263,8 +18316,8 @@ function spawnBackgroundRefresh() {
 
 // src/lib/activity.ts
 import { execFile as execFile4 } from "child_process";
-import { mkdir as mkdir18, readdir as readdir8, readFile as readFile14, realpath as realpath3, rename as rename10, stat as stat7, writeFile as writeFile14 } from "fs/promises";
-import { join as join19 } from "path";
+import { mkdir as mkdir19, readdir as readdir8, readFile as readFile14, realpath as realpath3, rename as rename10, stat as stat7, writeFile as writeFile14 } from "fs/promises";
+import { join as join20 } from "path";
 import { promisify as promisify3 } from "util";
 var ACTIVITY_DAYS = 30;
 var REFRESH_INTERVAL_MS = 10 * 60000;
@@ -18318,7 +18371,7 @@ async function readActivityCache() {
   }
 }
 async function writeActivityCache(cache) {
-  await mkdir18(CLAUDEX_DIR(), { recursive: true });
+  await mkdir19(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${ACTIVITY_CACHE_FILE()}.${process.pid}.tmp`;
   await writeFile14(tmp, JSON.stringify(cache), { mode: 384 });
   await rename10(tmp, ACTIVITY_CACHE_FILE());
@@ -18379,7 +18432,7 @@ async function recentJsonlFiles(roots, since) {
     seenDirs.add(real);
     const entries = await readdir8(real, { withFileTypes: true }).catch(() => []);
     await Promise.all(entries.map(async (entry) => {
-      const path = join19(real, entry.name);
+      const path = join20(real, entry.name);
       if (entry.isDirectory() || entry.isSymbolicLink()) {
         const info = await stat7(path).catch(() => null);
         if (info?.isDirectory())
@@ -18399,9 +18452,9 @@ async function recentJsonlFiles(roots, since) {
   return [...files];
 }
 async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join19(CLAUDE_DIR(), "projects")];
+  const roots = [join20(CLAUDE_DIR(), "projects")];
   for (const profile of await readdir8(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join19(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+    roots.push(join20(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
   const seen = new Set;
   for (const file of await recentJsonlFiles(roots, since)) {
@@ -18431,7 +18484,7 @@ async function collectClaudeTokens(since, addTokens, cwds) {
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join19(CODEX_DIR(), "sessions"), join19(CODEX_DIR(), "archived_sessions")], since);
+  const files = await recentJsonlFiles([join20(CODEX_DIR(), "sessions"), join20(CODEX_DIR(), "archived_sessions")], since);
   for (const file of files) {
     const text = await readFile14(file, "utf-8").catch(() => "");
     let previous = 0;
@@ -18833,7 +18886,7 @@ function parseSnapshot(snapshot) {
 
 // src/providers/cliproxyapi/usage.ts
 import { readFile as readFile15, readdir as readdir9 } from "node:fs/promises";
-import { join as join20 } from "node:path";
+import { join as join21 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
   if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
@@ -18845,7 +18898,7 @@ async function fetchCLIProxyAPIUsage(profile) {
     const files = (await readdir9(directory)).filter((name) => name.endsWith(".json"));
     if (files.length !== 1)
       return { usage: null, note: "usage n/a" };
-    const auth = JSON.parse(await readFile15(join20(directory, files[0]), "utf8"));
+    const auth = JSON.parse(await readFile15(join21(directory, files[0]), "utf8"));
     if (auth.type !== "antigravity" || typeof auth.access_token !== "string" || !auth.access_token) {
       return { usage: null, note: "usage n/a" };
     }
@@ -19923,6 +19976,12 @@ async function refreshClaude(alias, profileName, cliproxy = false) {
       await refreshNativeAntigravity(alias, profileName);
       return;
     }
+    if (profile.upstream === "cursor" && !cliproxy) {
+      await prepareNativeCursor(alias, profileName, profile, true);
+      success2(`${source_default.bold(alias)} Cursor login is ready. Run claudex-switch ${alias} --run.`);
+      blank();
+      return;
+    }
     await refreshLocalCLIProxyAPI(alias, profileName, profile);
     return;
   }
@@ -20138,12 +20197,12 @@ async function runLoginCommand(command, args, extraEnv) {
 
 // src/lib/update.ts
 import { realpathSync as realpathSync2 } from "fs";
-import { join as join21 } from "path";
-import { spawnSync as spawnSync9 } from "child_process";
+import { join as join22 } from "path";
+import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.32.0",
+  version: "1.33.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -20254,7 +20313,7 @@ async function fetchLatestReleaseVersion(fetchImpl = fetch) {
     return null;
   }
 }
-function detectInstallMethod(argv = process.argv, execPath = process.execPath, runCommand = spawnSync9) {
+function detectInstallMethod(argv = process.argv, execPath = process.execPath, runCommand = spawnSync10) {
   const brewPrefix = readCommandStdout(runCommand("brew", ["--prefix"], {
     encoding: "utf-8",
     stdio: ["ignore", "pipe", "ignore"]
@@ -20272,7 +20331,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join21(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join22(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -20319,7 +20378,7 @@ async function checkForLatestUpdate(options = {}, settings = {}) {
   const env = options.env ?? process.env;
   const execPath = options.execPath ?? process.execPath;
   const fetchLatestVersion = options.fetchLatestVersion ?? fetchLatestReleaseVersion;
-  const runCommand = options.runCommand ?? spawnSync9;
+  const runCommand = options.runCommand ?? spawnSync10;
   const respectDisableEnv = settings.respectDisableEnv ?? true;
   if (respectDisableEnv && (env[SKIP_AUTO_UPDATE_ENV] === "1" || env[DISABLE_AUTO_UPDATE_ENV] === "1")) {
     return {
@@ -21159,7 +21218,7 @@ var PAGE = `<!doctype html>
       scope: "new-cursor",
       provider: "claude",
       title: "新增 Cursor 订阅账号",
-      note: "创建别名后，在终端运行 claudex-switch <别名> --run --cliproxy claudecode 完成登录。多个账号请选择浏览器登录；原生 cursor agent 仍使用自己的当前登录。",
+      note: "创建别名后，在终端运行 claudex-switch <别名> --run，首次浏览器登录后使用该账号启动原生 Cursor。每个别名保存独立账号；加 --cliproxy claudecode 可在 Claude Code 中使用同一订阅。",
       secretFields: [],
       readonly: [],
       supportsEnv: false,
@@ -22487,7 +22546,7 @@ var HELP = `
     claudex-switch                     Interactive account picker
     claudex-switch <alias>             Switch to an account
     claudex-switch <alias> --run [--model <model> [effort]] [--attribution-header <true|false>] [--autoreview <on|off>] [args...]  Switch, save the selected model, and run (Codex defaults to --approve-for-me)
-    claudex-switch <alias> --run  Start the native CLI (AGY: per-alias profile; Cursor: cursor agent; WorkBuddy requires --cliproxy)
+    claudex-switch <alias> --run  Start the native CLI with this alias's login (AGY / Cursor supported; WorkBuddy requires --cliproxy)
     claudex-switch <alias> --run --cliproxy claudecode [--model <model>]  Run Claude Code on Codex / OpenCode Go, agy, workbuddy, workbuddy-ai or cursor
     claudex-switch <alias> cc [args...]  Same as '<alias> --run --cliproxy claudecode'
     claudex-switch add <alias>         Add a new account
@@ -22534,7 +22593,7 @@ function isRepoLocalEntrypoint(scriptPath) {
   }
   if (!root)
     return false;
-  const packageFile = join22(root, "package.json");
+  const packageFile = join23(root, "package.json");
   if (!existsSync(packageFile))
     return false;
   try {

@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import { spawn, type ChildProcess } from "child_process";
+import { spawn, spawnSync, type ChildProcess } from "child_process";
 import { findAlias, loadAliases } from "../alias/store";
 import { ensureOpenCodeProfileReady, syncCodexSessionVisibility } from "./use";
 import { updateDefaultModel } from "./model";
@@ -12,6 +12,7 @@ import {
 import { blank, error, hint, info } from "../lib/ui";
 import { readJson } from "../lib/fs";
 import { prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
+import { prepareNativeCursor } from "../providers/cliproxyapi/native-cursor";
 import { join } from "path";
 import {
   isModelEffort,
@@ -301,7 +302,7 @@ export async function runAliasSession(
           return runNativeAntigravity(nativeEntry.alias, nativeEntry.target.profileName, forwardedArgs, spawnCommand);
         }
         if (profile.upstream === "cursor") {
-          return runNativeSubscription(profile.upstream, forwardedArgs, spawnCommand);
+          return runNativeCursor(nativeEntry.alias, nativeEntry.target.profileName, profile, forwardedArgs, spawnCommand);
         }
       }
     }
@@ -780,6 +781,26 @@ export async function runAliasSession(
   });
 }
 
+async function runNativeCursor(
+  alias: string,
+  profileName: string,
+  profile: LocalCLIProxyAPIProfileData,
+  forwardedArgs: string[],
+  spawnCommand: SpawnCommand,
+): Promise<number> {
+  try {
+    if (forwardedArgs.some((arg) => /^--(?:api-key|auth-token|token-command)(?:=|$)/.test(arg))) {
+      throw new Error("Cursor login is selected by alias. Use claudex-switch refresh to change its saved login.");
+    }
+    const env = await prepareNativeCursor(alias, profileName, profile);
+    info(`Using Cursor account ${chalk.cyan(alias)}.`);
+    return await runNativeSubscription("cursor", forwardedArgs, spawnCommand, env);
+  } catch (err) {
+    error(`Failed to start Cursor for ${alias}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
 async function runNativeAntigravity(
   alias: string,
   profileName: string,
@@ -849,9 +870,11 @@ function runNativeSubscription(
   spawnCommand: SpawnCommand,
   env?: NodeJS.ProcessEnv,
 ): Promise<number> {
-  const command = upstream === "antigravity" ? "agy" : "cursor";
-  const args = upstream === "cursor" ? ["agent", ...forwardedArgs] : forwardedArgs;
-  if (upstream === "cursor") info("Using the native CLI's own login; the saved proxy alias login is only used with --cliproxy claudecode.");
+  const hasCursorAgent = upstream === "cursor" && spawnSync(
+    process.platform === "win32" ? "where" : "which", ["cursor-agent"], { stdio: "ignore", timeout: 5_000 },
+  ).status === 0;
+  const command = upstream === "antigravity" ? "agy" : hasCursorAgent ? "cursor-agent" : "cursor";
+  const args = command === "cursor" ? ["agent", ...forwardedArgs] : forwardedArgs;
   info(`Running ${chalk.cyan([command, ...args].join(" "))}`);
   return new Promise((resolve) => {
     let proc: ChildProcess;

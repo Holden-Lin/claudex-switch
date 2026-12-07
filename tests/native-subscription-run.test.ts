@@ -20,7 +20,7 @@ beforeEach(async () => {
   await resetTestHome();
   profiles = [];
   await mkdir(bin, { recursive: true });
-  for (const command of ["agy", "cursor", "claude"]) {
+  for (const command of ["agy", "cursor", "cursor-agent", "claude"]) {
     await writeFile(join(bin, command), `#!/bin/sh\nprintf '${command} argument: %s\\n' "$@"\n`, { mode: 0o755 });
   }
 });
@@ -33,6 +33,12 @@ async function seed(upstream: LocalCLIProxyAPIProfileData["upstream"]) {
   profile = { type: "local-cliproxyapi", profileId: randomUUID(), binaryPath, upstream, defaultModel: "fable" };
   profiles.push(profile);
   await saveLocalCLIProxyAPIProfile("subscription", profile);
+  if (upstream === "cursor") {
+    await initializeManagedCLIProxyAPI(profile.profileId, { upstream: "cursor" });
+    await writeFile(join(cliProxyAPIProfileDir(profile.profileId), "plugin-auth.json"), JSON.stringify({
+      version: 1, upstream, auth: { type: "oauth", access: "cursor-account-one", accountId: "one@example.com" },
+    }));
+  }
   await saveAliases({ version: 1, aliases: [{ alias: "workbuddy", target: { provider: "claude", profileName: "subscription" }, createdAt: 1 }] });
 }
 
@@ -54,14 +60,83 @@ test.each(["cursor"] as const)("%s launches native frontend and preserves native
   await seed(upstream);
   const result = run(["--run", "--model", "native-model", "--effort", "xhigh", "--run", "-p", "hello", "--run"]);
   expect(result.status).toBe(0);
-  const command = "cursor";
-  expect(result.stdout).toContain(`Running ${command}${upstream === "cursor" ? " agent" : ""}`);
+  const command = "cursor-agent";
+  expect(result.stdout).toContain(`Running ${command}`);
   for (const arg of ["--model", "native-model", "--effort", "xhigh", "-p", "hello"]) expect(result.stdout).toContain(`${command} argument: ${arg}`);
-  if (upstream === "cursor") expect(result.stdout).toContain("cursor argument: agent");
-  expect(result.stdout).toContain("native CLI's own login");
+  expect(result.stdout).toContain("Using Cursor account workbuddy");
   expect(result.stdout).not.toContain("claude argument");
   expect(result.stdout).not.toContain("cursor argument: --run");
   expect(await readFile(join(cliProxyAPIProfileDir(profile.profileId), "state.json"), "utf8").catch(() => null)).toBeNull();
+});
+
+test.each(["src/index.ts", "dist/claudex-switch.js"])("Cursor launches two aliases concurrently with their own credentials and leaves the global login intact (%s)", async (entryPoint) => {
+  await seed("cursor");
+  const second = { ...profile, profileId: randomUUID() };
+  await saveLocalCLIProxyAPIProfile("second-subscription", second);
+  await mkdir(cliProxyAPIProfileDir(second.profileId), { recursive: true });
+  await writeFile(join(cliProxyAPIProfileDir(second.profileId), "plugin-auth.json"), JSON.stringify({
+    version: 1, upstream: "cursor", auth: { type: "oauth", access: "cursor-account-two", accountId: "two@example.com" },
+  }));
+  await saveAliases({ version: 1, aliases: [
+    { alias: "first", target: { provider: "claude", profileName: "subscription" }, createdAt: 1 },
+    { alias: "second", target: { provider: "claude", profileName: "second-subscription" }, createdAt: 1 },
+  ] });
+  await mkdir(join(TEST_HOME, ".cursor"), { recursive: true });
+  const globalAuth = join(TEST_HOME, ".cursor", "auth.json");
+  await writeFile(globalAuth, "global-login-must-stay");
+  await writeFile(join(bin, "cursor-agent"), `#!/usr/bin/env bun
+console.log(JSON.stringify({
+  args: process.argv.slice(2), token: process.env.CURSOR_AUTH_TOKEN,
+  store: process.env.AGENT_CLI_CREDENTIAL_STORE, config: process.env.CURSOR_CONFIG_DIR,
+  home: process.env.HOME,
+  inheritedAuth: Object.keys(process.env).filter((key) => /^(CURSOR_API_KEY|GROK_BUILD_API_KEY|CURSOR_REFRESH_TOKEN|CURSOR_TOKEN_COMMAND)$/.test(key)),
+}));
+`, { mode: 0o755 });
+  const launch = async (alias: string) => {
+    const child = Bun.spawn([process.execPath, entryPoint, alias, "--run", "--print", "hello"], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDEX_DISABLE_AUTO_UPDATE: "1",
+        CURSOR_AUTH_TOKEN: "wrong-account", CURSOR_API_KEY: "wrong-key", GROK_BUILD_API_KEY: "wrong-key",
+        CURSOR_REFRESH_TOKEN: "wrong-refresh", CURSOR_TOKEN_COMMAND: "false", CURSOR_CONFIG_DIR: "/wrong-config" },
+      stdout: "pipe", stderr: "pipe",
+    });
+    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(stdout).not.toContain("wrong-account");
+    return JSON.parse(stdout.trim().split("\n").at(-1)!);
+  };
+  const [first, other] = await Promise.all(["first", "second"].map(launch));
+  for (const [result, selected, token] of [[first, profile, "cursor-account-one"], [other, second, "cursor-account-two"]] as const) {
+    expect(result).toEqual({ args: ["--print", "hello"], token, store: "memory",
+      config: join(cliProxyAPIProfileDir(selected.profileId), "cursor-native"), home: TEST_HOME, inheritedAuth: [] });
+    expect(await Bun.file(join(cliProxyAPIProfileDir(selected.profileId), "state.json")).exists()).toBe(false);
+    if (process.platform !== "win32") expect((await stat(result.config)).mode & 0o777).toBe(0o700);
+  }
+  expect(await launch("first")).toEqual(first);
+  expect(await readFile(globalAuth, "utf8")).toBe("global-login-must-stay");
+});
+
+test("Cursor rejects credential overrides before spawning or printing secrets", async () => {
+  await seed("cursor");
+  for (const args of [["--api-key", "secret-key"], ["--auth-token=secret-token"], ["--token-command", "secret-command"]]) {
+    const result = run(["--run", ...args]);
+    expect(result.status).toBe(1);
+    expect(result.stdout + result.stderr).toContain("login is selected by alias");
+    expect(result.stdout + result.stderr).not.toContain("secret-");
+    expect(result.stdout).not.toContain("cursor argument");
+  }
+});
+
+test.each(["missing", "global-reference", "expired"])("Cursor %s login asks for interactive sign-in instead of using the global account", async (kind) => {
+  await seed("cursor");
+  const auth = kind === "global-reference" ? { type: "oauth", access: "", refresh: "cursor-agent" }
+    : { type: "oauth", access: "expired-token", expires: 1 };
+  const file = Bun.file(join(cliProxyAPIProfileDir(profile.profileId), "plugin-auth.json"));
+  if (kind === "missing") await file.delete();
+  else await file.write(JSON.stringify({ version: 1, upstream: "cursor", auth }));
+  const result = run(["--run"]);
+  expect(result.status).toBe(1);
+  expect(result.stdout + result.stderr).toContain("interactive terminal");
+  expect(result.stdout).not.toContain("cursor argument");
 });
 
 async function inspectNativeAgy() {

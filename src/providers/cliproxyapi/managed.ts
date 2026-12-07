@@ -1763,6 +1763,7 @@ export async function runManagedCLIProxyAPILogin(
   spawnCommand: SpawnCommand = spawn,
   expectedIdentity?: string,
   expectedAccount?: ExpectedCLIProxyAPIAccount,
+  options: { browserOnly?: boolean } = {},
 ): Promise<ManagedCLIProxyAPILoginResult> {
   assertProfileId(profile.profileId);
   const paths = profilePaths(profile.profileId);
@@ -1781,10 +1782,12 @@ export async function runManagedCLIProxyAPILogin(
       const staging = join(paths.dir, `.login-${randomUUID()}`);
       await mkdirPrivate(staging);
       try {
-        const methods = await subscriptionLoginMethods(staging, upstream);
+        const methods = (await subscriptionLoginMethods(staging, upstream))
+          .map(({ label }, value) => ({ name: label, value }))
+          .filter(({ name }) => !options.browserOnly || /browser/i.test(name));
         if (!methods.length) throw new Error(`${spec.label} has no supported login methods.`);
-        const method = await select({ message: `${spec.label} login`,
-          choices: methods.map(({ label }, value) => ({ name: label, value })) });
+        const method = options.browserOnly && methods.length === 1 ? methods[0]!.value
+          : await select({ message: `${spec.label} login`, choices: methods });
         const identity = await loginSubscriptionPlugin(staging, upstream, method, info);
         if (expectedIdentity && identity !== expectedIdentity) {
           return { success: false, identity: null, identityMismatch: true };
