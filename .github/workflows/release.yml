@@ -6,7 +6,8 @@ on:
       - "v*"
 
 concurrency:
-  group: release-${{ github.ref }}
+  # Different tags all update Formula on main.
+  group: release
   cancel-in-progress: false
 
 env:
