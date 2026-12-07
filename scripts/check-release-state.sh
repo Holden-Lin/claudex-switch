@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Optional argument: the commit to check (the pre-push hook passes the commit being pushed to
+# main). Without it: the working tree's package.json and HEAD, as CI runs it.
+REV="${1:-}"
 REPO="${REPO:-Holden-Lin/claudex-switch}"
 LATEST_TAG_OVERRIDE="${CLAUDEX_RELEASE_GUARD_LATEST_TAG:-}"
 IGNORED_PATHS=(
@@ -25,7 +28,10 @@ normalize_tag() {
 
 read_package_version() {
   local version
-  version="$(sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -n 1)"
+  version="$(
+    if [ -n "$REV" ]; then git show "${REV}:package.json"; else cat package.json; fi \
+      | sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+  )"
 
   if [ -z "$version" ]; then
     fail "Could not read version from package.json"
@@ -62,8 +68,13 @@ main() {
     return
   fi
 
+  if ! git rev-parse -q --verify "refs/tags/${latest_tag}" >/dev/null; then
+    git fetch -q origin "refs/tags/${latest_tag}:refs/tags/${latest_tag}" \
+      || fail "release tag ${latest_tag} is not available locally; run git fetch --tags origin and retry."
+  fi
+
   changed_files="$(
-    git diff --name-only "${latest_tag}..HEAD" -- . "${IGNORED_PATHS[@]}"
+    git diff --name-only "${latest_tag}..${REV:-HEAD}" -- . "${IGNORED_PATHS[@]}"
   )"
 
   if [ -z "$changed_files" ]; then
