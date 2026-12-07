@@ -8060,6 +8060,23 @@ async function fetchSubscriptionUsage(directory, upstream, options = {}) {
     if (result.error)
       return { usage: null, note: "usage n/a" };
     const plan = typeof result.plan === "string" && /^[\w +.-]{1,64}$/.test(result.plan) ? result.plan : null;
+    if (upstream === "cursor") {
+      const windows = Array.isArray(result.windows) ? result.windows.flatMap((window) => {
+        if (!window || typeof window.name !== "string" || !/^[\w +.-]{1,64}$/.test(window.name) || typeof window.used !== "number" || !Number.isFinite(window.used) || window.used < 0 || window.used > 100)
+          return [];
+        if (window.aside && window.name !== "Total")
+          return [];
+        const reset = typeof window.resetsAt === "string" ? Date.parse(window.resetsAt) : NaN;
+        return [{ name: window.name, usedPercent: window.used, resetsAt: Number.isFinite(reset) ? reset : null }];
+      }) : [];
+      return { usage: windows.length ? {
+        fiveHourUsedPercent: null,
+        fiveHourResetsAt: null,
+        weeklyUsedPercent: null,
+        weeklyResetsAt: null,
+        windows
+      } : null, plan, note: windows.length ? null : "usage n/a" };
+    }
     const credits = Array.isArray(result.windows) ? result.windows.find((window) => window?.unit === "credits" && typeof window.amount === "number" && Number.isFinite(window.amount) && window.amount >= 0 && typeof window.limit === "number" && Number.isFinite(window.limit) && window.limit > 0) : undefined;
     return {
       usage: credits ? {
@@ -10402,6 +10419,9 @@ function formatUsage(usage, note) {
       if (quota)
         parts.push(`${source_default.dim(group.name)} ${quota}`);
     }
+    for (const window of usage.windows ?? []) {
+      parts.push(`${source_default.dim(window.name)} ${colorRemaining(100 - window.usedPercent)}`);
+    }
     if (usage.credits) {
       const { used, total } = usage.credits;
       const left = Math.max(0, total - used);
@@ -11733,13 +11753,17 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
   }));
 }
 async function readManagedCLIProxyAPIEmail(profile) {
+  return (await readManagedCLIProxyAPIAccount(profile)).email;
+}
+async function readManagedCLIProxyAPIAccount(profile) {
   try {
     const upstream = profile.upstream ?? "codex";
     const auth = isSubscriptionUpstream(upstream) ? await readSubscriptionAuth(profilePaths(profile.profileId).dir, upstream) : await readSingleAuthFile(profilePaths(profile.profileId).authDir, CLI_PROXY_API_UPSTREAMS[upstream].authType ?? upstream);
     const email = [auth?.email, ...upstream === "workbuddy" || upstream === "workbuddy-ai" ? [] : [auth?.accountId]].find((value) => typeof value === "string" && value.length <= 254 && /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/.test(value));
-    return email ?? null;
+    const plan = isSubscriptionUpstream(upstream) && typeof auth?.plan === "string" && /^[\w +.-]{1,64}$/.test(auth.plan) ? auth.plan : null;
+    return { email: email ?? null, plan };
   } catch {
-    return null;
+    return { email: null, plan: null };
   }
 }
 async function inspectManagedCLIProxyAPI(profile, options = {}) {
@@ -13483,7 +13507,7 @@ import { spawn as spawn6, spawnSync as spawnSync8 } from "child_process";
 import { platform as platform5 } from "os";
 
 // src/accounts/create.ts
-import { createHash as createHash7 } from "crypto";
+import { createHash as createHash7, randomUUID as randomUUID7 } from "crypto";
 
 // src/providers/codex/auth.ts
 import { chmod as chmod7, copyFile as copyFile2, mkdir as mkdir10, readFile as readFile8, rename as rename4, unlink as unlink4, writeFile as writeFile7 } from "fs/promises";
@@ -13657,6 +13681,32 @@ async function removeAccountAuthFile(accountKey) {
 }
 
 // src/accounts/create.ts
+async function createCursorSubscriptionAccount(alias) {
+  const rejection = checkAlias(await loadAliases(), alias);
+  if (rejection)
+    throw new Error(describeAliasRejection(rejection, alias));
+  const profileId = randomUUID7();
+  const profileName = `cliproxy-${profileId}`;
+  try {
+    await initializeManagedCLIProxyAPI(profileId, {
+      upstream: "cursor",
+      upstreamModels: ["auto"],
+      models: { fableModel: "auto", opusModel: "auto", sonnetModel: "auto", haikuModel: "auto" }
+    });
+    await saveLocalCLIProxyAPIProfile(profileName, {
+      type: "local-cliproxyapi",
+      upstream: "cursor",
+      profileId,
+      binaryPath: "cliproxyapi",
+      defaultModel: "auto"
+    });
+    await addAlias(alias, { provider: "claude", profileName });
+  } catch (error) {
+    await removeProfile(profileName).catch(() => {});
+    await cleanupFailedManagedCLIProxyAPI(profileId).catch(() => {});
+    throw error;
+  }
+}
 async function createClaudeApiKeyAccount(input) {
   const alias = input.alias.trim();
   await assertAliasUsable(alias);
@@ -13970,7 +14020,7 @@ import { chmod as chmod10, mkdir as mkdir13 } from "fs/promises";
 import { join as join14 } from "path";
 
 // src/providers/opencode/catalog.ts
-import { createHash as createHash8, randomUUID as randomUUID7 } from "crypto";
+import { createHash as createHash8, randomUUID as randomUUID8 } from "crypto";
 import { link, readFile as readFile10, rename as rename5, rm as rm7, stat as stat4, writeFile as writeFile9 } from "fs/promises";
 import { join as join12 } from "path";
 var OPENCODE_GO_CATALOG_URL = "https://opencode.ai/zen/go/v1/models";
@@ -13995,7 +14045,7 @@ async function prepareOpenCodeModelCatalog(env) {
     fresh = cached !== undefined && Date.now() - (await stat4(path)).mtimeMs < 5 * 60000;
   } catch {}
   if (!fresh && offline !== "1" && offline !== "true") {
-    const temporary = `${path}.${randomUUID7()}.tmp`;
+    const temporary = `${path}.${randomUUID8()}.tmp`;
     try {
       const base = env.OPENCODE_MODELS_URL || "https://models.opencode.ai";
       const response = await fetch(`${base.replace(/\/$/, "")}/api.json`, {
@@ -14017,7 +14067,7 @@ async function prepareOpenCodeModelCatalog(env) {
   if (cached) {
     const digest = createHash8("sha256").update(cached).digest("hex");
     const snapshot = join12(env.XDG_CACHE_HOME, `claudex-models-${digest}.json`);
-    const temporary = `${path}.${randomUUID7()}.tmp`;
+    const temporary = `${path}.${randomUUID8()}.tmp`;
     try {
       await writeFile9(temporary, cached, { mode: 384 });
       try {
@@ -14062,7 +14112,7 @@ async function resolveOpenCodeGoModel(input) {
 }
 
 // src/providers/opencode/runtime.ts
-import { randomBytes as randomBytes5, randomUUID as randomUUID8 } from "crypto";
+import { randomBytes as randomBytes5, randomUUID as randomUUID9 } from "crypto";
 import { spawn as spawn4 } from "child_process";
 import { join as join13 } from "path";
 import { chmod as chmod9, mkdir as mkdir12, readFile as readFile11, rename as rename6, rm as rm8, writeFile as writeFile10 } from "fs/promises";
@@ -14219,7 +14269,7 @@ async function readModelInventory(file) {
   }
 }
 async function writeModelInventory(file, models) {
-  const temporaryFile = `${file}.${randomUUID8()}.tmp`;
+  const temporaryFile = `${file}.${randomUUID9()}.tmp`;
   try {
     await writeFile10(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
     await chmod9(temporaryFile, 384);
@@ -14273,7 +14323,7 @@ async function readOwnedCredentialIds(file) {
   return [...new Set(value.credentialIds)];
 }
 async function writeOwnedCredentialIds(file, credentialIds) {
-  const temporaryFile = `${file}.${randomUUID8()}.tmp`;
+  const temporaryFile = `${file}.${randomUUID9()}.tmp`;
   try {
     await writeFile10(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
       flag: "wx",
@@ -14670,7 +14720,7 @@ async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, sp
   }
   async function syncLocked() {
     const ownedIds = await readOwnedCredentialIds(credentialStateFile);
-    const label = `claudex-switch-${profileId}-${randomUUID8()}`;
+    const label = `claudex-switch-${profileId}-${randomUUID9()}`;
     return await withOpenCodePrivateServer(env, async (baseUrl, password) => {
       await waitForManagedIntegrationKeyMethod(fetcher, baseUrl, password);
       const config = parseConfigContent(env.OPENCODE_CONFIG_CONTENT);
@@ -18785,7 +18835,7 @@ function parseSnapshot(snapshot) {
 import { readFile as readFile15, readdir as readdir9 } from "node:fs/promises";
 import { join as join20 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
-  if (profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
+  if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
   }
   if (profile.upstream !== "antigravity")
@@ -19153,13 +19203,13 @@ function renderSection(infos) {
     const icon = info.isActive ? icons.active : icons.inactive;
     const name = info.isActive ? source_default.green.bold(info.alias) : info.alias;
     const paddedName = name + " ".repeat(Math.max(0, maxAliasLen - info.alias.length));
-    const type = info.authMode === "local-cliproxyapi" ? "" : formatType(info.authMode);
+    const type = info.authMode === "local-cliproxyapi" ? info.section === "Cursor" ? formatType("subscription") : "" : formatType(info.authMode);
     const plan = formatPlan(info.plan);
     const email = info.email ? source_default.dim(info.email) : "";
     const apiProvider = info.apiProvider ? source_default.dim(info.apiProvider) : "";
     const linkedClient = info.provider !== "opencode" && info.linkedClient ? source_default.dim(`· ${info.linkedClient}`) : "";
     const model = info.provider !== "opencode" && info.defaultModel ? source_default.dim(info.defaultModel) : "";
-    const usage = formatUsage(info.section === "Antigravity" ? info.usage?.groups?.find((group) => group.name === "Gemini")?.usage ?? null : info.usage, info.usageNote);
+    const usage = formatUsage(info.section === "Antigravity" ? info.usage?.groups?.find((group) => group.name === "Gemini")?.usage ?? null : info.usage, info.section === "Cursor" && !info.usage ? "无用量数据" : info.usageNote);
     const balance = formatBalance(info.balance);
     const quota = usage || balance;
     const age = quota && info.quotaAt && Date.now() - info.quotaAt >= 60000 ? source_default.dim(` · ${formatAge(Date.now() - info.quotaAt)}`) : "";
@@ -19192,7 +19242,9 @@ async function getClaudeAccountInfo(entry, activeProfile, withUsage) {
     info.section = claudeAccountSection(profileData);
     info.defaultModel = profileData.type === "api-key" ? profileData.model ?? null : profileData.defaultModel ?? null;
     if (profileData.type === "local-cliproxyapi") {
-      info.email = await readManagedCLIProxyAPIEmail(profileData);
+      const account = await readManagedCLIProxyAPIAccount(profileData);
+      info.email = account.email;
+      info.plan = account.plan;
       const status = await inspectManagedCLIProxyAPI({
         profileId: profileData.profileId,
         binaryPath: profileData.binaryPath
@@ -19208,7 +19260,7 @@ async function getClaudeAccountInfo(entry, activeProfile, withUsage) {
         const result = await fetchCLIProxyAPIUsage(profileData);
         info.usage = result.usage;
         info.usageNote = result.note;
-        info.plan = result.plan ?? null;
+        info.plan = result.plan ?? info.plan;
       }
       if (!status.loggedIn)
         info.status = "login-required";
@@ -19381,8 +19433,10 @@ function safeMoney(value) {
 function toJsonListAccount(info) {
   return {
     alias: info.alias,
+    ...info.section && info.section !== "Claude" ? { section: info.section } : {},
     provider: info.provider,
-    authMode: safeAuthMode(info.provider, info.authMode),
+    authMode: info.section === "Cursor" ? "subscription" : safeAuthMode(info.provider, info.authMode),
+    ...info.section === "Cursor" ? { usageNote: info.usage ? null : "无用量数据" } : {},
     plan: safePlan(info.plan, info.authMode),
     defaultModel: safeDefaultModel(info.defaultModel),
     isActive: info.isActive,
@@ -19417,7 +19471,8 @@ function jsonUsage(usage) {
     monthlyUsedPercent: safePercent(usage.monthlyUsedPercent),
     monthlyResetsAt: safeTimestamp(usage.monthlyResetsAt),
     ...usage.groups ? { groups: usage.groups.map(({ name, usage }) => ({ name, usage: jsonUsage(usage) })) } : {},
-    ...usage.credits ? { credits: { used: usage.credits.used, total: usage.credits.total } } : {}
+    ...usage.credits ? { credits: { used: usage.credits.used, total: usage.credits.total } } : {},
+    ...usage.windows ? { windows: usage.windows } : {}
   };
 }
 function compareJsonAccounts(left, right) {
@@ -20088,7 +20143,7 @@ import { spawnSync as spawnSync9 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.31.2",
+  version: "1.32.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -21100,6 +21155,16 @@ var PAGE = `<!doctype html>
   }
 
   var NEW_ACCOUNT_SPECS = {
+    cursor: {
+      scope: "new-cursor",
+      provider: "claude",
+      title: "新增 Cursor 订阅账号",
+      note: "创建别名后，在终端运行 claudex-switch <别名> --run --cliproxy claudecode 完成登录。多个账号请选择浏览器登录；原生 cursor agent 仍使用自己的当前登录。",
+      secretFields: [],
+      readonly: [],
+      supportsEnv: false,
+      fields: []
+    },
     claude: {
       scope: "new-claude",
       provider: "claude",
@@ -21303,6 +21368,7 @@ var PAGE = `<!doctype html>
     }
 
     var payload = { provider: spec.provider, alias: form.alias, fields: fields };
+    if (provider === "cursor") fields.upstream = "cursor";
     if (spec.supportsEnv) payload.env = envToObject(form.env);
 
     api("/api/accounts/create", {
@@ -21316,7 +21382,9 @@ var PAGE = `<!doctype html>
       delete newForms[provider];
       snapshot = data.snapshot;
       render();
-      setStatus("已创建 " + created + "，并切为当前生效账号", "ok");
+      setStatus(provider === "cursor"
+        ? "已创建 " + created + "；请在终端运行 claudex-switch " + created + " --run --cliproxy claudecode 完成登录"
+        : "已创建 " + created + "，并切为当前生效账号", "ok");
     }).catch(function (err) {
       form.busy = false;
       form.error = err.message;
@@ -21569,7 +21637,8 @@ var PAGE = `<!doctype html>
   function render() {
     listEl.textContent = "";
     if (!snapshot) return;
-    listEl.appendChild(renderGroup("Claude", snapshot.claude, "claude"));
+    listEl.appendChild(renderGroup("Claude", snapshot.claude.filter(function (account) { return account.label !== "Cursor"; }), "claude"));
+    listEl.appendChild(renderGroup("Cursor", snapshot.claude.filter(function (account) { return account.label === "Cursor"; }), "cursor"));
     listEl.appendChild(renderGroup("Codex", snapshot.codex, "codex"));
     subEl.textContent = "共 " + accounts().length + " 个账号 · " +
       "改完点底部保存；当前生效的账号会立即同步到全局配置";
@@ -21778,7 +21847,7 @@ async function describeClaudeAccount(entry, activeProfile, linkedAliases) {
       ...base,
       type: "local-cliproxyapi",
       label: CLI_PROXY_API_UPSTREAMS[data.upstream ?? "codex"].label,
-      email: null,
+      email: await readManagedCLIProxyAPIEmail(data),
       fields: {
         defaultModel: data.defaultModel ?? "",
         binaryPath: data.binaryPath ?? ""
@@ -21963,6 +22032,10 @@ async function createAccount(request) {
   if (rejection)
     throw new Error(aliasRejectionMessage(rejection));
   if (request.provider === "claude") {
+    if (fields.upstream === "cursor") {
+      await createCursorSubscriptionAccount(alias);
+      return;
+    }
     await createClaude(request, alias, fields);
     return;
   }
