@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import {
   addAlias,
   checkAlias,
@@ -6,7 +6,8 @@ import {
   findAliasByTarget,
   loadAliases,
 } from "../alias/store";
-import { addApiKeyProfile } from "../providers/claude/profiles";
+import { addApiKeyProfile, saveLocalCLIProxyAPIProfile, removeProfile } from "../providers/claude/profiles";
+import { cleanupFailedManagedCLIProxyAPI, initializeManagedCLIProxyAPI } from "../providers/cliproxyapi/managed";
 import {
   addAccountToRegistry,
   loadRegistry,
@@ -31,7 +32,7 @@ import type {
 // CLI wizard and the local web UI both call these instead of each growing its
 // own copy of the record shape and the order its side effects have to happen in.
 //
-// Both creators deliberately leave the new account globally active, matching
+// API-key creators deliberately leave the new account globally active, matching
 // what `claudex-switch add` has always done. Callers that must not be interrupted
 // mid-flight are expected to pre-validate for user-facing errors; the checks here
 // are the backstop, so their wording is the core layer's English.
@@ -52,6 +53,29 @@ export interface CreateClaudeApiKeyInput {
   defaultHaikuModel?: string;
   subagentModel?: string;
   env?: CustomEnv;
+}
+
+/** Register an unsigned subscription; interactive login stays in the terminal. */
+export async function createCursorSubscriptionAccount(alias: string): Promise<void> {
+  const rejection = checkAlias(await loadAliases(), alias);
+  if (rejection) throw new Error(describeAliasRejection(rejection, alias));
+  const profileId = randomUUID();
+  const profileName = `cliproxy-${profileId}`;
+  try {
+    await initializeManagedCLIProxyAPI(profileId, {
+      upstream: "cursor", upstreamModels: ["auto"],
+      models: { fableModel: "auto", opusModel: "auto", sonnetModel: "auto", haikuModel: "auto" },
+    });
+    await saveLocalCLIProxyAPIProfile(profileName, {
+      type: "local-cliproxyapi", upstream: "cursor", profileId,
+      binaryPath: "cliproxyapi", defaultModel: "auto",
+    });
+    await addAlias(alias, { provider: "claude", profileName });
+  } catch (error) {
+    await removeProfile(profileName).catch(() => {});
+    await cleanupFailedManagedCLIProxyAPI(profileId).catch(() => {});
+    throw error;
+  }
 }
 
 export async function createClaudeApiKeyAccount(

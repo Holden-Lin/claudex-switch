@@ -232,8 +232,8 @@ describe("list", () => {
     await list({ json: true, usage: false });
     const accounts = JSON.parse(output()).accounts;
     expect(accounts).toHaveLength(6);
-    expect(accounts.every((account: { provider: string; authMode: string }) =>
-      account.provider === "claude" && account.authMode === "local-cliproxyapi")).toBe(true);
+    expect(accounts.every((account: { provider: string; authMode: string; section?: string }) =>
+      account.provider === "claude" && account.authMode === (account.section === "Cursor" ? "subscription" : "local-cliproxyapi"))).toBe(true);
     for (const [index, entry] of aliases.aliases.entries()) {
       expect(await aliasSection(entry)).toBe(index < 4 ? titles[index] : null);
       await writeFile(CLAUDE_STATE_FILE(), JSON.stringify({ active: entry.alias }));

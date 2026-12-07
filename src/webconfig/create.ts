@@ -3,6 +3,7 @@ import {
   codexApiAccountKey,
   createClaudeApiKeyAccount,
   createCodexApiKeyAccount,
+  createCursorSubscriptionAccount,
 } from "../accounts/create";
 import { aliasRejectionMessage } from "./messages";
 import { optional, requireValidUrl, validateCustomEnv } from "./validation";
@@ -37,6 +38,10 @@ export async function createAccount(
   if (rejection) throw new Error(aliasRejectionMessage(rejection));
 
   if (request.provider === "claude") {
+    if (fields.upstream === "cursor") {
+      await createCursorSubscriptionAccount(alias);
+      return;
+    }
     await createClaude(request, alias, fields);
     return;
   }

@@ -289,6 +289,19 @@ export async function fetchSubscriptionUsage(directory: string, upstream: Subscr
     const result = raw as { error?: unknown; plan?: unknown; windows?: unknown };
     if (result.error) return { usage: null, note: "usage n/a" };
     const plan = typeof result.plan === "string" && /^[\w +.-]{1,64}$/.test(result.plan) ? result.plan : null;
+    if (upstream === "cursor") {
+      const windows = Array.isArray(result.windows) ? result.windows.flatMap((window) => {
+        if (!window || typeof window.name !== "string" || !/^[\w +.-]{1,64}$/.test(window.name)
+          || typeof window.used !== "number" || !Number.isFinite(window.used) || window.used < 0 || window.used > 100) return [];
+        if (window.aside && window.name !== "Total") return [];
+        const reset = typeof window.resetsAt === "string" ? Date.parse(window.resetsAt) : NaN;
+        return [{ name: window.name, usedPercent: window.used, resetsAt: Number.isFinite(reset) ? reset : null }];
+      }) : [];
+      return { usage: windows.length ? {
+        fiveHourUsedPercent: null, fiveHourResetsAt: null,
+        weeklyUsedPercent: null, weeklyResetsAt: null, windows,
+      } : null, plan, note: windows.length ? null : "usage n/a" };
+    }
     const credits = Array.isArray(result.windows)
       ? result.windows.find((window) => window?.unit === "credits"
         && typeof window.amount === "number" && Number.isFinite(window.amount) && window.amount >= 0

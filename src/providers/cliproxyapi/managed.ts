@@ -1898,6 +1898,10 @@ export async function runManagedCLIProxyAPILogin(
 
 /** Read display identity locally without refreshing or writing provider credentials. */
 export async function readManagedCLIProxyAPIEmail(profile: LocalCLIProxyAPIProfileData): Promise<string | null> {
+  return (await readManagedCLIProxyAPIAccount(profile)).email;
+}
+
+export async function readManagedCLIProxyAPIAccount(profile: LocalCLIProxyAPIProfileData): Promise<{ email: string | null; plan: string | null }> {
   try {
     const upstream = profile.upstream ?? "codex";
     const auth = isSubscriptionUpstream(upstream)
@@ -1906,9 +1910,11 @@ export async function readManagedCLIProxyAPIEmail(profile: LocalCLIProxyAPIProfi
     // WorkBuddy accountId comes from nickname / phone / UID, even when it looks like an email.
     const email = [auth?.email, ...(upstream === "workbuddy" || upstream === "workbuddy-ai" ? [] : [auth?.accountId])].find((value): value is string =>
       typeof value === "string" && value.length <= 254 && /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/.test(value));
-    return email ?? null;
+    const plan = isSubscriptionUpstream(upstream) && typeof auth?.plan === "string" && /^[\w +.-]{1,64}$/.test(auth.plan)
+      ? auth.plan : null;
+    return { email: email ?? null, plan };
   } catch {
-    return null;
+    return { email: null, plan: null };
   }
 }
 
