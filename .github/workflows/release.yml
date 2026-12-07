@@ -5,6 +5,13 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0"
+
 permissions:
   contents: write
 
