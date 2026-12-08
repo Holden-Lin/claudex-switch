@@ -709,6 +709,23 @@ describe("account flows (codex)", () => {
     expectWorksAs(plain, "B");
   });
 
+  test("codex 3d default `a --run` started from inside `b --run` (its CODEX_HOME inherited) works as A", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const runB = await startRun("b"); // private home, exported to its shells
+    process.env.CODEX_HOME = runB.env.CODEX_HOME;
+    let runA: Session;
+    try {
+      runA = await startRun("a"); // typed in a shell of the B session
+    } finally {
+      delete process.env.CODEX_HOME;
+    }
+    expectWorksAs(runA, "A");
+    expectWorksAs(runB, "B");
+    expectWorksAs(plainCodex(), "A");
+  });
+
   test("codex 4b refresh A signing in to the organization already saved as A2: both aliases keep their own grants", async () => {
     await addCodex("a", "A");
     await addCodex("a2", "A2");

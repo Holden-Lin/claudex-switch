@@ -11,6 +11,7 @@ import {
 } from "./cliproxy";
 import { blank, error, hint, info } from "../lib/ui";
 import { readJson } from "../lib/fs";
+import { CODEX_DIR } from "../lib/paths";
 import { acquireNativeAntigravityLease, prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
 import { prepareNativeCursor } from "../providers/cliproxyapi/native-cursor";
 import { join } from "path";
@@ -455,6 +456,10 @@ export async function runAliasSession(
   // model, and server, and in-app navigation can still select sessions created
   // in another project under this alias.
   let codexHome: string | undefined;
+  // Set for the default account: the managed ~/.codex, never an inherited
+  // CODEX_HOME (launched from inside another alias's --run it would point at
+  // that alias's private login).
+  let defaultCodexHome: string | undefined;
   let codexRunAccount: CodexRegistryAccount | undefined;
   let releaseCodexDefaultLease: (() => Promise<void>) | undefined;
   if (entry.target.provider === "codex") {
@@ -493,6 +498,7 @@ export async function runAliasSession(
       // login with plain `codex` (two copies would rotate each other out).
       // The lease lets `use` see that this session reads the global auth.json.
       releaseCodexDefaultLease = await acquireCodexDefaultSessionLease(entry.alias, account.account_key);
+      defaultCodexHome = CODEX_DIR();
     }
     await syncCodexSessionVisibility(reg, account);
   } else if (isOpenCode && openCodeProfileId) {
@@ -672,7 +678,9 @@ export async function runAliasSession(
     ? runOptions.autoreviewOverride ?? false
     : undefined;
   const env = applyAutoreview(
-    codexHome ? { ...(baseEnv ?? process.env), CODEX_HOME: codexHome } : baseEnv,
+    codexHome || defaultCodexHome
+      ? { ...(baseEnv ?? process.env), CODEX_HOME: codexHome ?? defaultCodexHome }
+      : baseEnv,
     autoreviewEnabled,
   );
   if (codexHome) {
