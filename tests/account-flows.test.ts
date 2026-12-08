@@ -2,7 +2,7 @@
 //
 // These tests drive the real entry points (add / refresh / use / --run) against
 // a fake `claude` CLI and a fake authorization server
-// (tests/fixtures/fake-claude/claude) and assert only what a user would see:
+// (tests/fixtures/fake-cli/claude) and assert only what a user would see:
 // which account each running session actually sends requests as, and whether
 // it still can. They must not assert how the code gets there (which commands
 // it runs, which files it touches); keep them unchanged across refactors.
@@ -22,7 +22,7 @@ import { use } from "../src/commands/use";
 import { runAliasSession } from "../src/commands/run";
 import { TEST_HOME, resetTestHome } from "./helpers";
 
-const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-claude");
+const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-cli");
 
 type Who = "A" | "B" | "C";
 const account = (n: string) => ({
@@ -347,5 +347,157 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
     expectWorksAs(await startRun("a"), "A");
     await use("a");
     expectWorksAs(plainSession(), "A");
+  });
+});
+
+// ---- Codex: the same rules, through a fake `codex` (tests/fixtures/fake-cli/codex) ----
+
+describe("account flows (codex)", () => {
+  let serverFile = "";
+  let originalPath = "";
+  let running: Session[] = [];
+  let sessionCount = 0;
+  const CODEX = {
+    A: { userId: "user-a", accountId: "acct-a", email: "a@example.com" },
+    B: { userId: "user-b", accountId: "acct-b", email: "b@example.com" },
+  } as const;
+
+  const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
+  const writeServer = (s: unknown) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+  const advanceClock = (ms: number) => {
+    const s = server();
+    s.clock += ms;
+    writeServer(s);
+  };
+
+  async function addCodex(alias: string, who: "A" | "B") {
+    const s = server();
+    s.codexLogins.push(CODEX[who]);
+    writeServer(s);
+    await add(alias);
+  }
+
+  function plainCodex(): Session {
+    const env = { ...process.env };
+    delete env.CODEX_HOME;
+    return { label: "plain codex", env, stop: async () => {} };
+  }
+
+  async function startRun(alias: string): Promise<Session> {
+    sessionCount += 1;
+    const stopFile = join(TEST_HOME, `stop-codex-${sessionCount}`);
+    const starts = () => server().log.filter((e: { op: string }) => e.op === "session-start").length;
+    const before = starts();
+    let env: NodeJS.ProcessEnv = {};
+    const done = runAliasSession(alias, [], ((command: string, args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+      env = { ...(options.env ?? process.env) };
+      return spawn(command, args, { stdio: "ignore", env: { ...env, FAKE_SESSION_STOP: stopFile } });
+    }) as never);
+    const deadline = Date.now() + 10_000;
+    while (starts() === before) {
+      if (Date.now() > deadline) throw new Error(`${alias} --run did not start`);
+      await Bun.sleep(10);
+    }
+    const session: Session = {
+      label: `${alias} --run`,
+      env,
+      stop: async () => {
+        writeFileSync(stopFile, "");
+        await done;
+      },
+    };
+    running.push(session);
+    return session;
+  }
+
+  function expectWorksAs(session: Session, who: "A" | "B") {
+    const result = spawnSync("codex", ["__request"], { env: session.env, encoding: "utf-8" });
+    let parsed: RequestResult;
+    try {
+      parsed = JSON.parse(result.stdout.trim().split("\n").pop() ?? "");
+    } catch {
+      parsed = { ok: false, reason: `no response: ${result.stderr}` };
+    }
+    expect({ session: session.label, ...parsed }).toMatchObject({
+      session: session.label,
+      ok: true,
+      tokenAccount: CODEX[who].email,
+    });
+  }
+
+  beforeEach(async () => {
+    expect(TEST_HOME.startsWith(tmpdir())).toBe(true);
+    expect(homedir()).toBe(TEST_HOME);
+    expect(TEST_HOME).not.toBe(userInfo().homedir);
+    await resetTestHome();
+    serverFile = join(TEST_HOME, "fake-auth-server.json");
+    writeServer({ clock: 0, grants: {}, logins: [], codexGrants: {}, codexLogins: [], log: [] });
+    process.env.FAKE_CLAUDE_SERVER = serverFile;
+    originalPath = process.env.PATH ?? "";
+    process.env.PATH = `${FAKE_BIN}:${originalPath}`;
+    process.env.CLAUDEX_DISABLE_AUTO_UPDATE = "1";
+    delete process.env.CODEX_HOME;
+    running = [];
+    spyOn(prompts, "select").mockImplementation((async (options: { message: string }) =>
+      options.message.includes("type of account") ? "codex-chatgpt" : undefined) as never);
+    spyOn(prompts, "confirm").mockImplementation((async () => false) as never);
+    spyOn(prompts, "input").mockImplementation((async (options: { message: string }) =>
+      options.message.includes("model") ? "gpt-test" : "") as never);
+    spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new ExitError(code);
+    }) as never);
+  });
+
+  afterEach(async () => {
+    for (const session of running) await session.stop().catch(() => {});
+    process.env.PATH = originalPath;
+    delete process.env.FAKE_CLAUDE_SERVER;
+    (prompts.select as unknown as { mockRestore?: () => void }).mockRestore?.();
+    (prompts.confirm as unknown as { mockRestore?: () => void }).mockRestore?.();
+    (prompts.input as unknown as { mockRestore?: () => void }).mockRestore?.();
+    (process.exit as unknown as { mockRestore?: () => void }).mockRestore?.();
+  });
+
+  test("codex 1 add B: plain `codex` and `A --run` on the default account A stay A", async () => {
+    await addCodex("a", "A");
+    await use("a");
+    const plain = plainCodex();
+    const runA = await startRun("a");
+    expectWorksAs(plain, "A");
+
+    await addCodex("b", "B");
+
+    expectWorksAs(plain, "A");
+    expectWorksAs(runA, "A");
+    expectWorksAs(await startRun("b"), "B");
+  });
+
+  test("codex 3 A running privately while the default switches: A keeps its identity", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("b");
+    const runA = await startRun("a");
+    for (const alias of ["a", "b", "a", "b"]) {
+      await use(alias);
+      expectWorksAs(runA, "A");
+    }
+  });
+
+  test("codex 5 rotation inside `A --run` while A became the default, exit, switch away and back: no dead token comes back", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("b");
+    const runA = await startRun("a");
+    await use("a");
+
+    advanceClock(2 * 3600_000);
+    expectWorksAs(runA, "A"); // the session rotates A
+    await use("a"); // a rotated copy now exists; `use` must pick it
+    await runA.stop();
+    await use("b"); // must not fold the global copy over the newer snapshot
+    await use("a");
+
+    expectWorksAs(plainCodex(), "A");
+    expectWorksAs(await startRun("a"), "A");
   });
 });

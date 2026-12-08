@@ -19,6 +19,7 @@ import {
   syncActiveAuthSnapshot,
 } from "../providers/codex/auth";
 import { applyCodexApiProvider } from "../providers/codex/config";
+import { syncCodexRunAuth } from "../providers/codex/run-home";
 import { syncCodexSessions } from "../providers/codex/sessions";
 import {
   getOpenCodeProfileData,
@@ -156,6 +157,9 @@ async function switchCodex(
 
   try {
     await syncActiveAuthSnapshot(reg);
+    // A private `--run` of this account may hold a newer, rotated token than
+    // its snapshot; the snapshot's refresh token is then already dead.
+    await syncCodexRunAuth(account);
     const auth =
       account.auth_mode === "apikey" ? await readAccountAuth(accountKey) : null;
     await switchToAccount(accountKey);

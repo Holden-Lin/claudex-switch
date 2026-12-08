@@ -2,7 +2,7 @@
 // Test stand-in for macOS `security`: generic passwords live in a JSON file
 // inside the temporary test HOME, so no test can read or write the real
 // Keychain (which is not scoped by HOME). Mirrors the argv forms used by
-// src/providers/claude/credentials.ts and tests/fixtures/fake-claude/claude.
+// src/providers/claude/credentials.ts and tests/fixtures/fake-cli/claude.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 

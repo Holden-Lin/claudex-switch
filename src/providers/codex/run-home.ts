@@ -14,6 +14,7 @@ import { CODEX_DIR, codexRunHome } from "../../lib/paths";
 import { fileExists, readJson } from "../../lib/fs";
 import {
   authMatchesAccount,
+  isNotOlderAuth,
   normalizeAuthForCodexCli,
   readAccountAuth,
   readActiveAuth,
@@ -109,12 +110,7 @@ export async function syncCodexRunAuth(
   if (!runAuth || !authMatchesAccount(runAuth, account)) return;
   const snapshot = await readAccountAuth(account.account_key);
   if (snapshot && sameAuthCredentialVersion(runAuth, snapshot)) return;
-  if (
-    snapshot?.last_refresh &&
-    (!runAuth.last_refresh || runAuth.last_refresh < snapshot.last_refresh)
-  ) {
-    return;
-  }
+  if (!isNotOlderAuth(runAuth, snapshot)) return;
   await saveAccountAuth(account.account_key, runAuth);
 }
 
