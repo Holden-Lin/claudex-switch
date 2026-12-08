@@ -399,6 +399,11 @@ describe("add", () => {
       },
     ]);
 
+    // `add` saves the account; only `use` makes it the default (AGENTS.md).
+    expect((await loadRegistry()).active_account_key).toBeNull();
+    expect(await readActiveAuth()).toBeNull();
+    await (await import("../src/commands/use")).use("work-codex");
+
     const registry = await loadRegistry();
     expect(registry.active_account_key).toBe("user-9::acct-9");
     expect(registry.accounts).toHaveLength(1);
@@ -469,6 +474,8 @@ describe("add", () => {
       env_key: "OPENAI_API_KEY",
     });
 
+    expect(await readActiveAuth()).toBeNull();
+    await (await import("../src/commands/use")).use("custom-codex");
     const config = await readFile(CODEX_CONFIG_FILE(), "utf-8");
     expect(config).toContain('model_provider = "admin"');
     expect(config).toContain('model = "gpt-5.4"');

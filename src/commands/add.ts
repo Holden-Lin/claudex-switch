@@ -26,20 +26,15 @@ import {
 import { readCredentials } from "../providers/claude/credentials";
 import { globalClaudeAuthEnv } from "../providers/claude/settings";
 import { CREDENTIALS_FILE, RELAYS_FILE } from "../lib/paths";
-import {
-  applyCodexApiProvider,
-  DEFAULT_CODEX_MODEL,
-} from "../providers/codex/config";
+import { DEFAULT_CODEX_MODEL } from "../providers/codex/config";
 import {
   loadRegistry,
   saveRegistry,
   addAccountToRegistry,
-  setActiveAccount,
 } from "../providers/codex/registry";
 import {
   decodeIdToken,
   saveAccountAuth,
-  switchToAccount,
   syncActiveAuthSnapshot,
 } from "../providers/codex/auth";
 import { runIsolatedCodexLogin } from "../providers/codex/login";
@@ -668,11 +663,10 @@ async function addCodexChatGPT(alias: string): Promise<void> {
     last_usage_at: null,
     last_local_rollout: null,
   };
+  // Only `use` changes the default account: rewriting ~/.codex/auth.json here
+  // would retarget a running plain `codex` (AGENTS.md, rule 5).
   addAccountToRegistry(reg, accountRecord);
-  setActiveAccount(reg, accountKey);
   await saveRegistry(reg);
-  await switchToAccount(accountKey);
-  await applyCodexApiProvider(null, undefined, defaultModel);
 
   await addAlias(alias, { provider: "codex", accountKey });
 
@@ -680,7 +674,14 @@ async function addCodexChatGPT(alias: string): Promise<void> {
   success(
     `${chalk.bold(alias)} created  ${chalk.dim(email)}`,
   );
+  hintUseOrRun(alias);
   blank();
+}
+
+function hintUseOrRun(alias: string): void {
+  hint(
+    `Run ${chalk.cyan(`claudex-switch ${alias} --run`)} to open it, or ${chalk.cyan(`claudex-switch ${alias}`)} to make it the default account.`,
+  );
 }
 
 async function addCodexApiKey(alias: string): Promise<void> {

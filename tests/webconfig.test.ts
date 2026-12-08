@@ -813,6 +813,9 @@ describe("webconfig account creation", () => {
       },
     });
 
+    // Creating never changes the default account; `use` does (AGENTS.md).
+    expect(findAccount(await buildSnapshot(), "relay").isActive).toBe(false);
+    await (await import("../src/commands/use")).use("relay");
     const snapshot = await buildSnapshot();
     const account = findAccount(snapshot, "relay");
     expect(account.isActive).toBe(true);
@@ -865,6 +868,7 @@ describe("webconfig account creation", () => {
 
     const account = findAccount(await buildSnapshot(), "official");
     expect(account.fields.providerName).toBeUndefined();
+    await (await import("../src/commands/use")).use("official");
     const config = await readFile(join(TEST_HOME, ".codex", "config.toml"), "utf-8");
     expect(config).not.toContain("model_provider = ");
   });
