@@ -5,6 +5,7 @@ export async function acquireProfileLock(
   lockPath: string,
   resourceName: string,
   timeoutMs = 10_000,
+  product = "OpenCode",
 ): Promise<() => Promise<void>> {
   const timeoutAt = Date.now() + timeoutMs;
   const token = randomUUID();
@@ -23,7 +24,7 @@ export async function acquireProfileLock(
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-        throw new Error(`Could not lock this alias's private OpenCode ${resourceName}.`);
+        throw new Error(`Could not lock this alias's private ${product} ${resourceName}.`);
       }
     }
 
@@ -54,5 +55,5 @@ export async function acquireProfileLock(
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  throw new Error(`Timed out waiting for this alias's private OpenCode ${resourceName} lock.`);
+  throw new Error(`Timed out waiting for this alias's private ${product} ${resourceName} lock.`);
 }

@@ -4,11 +4,12 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { openExternalUrl } from "../../lib/browser";
 import type { UsageFetchResult } from "../../types";
+import { acquireProfileLock } from "../opencode/lock";
 import { WORKBUDDY_DEEPSEEK_MODEL } from "./model-policy";
 export { WORKBUDDY_DEEPSEEK_MODEL } from "./model-policy";
 
@@ -28,6 +29,10 @@ export interface SubscriptionPlugin {
   auth: {
     provider: string;
     methods: Array<{ type: string; label: string; authorize?: () => Promise<Authorization> }>;
+    /** magpie's host renewal: the token fields a refresh changed, undefined when nothing needs renewing. */
+    refresh?: (auth: Auth) => Promise<Partial<Auth> | undefined>;
+    /** How long before `expires` the host renews (ms). */
+    refreshLead?: number;
     loader: (getAuth: () => Promise<Auth | undefined>) => Promise<{
       baseURL?: string;
       fetch?: (input: string, init: RequestInit) => Promise<Response>;
@@ -95,31 +100,98 @@ export async function readSubscriptionAuth(directory: string, upstream: Subscrip
   return readAuthFile(file, upstream);
 }
 
+// The proxy daemon, `list` and a login each run in their own process and all
+// read-modify-write plugin-auth.json. A refresh token is spent once: the lock
+// spans the read, the refresh and the write, across processes.
+const AUTH_LOCK_TIMEOUT_MS = 45_000; // longer than one plugin refresh call (30 s)
+// The refresh token a getAuth() reader saw. Plugins build their auth.set body
+// from that auth, so the tag tells whether an update derives from the stored
+// credential or from one another process has since replaced. A symbol: plugins
+// copy it with the auth they spread, and it is never serialized.
+const BASIS = Symbol("claudex.basis");
+const basisOf = (auth: object): unknown => (auth as Record<symbol, unknown>)[BASIS];
+// Files whose credential this process is renewing under the lock right now.
+const renewingHere = new Set<string>();
+
+async function withAuthLock<T>(file: string, action: () => Promise<T>): Promise<T> {
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  const release = await acquireProfileLock(`${file}.lock`, "subscription login", AUTH_LOCK_TIMEOUT_MS, "subscription");
+  try {
+    return await action();
+  } finally {
+    await release();
+  }
+}
+
+async function writeAuthFile(file: string, upstream: SubscriptionUpstream, auth: Auth): Promise<void> {
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, JSON.stringify({ version: 1, upstream, auth: { ...auth, type: "oauth" } }, null, 2) + "\n", { mode: 0o600 });
+    await rename(temporary, file);
+    await chmod(file, 0o600);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+}
+
 /** Every host auth.set and login uses this writer, preserving concurrent partial updates. */
 async function saveAuth(directory: string, upstream: SubscriptionUpstream, update: Partial<Auth>, replace = false): Promise<void> {
   const file = authPath(directory);
+  // The renewal in progress here writes this same result itself (plugins
+  // share one refresh per refresh token in a process).
+  if (!replace && renewingHere.has(file)) return;
   const previous = writes.get(file) ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(async () => {
+  const next = previous.catch(() => {}).then(() => withAuthLock(file, async () => {
     const old = replace ? undefined : await readAuthFile(file, upstream);
     // A desktop login stores a reference, never the desktop app's rotating tokens.
     if (!replace && old?.source === "desktop") return;
-    const auth = { ...old, ...update, type: "oauth" };
-    await mkdir(resolve(directory), { recursive: true, mode: 0o700 });
-    const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, JSON.stringify({ version: 1, upstream, auth }, null, 2) + "\n", { mode: 0o600 });
-      await rename(temporary, file);
-      await chmod(file, 0o600);
-    } finally {
-      await unlink(temporary).catch(() => {});
-    }
-  });
+    // Never older: an update built from a credential that is no longer stored
+    // (another process renewed it, or a new login replaced it) is dropped.
+    if (!replace && old && typeof basisOf(update) === "string" && basisOf(update) !== old.refresh) return;
+    await writeAuthFile(file, upstream, { ...old, ...update, type: "oauth" });
+  }));
   writes.set(file, next);
   try {
     await next;
   } finally {
     if (writes.get(file) === next) writes.delete(file);
   }
+}
+
+function renewalDue(plugin: SubscriptionPlugin, auth: Auth): boolean {
+  return !!plugin.auth.refresh && auth.source !== "desktop" && !!auth.access && !!auth.refresh
+    && typeof auth.expires === "number" && auth.expires > 0
+    && Date.now() >= auth.expires - (plugin.auth.refreshLead ?? 0);
+}
+
+/**
+ * The alias's credential as the plugin should use it: renewed ahead of its end
+ * once across processes.
+ */
+async function currentAuth(directory: string, upstream: SubscriptionUpstream, plugin: SubscriptionPlugin): Promise<Auth | undefined> {
+  const file = authPath(directory);
+  const tagged = (auth: Auth | undefined): Auth | undefined => auth && Object.assign({ ...auth }, { [BASIS]: auth.refresh });
+  const auth = await readSubscriptionAuth(directory, upstream);
+  if (!auth || !renewalDue(plugin, auth)) return tagged(auth);
+  return withAuthLock(file, async () => {
+    // Another process may have renewed it while this one waited.
+    const current = await readAuthFile(file, upstream);
+    if (!current || !renewalDue(plugin, current)) return tagged(current);
+    renewingHere.add(file);
+    try {
+      const changed = await plugin.auth.refresh!(current);
+      if (!changed) return tagged(current);
+      const renewed: Auth = { ...current, ...changed, type: "oauth" };
+      await writeAuthFile(file, upstream, renewed);
+      return tagged(renewed);
+    } catch {
+      // The plugin still holds the current token until its own end.
+      return tagged(current);
+    } finally {
+      renewingHere.delete(file);
+    }
+  });
 }
 
 interface Context {
@@ -143,7 +215,7 @@ async function context(directory: string, upstream: SubscriptionUpstream, option
     return {
       plugin,
       provider: { ...config.provider[upstream], id: upstream, models: config.provider[upstream]?.models ?? {} },
-      getAuth: () => readSubscriptionAuth(directory, upstream),
+      getAuth: () => currentAuth(directory, upstream, plugin),
     };
   };
   // Injected factories are scoped to their caller; production factories persist for the process.
