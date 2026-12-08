@@ -237,3 +237,73 @@ describe("account flows (Cursor native --run)", () => {
     expectWorksAs(restarted, "a@example.com");
   }, 60_000);
 });
+
+// Cursor through the local proxy (`--run --cliproxy claudecode`). Its plugin
+// offers "cursor-agent's sign-in", which stores only a marker and, on every
+// request, uses whatever account cursor-agent is signed in to at that moment.
+// claudex-switch cannot see that token, so it cannot verify the alias still
+// uses its own account; such a login must not exist (AGENTS.md rule 1).
+describe("account flows (Cursor via proxy: identity)", () => {
+  const { loginSubscriptionPlugin, subscriptionLoginMethods, listSubscriptionModels, hasSubscriptionLogin } =
+    require("../src/providers/subscription-plugins") as typeof import("../src/providers/subscription-plugins");
+
+  // A stand-in for the Cursor plugin: one browser login for account A, and
+  // the cursor-agent reference, whose requests go out as whoever
+  // cursor-agent is signed in to right now (`cursorAgentAccount`).
+  let cursorAgentAccount = "a@example.com";
+  const plugin = async () => ({
+    auth: {
+      provider: "cursor",
+      methods: [
+        { type: "oauth", label: "Browser login", authorize: async () => ({ callback: async () => ({ type: "success", access: "jwt-a", refresh: "rt-a", accountId: "a@example.com" }) }) },
+        { type: "oauth", label: "Use cursor-agent's sign-in", authorize: async () => ({ callback: async () => ({ type: "success", access: "", refresh: "cursor-agent", accountId: cursorAgentAccount }) }) },
+      ],
+      loader: async () => ({}),
+    },
+    provider: {
+      models: async (_provider: unknown, { auth }: { auth: { refresh?: string; access?: string } }) => ({
+        [`model-as-${auth.refresh === "cursor-agent" ? cursorAgentAccount : "a@example.com"}`]: { name: "m" },
+      }),
+    },
+  });
+
+  beforeEach(async () => {
+    expect(homedir()).toBe(TEST_HOME);
+    expect(TEST_HOME).not.toBe(userInfo().homedir);
+    await resetTestHome();
+    cursorAgentAccount = "a@example.com";
+  });
+
+  test("proxy identity: the login choices never include a sign-in that follows cursor-agent's account", async () => {
+    const dir = join(TEST_HOME, "cursor-login");
+    mkdirSync(dir, { recursive: true });
+    const labels = (await subscriptionLoginMethods(dir, "cursor", { pluginFactory: plugin as never })).map(({ label }) => label);
+    expect(labels.some((label) => /cursor-agent/i.test(label))).toBe(false);
+    expect(labels.some((label) => /browser/i.test(label))).toBe(true);
+  });
+
+  test("proxy identity: an alias saved earlier with cursor-agent's sign-in refuses requests after cursor-agent switches account", async () => {
+    const dir = join(TEST_HOME, "cursor-follow");
+    mkdirSync(dir, { recursive: true });
+    // As saved by older versions: the reference only.
+    writeFileSync(join(dir, "plugin-auth.json"), JSON.stringify({ version: 1, upstream: "cursor", auth: { type: "oauth", access: "", refresh: "cursor-agent" } }));
+    cursorAgentAccount = "b@example.com"; // the user signs cursor-agent in to B
+
+    const used = await listSubscriptionModels(dir, "cursor", { pluginFactory: plugin as never }).then(
+      (models) => models.map(({ id }) => id),
+      (err: Error) => err.message,
+    );
+    expect(String(used)).not.toContain("b@example.com");
+    expect(String(used)).toMatch(/refresh/i);
+    expect(await hasSubscriptionLogin(dir, "cursor")).toBe(false);
+  });
+
+  test("proxy identity: a browser login keeps sending as its own account", async () => {
+    const dir = join(TEST_HOME, "cursor-browser");
+    mkdirSync(dir, { recursive: true });
+    const labels = (await subscriptionLoginMethods(dir, "cursor", { pluginFactory: plugin as never })).map(({ label }) => label);
+    await loginSubscriptionPlugin(dir, "cursor", labels.findIndex((label) => /browser/i.test(label)), () => {}, { pluginFactory: plugin as never });
+    cursorAgentAccount = "b@example.com";
+    expect((await listSubscriptionModels(dir, "cursor", { pluginFactory: plugin as never })).map(({ id }) => id)).toEqual(["model-as-a@example.com"]);
+  });
+});

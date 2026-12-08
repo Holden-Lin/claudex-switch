@@ -192,6 +192,9 @@ async function currentAuth(directory: string, upstream: SubscriptionUpstream, pl
   const file = authPath(directory);
   const tagged = (auth: Auth | undefined): Auth | undefined => auth && Object.assign({ ...auth }, { [BASIS]: auth.refresh });
   const auth = await readSubscriptionAuth(directory, upstream);
+  if (auth && followsCursorAgent(upstream, auth)) {
+    throw new Error("This Cursor alias follows cursor-agent's sign-in, which can switch to another account; run claudex-switch refresh <alias> --cliproxy claudecode and use the browser sign-in.");
+  }
   if (auth?.source === "desktop") {
     const uid = desktopAccountUid(upstream);
     if (uid !== undefined && uid !== String(auth.uid ?? "")) {
@@ -254,9 +257,21 @@ async function context(directory: string, upstream: SubscriptionUpstream, option
   return pending;
 }
 
+// Cursor's "cursor-agent's sign-in" stores only a marker; the plugin then
+// sends every request as whatever account cursor-agent is signed in to at
+// that moment. That token never passes through claudex-switch, so it cannot
+// check the alias still uses its own account (AGENTS.md rule 1): not offered.
+function followsCursorAgent(upstream: SubscriptionUpstream, value: { label?: string; refresh?: unknown }): boolean {
+  return upstream === "cursor" && (value.refresh === "cursor-agent" || /cursor-agent/i.test(value.label ?? ""));
+}
+
+function loginMethods(plugin: SubscriptionPlugin, upstream: SubscriptionUpstream) {
+  return plugin.auth.methods.filter((method) => method.type === "oauth" && method.authorize && !followsCursorAgent(upstream, method));
+}
+
 export async function subscriptionLoginMethods(directory: string, upstream: SubscriptionUpstream, options: SubscriptionPluginOptions = {}): Promise<Array<{ label: string }>> {
   const { plugin } = await context(directory, upstream, options);
-  return plugin.auth.methods.filter((method) => method.type === "oauth" && method.authorize).map(({ label }) => ({ label: /desktop|cursor-agent/i.test(label) ? `${label} (follows the app account)` : label }));
+  return loginMethods(plugin, upstream).map(({ label }) => ({ label: /desktop/i.test(label) ? `${label} (follows the app account)` : label }));
 }
 
 function identity(upstream: SubscriptionUpstream, auth: Auth): string {
@@ -274,12 +289,12 @@ function identity(upstream: SubscriptionUpstream, auth: Auth): string {
 
 export async function loginSubscriptionPlugin(directory: string, upstream: SubscriptionUpstream, methodIndex: number, notify: (message: string) => void, options: SubscriptionPluginOptions = {}): Promise<string> {
   const { plugin } = await context(directory, upstream, options);
-  const methods = plugin.auth.methods.filter((method) => method.type === "oauth" && method.authorize);
+  const methods = loginMethods(plugin, upstream);
   const method = Number.isInteger(methodIndex) ? methods[methodIndex] : undefined;
   if (!method?.authorize) throw new Error("Unknown subscription login method.");
   if (/desktop/i.test(method.label) && upstream !== "cursor") {
     notify("This login uses the account currently signed in to the desktop app. If the app later switches to another account, this alias refuses requests until the app is back on this one.");
-  } else if (/desktop|cursor-agent/i.test(method.label)) notify("This login follows the account currently signed in to the native app, including later account switches.");
+  } else if (/desktop/i.test(method.label)) notify("This login follows the account currently signed in to the native app, including later account switches.");
   const authorization = await method.authorize();
   if (authorization.instructions) notify(authorization.instructions);
   if (authorization.url) {
@@ -292,6 +307,7 @@ export async function loginSubscriptionPlugin(directory: string, upstream: Subsc
   if (result.type !== "success") throw new Error(result.error || "Subscription sign-in failed.");
   const { type: _type, error: _error, ...fields } = result;
   const auth: Auth = { ...fields, type: "oauth" };
+  if (followsCursorAgent(upstream, auth)) throw new Error("Cursor sign-in returned a reference to cursor-agent's account instead of its own login; use the browser sign-in.");
   if (auth.source === "desktop") {
     auth.access = "";
     auth.refresh = "";
@@ -305,7 +321,7 @@ export async function loginSubscriptionPlugin(directory: string, upstream: Subsc
 export async function hasSubscriptionLogin(directory: string, upstream: SubscriptionUpstream): Promise<boolean> {
   try {
     const auth = await readSubscriptionAuth(directory, upstream);
-    return !!auth && (!!auth.access || auth.source === "desktop" || (upstream === "cursor" && auth.refresh === "cursor-agent"));
+    return !!auth && !followsCursorAgent(upstream, auth) && (!!auth.access || auth.source === "desktop");
   } catch {
     return false;
   }
