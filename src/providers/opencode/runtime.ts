@@ -1,4 +1,4 @@
-import { acquireProfileLock } from "./lock";
+import { acquireProfileLock, acquireSessionLease, hasLiveSessionLeases } from "./lock";
 import { fetchOpenCodeGoCatalogIds, prepareOpenCodeModelCatalog } from "./catalog";
 export { acquireProfileLock } from "./lock";
 import { randomBytes, randomUUID } from "crypto";
@@ -11,6 +11,7 @@ import {
   openCodeProfileV2CredentialStateFile,
   openCodeProfileV2ModelInventoryFile,
   openCodeProfileV2RuntimeDir,
+  openCodeProfileV2SessionsDir,
 } from "../../lib/paths";
 import { fileExists } from "../../lib/fs";
 import {
@@ -37,6 +38,8 @@ export function isOpenCodeFreeModel(model: JsonRecord): boolean {
 
 export interface PreparedOpenCodeRunEnvironment {
   env: NodeJS.ProcessEnv;
+  /** Ends this session's claim on the alias's private store. */
+  release?: () => Promise<void>;
   /** Set when the session's small-window compaction buffer was managed. */
   compactionGuard?: OpenCodeCompactionGuard;
 }
@@ -986,6 +989,11 @@ export async function syncOpenCodeV2CredentialToPrivateDatabase(
       // remain untouched in the alias-private database.
       let tracked = [...new Set([...ownedIds, active.id])];
       await writeOwnedCredentialIds(credentialStateFile, tracked);
+      // Another `--run` of this alias may still be sending with an older row
+      // (rule 5). Keep every row while one runs; cleanup retries next launch.
+      if (await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId))) {
+        return routing;
+      }
       const currentIds = new Set(
         connections.flatMap((connection) =>
           isRecord(connection) && connection.type === "credential" && typeof connection.id === "string"
@@ -1080,15 +1088,15 @@ export async function prepareOpenCodeV2RunEnvironment(
   env.OPENCODE_CONFIG_CONTENT = serializedConfig;
   await prepareOpenCodeModelCatalog(env);
   const routing = await credentialSync(profileId, key, env);
-  if (!routing) return { env };
   // Small-window models get a session-only ~90% compaction buffer in this
   // run's managed config content only; the user's own OpenCode configuration
   // is untouched.
-  const applied = applyManagedCompactionPolicy(
-    serializedConfig,
-    routing,
-    selectedManagedModelId,
-  );
-  env.OPENCODE_CONFIG_CONTENT = applied.configContent;
-  return { env, compactionGuard: applied.guard };
+  const applied = routing
+    ? applyManagedCompactionPolicy(serializedConfig, routing, selectedManagedModelId)
+    : undefined;
+  if (applied) env.OPENCODE_CONFIG_CONTENT = applied.configContent;
+  // Taken after the sync: a launch removes old rows only while no session of
+  // this alias holds a lease, and purge refuses while one does.
+  const release = await acquireSessionLease(openCodeProfileV2SessionsDir(profileId));
+  return { env, release, compactionGuard: applied?.guard };
 }

@@ -69,7 +69,6 @@ import {
   hasOpenCodeGoCredential,
   readGlobalOpenCodeGoCredential,
   removeOpenCodeProfile,
-  setActiveOpenCodeProfile,
 } from "../providers/opencode/profiles";
 import { runOpenCodeTui } from "../providers/opencode/tui";
 import {
@@ -208,8 +207,8 @@ async function addOpenCodeSubscription(alias: string): Promise<void> {
     info("Opening OpenCode subscription login in your browser...");
     hint("Sign in to the account to add, select the workspace that owns Go, and authorize. No API key is needed.");
     const profile = await loginOpenCodeConsole(profileId);
+    // Only `use` changes the default account (AGENTS.md, account invariants).
     await addAlias(alias, { provider: "opencode", profileId });
-    await setActiveOpenCodeProfile(profileId);
     success(`${chalk.bold(alias)} created  ${profile.console!.email} · ${profile.console!.orgName}  Go subscription verified`);
     hint(`Run ${chalk.cyan(`claudex-switch ${alias} --run`)} to use this subscription (${profile.defaultModel}).`);
     blank();
@@ -279,8 +278,8 @@ async function addOpenCodeGo(alias: string): Promise<void> {
       }
     }
 
+    // Only `use` changes the default account (AGENTS.md, account invariants).
     await addAlias(alias, { provider: "opencode", profileId });
-    await setActiveOpenCodeProfile(profileId);
 
     blank();
     success(

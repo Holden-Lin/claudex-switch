@@ -641,6 +641,7 @@ export async function runAliasSession(
         openCodeCredentialSync,
       );
       baseEnv = prepared.env;
+      releaseOpenCode = prepared.release;
       openCodeCompactionGuard = prepared.compactionGuard;
     } else {
       baseEnv = await getRunEnvironment(

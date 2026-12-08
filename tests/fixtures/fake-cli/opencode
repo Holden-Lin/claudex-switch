@@ -1,0 +1,250 @@
+#!/usr/bin/env bun
+// Fake `opencode` CLI + fake OpenCode Go / Console accounts for
+// tests/account-flows-opencode.test.ts. Server file: $FAKE_OPENCODE_SERVER
+//   version: "1.18.30" | "2.0.32"
+//   goKeys: {key: account}            valid Go API keys
+//   consoleGrants: {id: {account, org, email, access, refresh, gen}}
+//   tuiActions: [{connect: key, exit?} | {disconnect: true, exit?} | "cancel"]
+//   consoleLogins: [{account, org, email} | "cancel"]
+// Stores, as the real CLI uses them:
+//   V1: $OPENCODE_AUTH_CONTENT, else $XDG_DATA_HOME/opencode/auth.json
+//   V2: SQLite $OPENCODE_DB, table credential(id, integration_id, label, value, active)
+// Commands: --version; `serve --stdio` (loopback credential/model API, until
+// stdin closes); `auth login opencode --method device` (Console device login);
+// no arguments = the setup TUI's /connect; `__request [--rotate]` = one API
+// call made by the session whose state file is $FAKE_SESSION_STATE; anything
+// else = a session: resolve its credential once, record it, wait for
+// $FAKE_SESSION_STOP.
+//
+// A running V2 session keeps the credential row it resolved at start and reads
+// that row for each request; a deleted row is a failed request. (Whether the
+// real TUI re-resolves the active row instead is not observable offline.)
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { randomUUID } from "crypto";
+import { dirname, join } from "path";
+
+const serverFile = process.env.FAKE_OPENCODE_SERVER;
+const home = process.env.HOME;
+if (!serverFile || !home || !process.env.CLAUDEX_TEST_HOME || !home.startsWith(process.env.CLAUDEX_TEST_HOME)) {
+  console.error("fake opencode: refusing to run outside the test HOME");
+  process.exit(91);
+}
+const readServer = () => JSON.parse(readFileSync(serverFile, "utf-8"));
+const update = (fn) => {
+  const s = readServer();
+  const result = fn(s);
+  writeFileSync(serverFile, JSON.stringify(s, null, 2));
+  return result;
+};
+const MANAGED = "claudex-switch-opencode-go";
+const args = process.argv.slice(2);
+
+function db() {
+  const path = process.env.OPENCODE_DB;
+  if (!path || !path.startsWith(home)) {
+    console.error(`fake opencode: refusing database ${path}`);
+    process.exit(92);
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  const database = new Database(path);
+  database.exec("CREATE TABLE IF NOT EXISTS credential (id text PRIMARY KEY, integration_id text, label text, value text, active integer, created integer)");
+  return database;
+}
+const rows = (database, integration) =>
+  database.prepare("SELECT * FROM credential WHERE integration_id = ? ORDER BY active DESC, created DESC").all(integration);
+const insert = (database, integration, id, label, value) => {
+  database.prepare("UPDATE credential SET active = 0 WHERE integration_id = ?").run(integration);
+  database.prepare("INSERT OR REPLACE INTO credential VALUES (?, ?, ?, ?, 1, ?)")
+    .run(id, integration, label, JSON.stringify(value), Date.now() * 1000 + Math.floor(Math.random() * 1000));
+};
+
+function v1AuthFile() {
+  const file = join(process.env.XDG_DATA_HOME || join(home, ".local", "share"), "opencode", "auth.json");
+  if (!file.startsWith(home)) {
+    console.error(`fake opencode: refusing ${file}`);
+    process.exit(92);
+  }
+  return file;
+}
+
+function serve() {
+  const password = process.env.OPENCODE_PASSWORD;
+  const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || "{}");
+  const located = (data) => Response.json({ location: { directory: process.cwd() }, data });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.headers.get("authorization") !== `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`) {
+        return new Response("", { status: 401 });
+      }
+      const path = new URL(request.url).pathname;
+      const database = db();
+      try {
+        if (path === "/api/config") return Response.json([]);
+        if (path === "/api/agent") return located([{ id: "build", permissions: [] }]);
+        if (path === "/api/model") {
+          const providers = Object.entries(config.providers ?? {});
+          const ids = providers.flatMap(([provider, value]) =>
+            provider === MANAGED || provider === "opencode-go"
+              ? Object.keys(value?.models ?? {}).map((id) => ({ provider, id }))
+              : []);
+          const models = config.model?.startsWith(`${MANAGED}/`)
+            ? ids.filter((item) => item.provider === MANAGED)
+            : rows(database, "opencode").length > 0
+              ? readServer().consoleModels.map((id) => ({ provider: "opencode-go", id }))
+              : [];
+          return located(models.map(({ provider, id }) => ({ providerID: provider, id, enabled: true, limit: { context: 1_000_000 } })));
+        }
+        if (path === `/api/integration/${MANAGED}` || path === "/api/integration/opencode") {
+          const integration = path.endsWith(MANAGED) ? MANAGED : "opencode";
+          return located({
+            id: integration,
+            methods: [{ id: integration === MANAGED ? "key" : "device", type: integration === MANAGED ? "key" : "oauth" }],
+            connections: rows(database, integration).map((row) => ({ type: "credential", id: row.id, label: row.label })),
+          });
+        }
+        if (path === `/api/integration/${MANAGED}/connect/key` && request.method === "POST") {
+          const body = await request.json();
+          insert(database, MANAGED, `cred_${randomUUID()}`, body.label, { type: "api", key: body.key });
+          return new Response(null, { status: 204 });
+        }
+        if (path === "/api/credential" && request.method === "POST") {
+          const body = await request.json();
+          database.prepare("INSERT OR REPLACE INTO credential VALUES (?, ?, ?, ?, 0, ?)")
+            .run(body.id, body.integrationID, body.label, JSON.stringify(body.value), Date.now() * 1000);
+          return new Response(null, { status: 204 });
+        }
+        const activate = path.match(/^\/api\/credential\/([^/]+)\/activate$/);
+        if (activate && request.method === "POST") {
+          const id = decodeURIComponent(activate[1]);
+          const row = database.prepare("SELECT * FROM credential WHERE id = ?").get(id);
+          if (!row) return new Response("", { status: 404 });
+          database.prepare("UPDATE credential SET active = 0 WHERE integration_id = ?").run(row.integration_id);
+          database.prepare("UPDATE credential SET active = 1 WHERE id = ?").run(id);
+          return new Response(null, { status: 204 });
+        }
+        const credential = path.match(/^\/api\/credential\/([^/]+)$/);
+        if (credential && request.method === "DELETE") {
+          const result = database.prepare("DELETE FROM credential WHERE id = ?").run(decodeURIComponent(credential[1]));
+          return new Response(null, { status: result.changes ? 204 : 404 });
+        }
+        if (path === "/api/provider/opencode-go") return located({ id: "opencode-go", integrationID: "opencode" });
+        return new Response("", { status: 404 });
+      } finally {
+        database.close();
+      }
+    },
+  });
+  console.log(JSON.stringify({ url: `http://127.0.0.1:${server.port}` }));
+  process.stdin.on("data", () => {});
+  process.stdin.on("end", () => process.exit(0));
+}
+
+function consoleLogin() {
+  const next = update((s) => s.consoleLogins.shift());
+  if (!next || next === "cancel") process.exit(1);
+  const id = update((s) => {
+    const grantId = `g${Object.keys(s.consoleGrants).length + 1}`;
+    s.consoleGrants[grantId] = { ...next, gen: 1, access: `access-${grantId}-1`, refresh: `refresh-${grantId}-1` };
+    return grantId;
+  });
+  const grant = readServer().consoleGrants[id];
+  const database = db();
+  insert(database, "opencode", `cred_${randomUUID()}`, "OpenCode Console", {
+    type: "oauth", methodID: "device", access: grant.access, refresh: grant.refresh,
+    expires: Date.now() + 24 * 3600_000,
+    metadata: { server: "https://opencode.ai/console", accountID: next.account, email: next.email, orgID: next.org, orgName: next.org },
+  });
+  database.close();
+}
+
+function setupTui() {
+  const action = update((s) => s.tuiActions.shift());
+  if (!action || action === "cancel") process.exit(1);
+  const file = v1AuthFile();
+  const auth = existsSync(file) ? JSON.parse(readFileSync(file, "utf-8")) : {};
+  if (action.connect) auth["opencode-go"] = { type: "api", key: action.connect };
+  if (action.disconnect) delete auth["opencode-go"];
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(auth, null, 2));
+  process.exit(action.exit ?? 0);
+}
+
+// What a session resolves at start: the credential it will send.
+function resolveSessionCredential() {
+  const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || "{}");
+  if (args[0] === "--standalone") {
+    const integration = config.model?.startsWith(`${MANAGED}/`) ? MANAGED : "opencode";
+    const database = db();
+    const row = rows(database, integration).find((item) => item.active);
+    database.close();
+    return row ? { store: "db", integration, id: row.id } : null;
+  }
+  const auth = process.env.OPENCODE_AUTH_CONTENT
+    ? JSON.parse(process.env.OPENCODE_AUTH_CONTENT)
+    : existsSync(v1AuthFile()) ? JSON.parse(readFileSync(v1AuthFile(), "utf-8")) : {};
+  const key = auth["opencode-go"]?.key;
+  return key ? { store: "env", key } : null;
+}
+
+function request(state, rotate) {
+  if (!state) return { ok: false, reason: "no credential" };
+  let value;
+  if (state.store === "env") {
+    value = { type: "api", key: state.key };
+  } else {
+    if (!existsSync(process.env.OPENCODE_DB ?? "")) return { ok: false, reason: "database deleted" };
+    const database = db();
+    const row = database.prepare("SELECT * FROM credential WHERE id = ?").get(state.id);
+    database.close();
+    if (!row) return { ok: false, reason: "credential row deleted" };
+    value = JSON.parse(row.value);
+  }
+  const s = readServer();
+  if (value.type === "api") {
+    const account = s.goKeys[value.key];
+    return account ? { ok: true, account, key: value.key } : { ok: false, reason: "invalid API key", key: value.key };
+  }
+  const entry = Object.entries(s.consoleGrants).find(([, grant]) => grant.refresh === value.refresh);
+  if (!entry) return { ok: false, reason: "refresh token rotated out" };
+  const [id, grant] = entry;
+  if (rotate) {
+    // Native refresh: new tokens in the session's own row; the old refresh
+    // token stops working.
+    update((next) => {
+      const g = next.consoleGrants[id];
+      g.gen += 1;
+      g.access = `access-${id}-${g.gen}`;
+      g.refresh = `refresh-${id}-${g.gen}`;
+      value = { ...value, access: g.access, refresh: g.refresh };
+    });
+    const database = db();
+    database.prepare("UPDATE credential SET value = ? WHERE id = ?").run(JSON.stringify(value), state.id);
+    database.close();
+  }
+  return { ok: true, account: grant.email, org: grant.org };
+}
+
+if (args[0] === "--version") {
+  console.log(`opencode v${readServer().version}`);
+} else if (args[0] === "serve") {
+  serve();
+} else if (args[0] === "auth" && args[1] === "login") {
+  consoleLogin();
+} else if (args.length === 0) {
+  setupTui();
+} else if (args[0] === "__request") {
+  const stateFile = process.env.FAKE_SESSION_STATE;
+  const state = stateFile && existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf-8")) : null;
+  const result = request(state, args.includes("--rotate"));
+  console.log(JSON.stringify(result));
+  process.exit(result.ok ? 0 : 1);
+} else {
+  const state = resolveSessionCredential();
+  if (process.env.FAKE_SESSION_STATE) writeFileSync(process.env.FAKE_SESSION_STATE, JSON.stringify(state));
+  update((s) => (s.log ??= []).push({ op: "session-start", ok: state !== null }));
+  const stop = process.env.FAKE_SESSION_STOP;
+  if (stop) while (!existsSync(stop)) Bun.sleepSync(15);
+}
