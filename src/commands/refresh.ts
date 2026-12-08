@@ -1,6 +1,7 @@
 import { spawn } from "child_process";
 import { stat } from "node:fs/promises";
 import chalk from "chalk";
+import { confirm } from "@inquirer/prompts";
 import { CLI_PROXY_API_UPSTREAMS } from "../providers/cliproxyapi/upstreams";
 import { findAlias, loadAliases, updateAlias } from "../alias/store";
 import { createPrivateBrowserScript, cleanupBrowserScript } from "../lib/browser";
@@ -235,21 +236,40 @@ async function refreshClaude(
   }
   if (result.exitCode !== 0 || !result.login) {
     blank();
-    error("Claude login failed or was cancelled.");
-    hint(`${alias} was left unchanged.`);
+    error(
+      result.unidentified
+        ? "Claude login finished, but its account could not be read, so it cannot be checked against this alias."
+        : "Claude login failed or was cancelled.",
+    );
+    hint(`${alias} was left unchanged. Retry ${chalk.cyan(`claudex-switch refresh ${alias}`)}.`);
     blank();
     process.exit(1);
   }
-  if (!loginMatchesAccount(savedAccount, result.login.account)) {
+  const match = loginMatchesAccount(savedAccount, result.login.account);
+  if (match === "different") {
     blank();
     error(
-      `Claude login completed for a different account (${formatClaudeIdentity(result.login.account)}).`,
+      `Claude login completed for a different account or organization (${formatClaudeIdentity(result.login.account)}).`,
     );
     hint(
       `${alias} was left unchanged. Retry and sign in as ${chalk.cyan(savedAccount?.emailAddress ?? savedAccount?.accountUuid ?? alias)}.`,
     );
     blank();
     process.exit(1);
+  }
+  if (match === "unknown") {
+    // Older aliases have no recorded account; only the user can say whether
+    // this login is the same one.
+    const confirmed = await confirm({
+      message: `${alias} has no recorded account. Save this login (${formatClaudeIdentity(result.login.account)}) as ${alias}?`,
+      default: false,
+    });
+    if (!confirmed) {
+      blank();
+      hint(`${alias} was left unchanged.`);
+      blank();
+      process.exit(1);
+    }
   }
 
   await commitRefreshedOAuthLogin(profileName, result.login);

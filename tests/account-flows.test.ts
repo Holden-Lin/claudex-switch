@@ -12,7 +12,7 @@
 // where an alias's snapshot and its --run store are one file).
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { homedir, tmpdir, userInfo } from "os";
 import { join } from "path";
 import * as prompts from "@inquirer/prompts";
@@ -22,6 +22,8 @@ import { use } from "../src/commands/use";
 import { runAliasSession } from "../src/commands/run";
 import { createClaudeApiKeyAccount } from "../src/accounts/create";
 import { TEST_HOME, resetTestHome } from "./helpers";
+import { loadAliases } from "../src/alias/store";
+import { claudeProfileAccountFile } from "../src/lib/paths";
 import { PROBE_ALIAS, stagedLoginProbe } from "../scripts/verify-claude-staged-login";
 
 const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-cli");
@@ -69,9 +71,11 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
 
   const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
   const writeServer = (s: unknown) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
-  const queueLogin = (...items: Array<Who | "cancel">) => {
+  type LoginItem = Who | "cancel" | { who: Who; omit: "all" | "org" };
+  const queueLogin = (...items: LoginItem[]) => {
     const s = server();
-    s.logins.push(...items.map((item) => (item === "cancel" ? item : ACCOUNTS[item])));
+    s.logins.push(...items.map((item) =>
+      item === "cancel" ? item : typeof item === "string" ? ACCOUNTS[item] : { ...ACCOUNTS[item.who], omit: item.omit }));
     writeServer(s);
   };
   const advanceClock = (ms: number) => {
@@ -103,7 +107,7 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
     await inShell(from, () => add(alias));
   }
 
-  async function refreshAlias(alias: string, login: Who | "cancel", from: Session | null = null) {
+  async function refreshAlias(alias: string, login: LoginItem, from: Session | null = null) {
     queueLogin(login);
     await inShell(from, () => refresh(alias));
   }
@@ -335,6 +339,43 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
 
     expectWorksAs(runB, "B");
     expectWorksAs(await startRun("b"), "B");
+    expectWorksAs(plainSession(), "A");
+  });
+
+  test("4b refresh B whose login cannot be identified (no or partial account metadata): B keeps its grant", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await use("a");
+    const runB = await startRun("b");
+
+    // Somebody else's login with no account metadata at all.
+    await expect(refreshAlias("b", { who: "C", omit: "all" })).rejects.toThrow(ExitError);
+    // B's own email but the organization missing: cannot prove it is B's org.
+    await expect(refreshAlias("b", { who: "B", omit: "org" })).rejects.toThrow(ExitError);
+
+    expectWorksAs(runB, "B");
+    expectWorksAs(await startRun("b"), "B");
+    expectWorksAs(plainSession(), "A");
+  });
+
+  test("4d refresh of a legacy alias with no recorded account commits only after the user confirms", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await use("a");
+    rmSync(claudeProfileAccountFile("b")); // aliases imported before account.json existed
+
+    await expect(refreshAlias("b", "C")).rejects.toThrow(ExitError); // user answers no
+    // A legacy alias shows no account; what matters is whose grant it sends with.
+    expect(request(await startRun("b"))).toMatchObject({ ok: true, tokenAccount: email("B") });
+    expectWorksAs(plainSession(), "A");
+  });
+
+  test("4c add whose login cannot be identified saves nothing", async () => {
+    await addAccount("a", "A");
+    await use("a");
+    queueLogin({ who: "C", omit: "all" });
+    await expect(add("c")).rejects.toThrow(ExitError);
+    expect((await loadAliases()).aliases.map((entry) => entry.alias)).toEqual(["a"]);
     expectWorksAs(plainSession(), "A");
   });
 

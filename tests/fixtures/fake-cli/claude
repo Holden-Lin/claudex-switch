@@ -160,7 +160,15 @@ if (args[0] === "--version") {
   const id = `g${s.seq}`;
   s.grants[id] = { account: next, sub: next.sub ?? "max", revoked: false };
   writeStore(issue(s, id));
-  writeOAuthAccount({ accountUuid: next.accountUuid, emailAddress: next.emailAddress, organizationUuid: next.organizationUuid });
+  // next.omit: "all" = no oauthAccount written, "org" = no organizationUuid
+  // (identity metadata missing or partial after a successful login).
+  if (next.omit !== "all") {
+    writeOAuthAccount({
+      accountUuid: next.accountUuid,
+      emailAddress: next.emailAddress,
+      ...(next.omit === "org" ? {} : { organizationUuid: next.organizationUuid }),
+    });
+  }
   log(s, { op: "login", grant: id, account: next.emailAddress });
   writeServer(s);
 } else if (args[0] === "__request") {

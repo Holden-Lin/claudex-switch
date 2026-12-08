@@ -362,8 +362,12 @@ async function addClaudeOAuth(alias: string): Promise<void> {
   }
   if (result.exitCode !== 0 || !result.login) {
     blank();
-    error("Login failed or was cancelled.");
-    hint("Nothing was changed.");
+    error(
+      result.unidentified
+        ? "Claude login finished, but its account could not be read."
+        : "Login failed or was cancelled.",
+    );
+    hint(`Nothing was changed. Retry ${chalk.cyan(`claudex-switch add ${alias}`)}.`);
     blank();
     process.exit(1);
   }
@@ -373,7 +377,7 @@ async function addClaudeOAuth(alias: string): Promise<void> {
   await addAlias(alias, { provider: "claude", profileName: alias });
   blank();
   success(
-    `${chalk.bold(alias)} created${result.login.account?.emailAddress ? `  ${chalk.dim(result.login.account.emailAddress)}` : ""}`,
+    `${chalk.bold(alias)} created${result.login.account.emailAddress ? `  ${chalk.dim(result.login.account.emailAddress)}` : ""}`,
   );
   hintUseOrRun(alias);
   blank();

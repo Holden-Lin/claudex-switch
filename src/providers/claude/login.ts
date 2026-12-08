@@ -10,12 +10,14 @@ import { globalClaudeAuthEnv } from "./settings";
 
 export interface StagedClaudeLogin {
   creds: CredentialsFile;
-  account: OAuthAccount | null;
+  account: OAuthAccount;
 }
 
 export interface StagedClaudeLoginResult {
   exitCode: number | null;
   login: StagedClaudeLogin | null;
+  /** Login finished, but its account identity could not be read. */
+  unidentified: boolean;
 }
 
 // `claude auth login` in a throw-away login space of its own, so adding or
@@ -57,7 +59,14 @@ export async function runStagedClaudeLogin(): Promise<StagedClaudeLoginResult> {
       ? (await readJson<{ oauthAccount?: OAuthAccount }>(join(configDir, ".claude.json"), {}))
           .oauthAccount ?? null
       : null;
-    return { exitCode, login: creds?.claudeAiOauth ? { creds, account } : null };
+    // A credential whose account cannot be read cannot be checked against the
+    // alias it would be committed to; treat it as no login (nothing changes).
+    const identified = Boolean(account?.accountUuid || account?.emailAddress);
+    return {
+      exitCode,
+      login: creds?.claudeAiOauth && account && identified ? { creds, account } : null,
+      unidentified: Boolean(creds?.claudeAiOauth) && !identified,
+    };
   } finally {
     cleanupBrowserScript(browserScript);
     await deleteIsolatedCredentials(staging).catch(() => {});
@@ -66,21 +75,24 @@ export async function runStagedClaudeLogin(): Promise<StagedClaudeLoginResult> {
 }
 
 // Whether a login belongs to the account (and organization) an alias was
-// saved with. Unknown identities on either side cannot be compared.
+// saved with. "unknown" when the alias has no recorded identity: the caller
+// must not commit without the user confirming who this is. A recorded
+// organization must be matched by the login's (a missing one fails).
 export function loginMatchesAccount(
   expected: OAuthAccount | null,
-  actual: OAuthAccount | null,
-): boolean {
-  if (!expected || !actual) return true;
-  const expectedId = expected.accountUuid ?? expected.emailAddress ?? null;
-  const actualId = actual.accountUuid ?? actual.emailAddress ?? null;
-  if (expectedId && actualId && expectedId !== actualId) return false;
-  if (
-    expected.organizationUuid &&
-    actual.organizationUuid &&
-    expected.organizationUuid !== actual.organizationUuid
-  ) {
-    return false;
+  actual: OAuthAccount,
+): "same" | "different" | "unknown" {
+  if (!expected || !(expected.accountUuid || expected.emailAddress)) return "unknown";
+  const sameId = expected.accountUuid && actual.accountUuid
+    ? expected.accountUuid === actual.accountUuid
+    : Boolean(
+        expected.emailAddress &&
+          actual.emailAddress &&
+          expected.emailAddress.toLowerCase() === actual.emailAddress.toLowerCase(),
+      );
+  if (!sameId) return "different";
+  if (expected.organizationUuid && expected.organizationUuid !== actual.organizationUuid) {
+    return "different";
   }
-  return true;
+  return "same";
 }
