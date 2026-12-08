@@ -38,9 +38,13 @@ import {
   setActiveAccount,
 } from "../providers/codex/registry";
 import {
+  createOpenCodeGoProfile,
+  createOpenCodeProfileId,
   openCodeProfileExists,
   getOpenCodeProfileData,
   readOpenCodeGoApiKey,
+  readOpenCodeGoCredential,
+  removeOpenCodeProfile,
   saveOpenCodeGoCredential,
 } from "../providers/opencode/profiles";
 import { runOpenCodeTui } from "../providers/opencode/tui";
@@ -159,15 +163,34 @@ async function refreshOpenCode(alias: string, profileId: string): Promise<void> 
   hint("Use /connect → OpenCode Go to replace or repair this account's credential, then exit the TUI.");
   blank();
 
-  const previousKey = await readOpenCodeGoApiKey(profileId);
-  const exitCode = await runOpenCodeTui(profileId);
-  const refreshedKey = await readOpenCodeGoApiKey(profileId);
-  if (exitCode !== 0 || !refreshedKey || refreshedKey === previousKey) {
+  // The TUI edits auth.json in place. Run it on a throw-away copy of this
+  // profile so a cancelled, crashed or disconnected /connect cannot touch the
+  // saved key; commit only a new Go credential, atomically (rule 4).
+  const previous = await readOpenCodeGoCredential(profileId);
+  const stagedId = createOpenCodeProfileId();
+  let exitCode: number;
+  let refreshed: Awaited<ReturnType<typeof readOpenCodeGoCredential>>;
+  try {
+    await createOpenCodeGoProfile(stagedId, previous ?? undefined);
+    exitCode = await runOpenCodeTui(stagedId);
+    refreshed = await readOpenCodeGoCredential(stagedId);
+  } finally {
+    await removeOpenCodeProfile(stagedId);
+  }
+  if (exitCode !== 0 || !refreshed || refreshed.key === previous?.key) {
     error(
-      refreshedKey === previousKey
+      exitCode === 0 && refreshed && refreshed.key === previous?.key
         ? "OpenCode Go setup finished without changing the saved key; the profile was not refreshed."
-        : "OpenCode Go login failed, was cancelled, or did not save a new credential.",
+        : "OpenCode Go login failed, was cancelled, or did not save a new credential; the saved key was kept.",
     );
+    blank();
+    process.exit(1);
+    return;
+  }
+  try {
+    await saveOpenCodeGoCredential(profileId, refreshed);
+  } catch (err) {
+    error(`Could not save the refreshed OpenCode Go credential: ${err instanceof Error ? err.message : String(err)}`);
     blank();
     process.exit(1);
     return;

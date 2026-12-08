@@ -474,7 +474,8 @@ describe("refresh", () => {
     spawnHandler = async (command, args, options) => {
       expect(command).toBe("opencode");
       expect(args).toEqual([]);
-      expect(options.env?.XDG_DATA_HOME).toContain(profileId);
+      // The TUI edits a throw-away copy, never the saved profile.
+      expect(options.env?.XDG_DATA_HOME).not.toContain(profileId);
       return 0;
     };
     spyOn(process, "exit").mockImplementation((() => {

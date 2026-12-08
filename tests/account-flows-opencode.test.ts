@@ -284,6 +284,30 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     }
   });
 
+  test("4 refresh B cancelled or rejected: B keeps its working key and the default is unchanged", async () => {
+    h.issueKey("key-a", "A");
+    h.issueKey("key-b", "B");
+    await h.addGo("go-a", "key-a");
+    await h.addGo("go-b", "key-b");
+    await use("go-a");
+    if (v2) {
+      // Three rejected keys end the prompt without saving anything.
+      h.passwords.push("bad-1", "bad-2", "bad-3");
+      await expect(refresh("go-b")).rejects.toThrow(ExitError);
+    } else {
+      // The TUI is closed without /connect; /connect then a crash; the Go
+      // connection removed in the TUI.
+      for (const action of ["cancel", { connect: "key-other", exit: 1 }, { disconnect: true }]) {
+        h.updateServer((s) => s.tuiActions.push(action));
+        await expect(refresh("go-b")).rejects.toThrow(ExitError);
+        expect(await h.defaultAlias()).toBe("go-a");
+        h.expectWorksAs(await h.startRun("go-b"), "B");
+      }
+    }
+    expect(await h.defaultAlias()).toBe("go-a");
+    h.expectWorksAs(await h.startRun("go-b"), "B");
+  });
+
   test("4b refresh B succeeds: the default account is unchanged", async () => {
     h.issueKey("key-a", "A");
     h.issueKey("key-b", "B");

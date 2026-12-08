@@ -165,13 +165,20 @@ export async function saveOpenCodeConsoleProfile(
   await writeProfileData(profileId, profile);
 }
 
+/** Read this profile's saved Go credential, never another provider's. */
+export async function readOpenCodeGoCredential(
+  profileId: string,
+): Promise<OpenCodeAuthInfo | null> {
+  const auth = await readJson<OpenCodeAuthFile>(openCodeProfileAuthFile(profileId), {});
+  const credential = auth[OPENCODE_GO_PROVIDER_ID];
+  return isOpenCodeAuthInfo(credential) ? credential : null;
+}
+
 /** Read one private Go key for an authenticated provider request. */
 export async function readOpenCodeGoApiKey(
   profileId: string,
 ): Promise<string | null> {
-  const auth = await readJson<OpenCodeAuthFile>(openCodeProfileAuthFile(profileId), {});
-  const credential = auth[OPENCODE_GO_PROVIDER_ID];
-  return isOpenCodeAuthInfo(credential) ? credential.key : null;
+  return (await readOpenCodeGoCredential(profileId))?.key ?? null;
 }
 
 export async function createOpenCodeGoProfile(
