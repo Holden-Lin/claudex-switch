@@ -747,6 +747,43 @@ describe("account flows (codex)", () => {
     expectWorksAs(await startRun("b"), "B");
   });
 
+  test("codex 5c `list` refreshes the default account's quota: a newer run slot wins over a lagging global copy, a newer global copy wins over the snapshot", async () => {
+    const { fetchCodexUsage } = await import("../src/providers/codex/usage");
+    const { readAccountAuth, readActiveAuth } = await import("../src/providers/codex/auth");
+    const keyA = `${CODEX.A.userId}::${CODEX.A.accountId}`;
+    // The quota read returns the copy it was given (no refresh needed).
+    const unchanged = async (auth: unknown) => ({ response: {}, refreshedAuth: auth });
+
+    // Global lags: A rotated in its run slot after A became the default.
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("b");
+    const runA = await startRun("a"); // private run home
+    await use("a");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(runA, "A"); // rotates in the run slot; ~/.codex keeps the old copy
+    await fetchCodexUsage(keyA, true, unchanged as never);
+    const runSlot = JSON.parse(readFileSync(join(runA.env.CODEX_HOME!, "auth.json"), "utf-8"));
+    expect((await readAccountAuth(keyA))?.last_refresh).toBe(runSlot.last_refresh);
+    expect((await readActiveAuth())?.last_refresh).toBe(runSlot.last_refresh);
+    expectWorksAs(plainCodex(), "A");
+    expectWorksAs(runA, "A");
+    await runA.stop();
+
+    // Contrast: plain `codex` rotated the global copy past the snapshot.
+    advanceClock(2 * 3600_000);
+    expectWorksAs(plainCodex(), "A");
+    const global = await readActiveAuth();
+    expect(global?.last_refresh).not.toBe(runSlot.last_refresh);
+    await fetchCodexUsage(keyA, true, unchanged as never);
+    expect((await readAccountAuth(keyA))?.last_refresh).toBe(global?.last_refresh);
+    expect((await readActiveAuth())?.last_refresh).toBe(global?.last_refresh);
+    expectWorksAs(plainCodex(), "A");
+    await use("b");
+    await use("a");
+    expectWorksAs(plainCodex(), "A");
+  });
+
   test("codex 5 rotation inside `A --run` while A became the default, exit, switch away and back: no dead token comes back", async () => {
     await addCodex("a", "A");
     await addCodex("b", "B");

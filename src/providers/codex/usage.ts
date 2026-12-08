@@ -6,6 +6,7 @@ import type {
 import {
   authMatchesAccount,
   decodeCodexPlan,
+  isNotOlderAuth,
   readActiveAuth,
   readAccountAuth,
   sameAuthCredentialVersion,
@@ -107,7 +108,14 @@ async function persistRefreshedAuth(
 
   const activeAuth = await readActiveAuth();
   if (!activeAuth || !authMatchesAccount(activeAuth, account)) return;
-  if (!sameAuthCredentialVersion(activeAuth, originalAuth)) {
+  // The global copy moved on without this refresh. If plain `codex` rotated
+  // it, it is the newest copy: keep it. If it lags behind (a run slot rotated
+  // the token the snapshot was synced from), its refresh token is dead: hand
+  // it the newer version instead of saving it over the snapshot.
+  if (
+    !sameAuthCredentialVersion(activeAuth, originalAuth) &&
+    isNotOlderAuth(activeAuth, originalAuth)
+  ) {
     await saveAccountAuth(accountKey, activeAuth);
     return;
   }
