@@ -42,7 +42,6 @@ import {
   getOpenCodeProfileData,
   readOpenCodeGoApiKey,
   saveOpenCodeGoCredential,
-  setActiveOpenCodeProfile,
 } from "../providers/opencode/profiles";
 import { runOpenCodeTui } from "../providers/opencode/tui";
 import {
@@ -80,6 +79,8 @@ export async function refresh(aliasOrName: string, options: { cliproxy?: boolean
   }
 }
 
+// Refreshing replaces only this alias's credential; only `use` changes the
+// default account (AGENTS.md, account invariants).
 async function refreshOpenCode(alias: string, profileId: string): Promise<void> {
   if (!(await openCodeProfileExists(profileId))) {
     error("OpenCode Go profile no longer exists.");
@@ -115,7 +116,6 @@ async function refreshOpenCode(alias: string, profileId: string): Promise<void> 
       try {
         info(`Sign in again as ${profile.console.email} and authorize ${profile.console.orgName}.`);
         await loginOpenCodeConsole(profileId, profile);
-        await setActiveOpenCodeProfile(profileId);
         success(`${chalk.bold(alias)} OpenCode subscription reconnected`);
       } catch (err) {
         error(err instanceof Error ? err.message : String(err));
@@ -150,7 +150,6 @@ async function refreshOpenCode(alias: string, profileId: string): Promise<void> 
       return;
     }
 
-    await setActiveOpenCodeProfile(profileId);
     success(`${chalk.bold(alias)} OpenCode Go key replaced`);
     blank();
     return;
@@ -174,7 +173,6 @@ async function refreshOpenCode(alias: string, profileId: string): Promise<void> 
     return;
   }
 
-  await setActiveOpenCodeProfile(profileId);
   success(`${chalk.bold(alias)} OpenCode Go credential refreshed`);
   blank();
 }
