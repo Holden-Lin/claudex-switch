@@ -12,9 +12,9 @@
 // where an alias's snapshot and its --run store are one file).
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { homedir, tmpdir, userInfo } from "os";
-import { join } from "path";
+import { dirname, join } from "path";
 import * as prompts from "@inquirer/prompts";
 import { add } from "../src/commands/add";
 import { refresh } from "../src/commands/refresh";
@@ -23,7 +23,7 @@ import { runAliasSession } from "../src/commands/run";
 import { createClaudeApiKeyAccount } from "../src/accounts/create";
 import { TEST_HOME, resetTestHome } from "./helpers";
 import { loadAliases } from "../src/alias/store";
-import { claudeProfileAccountFile } from "../src/lib/paths";
+import { SETTINGS_FILE, claudeProfileAccountFile } from "../src/lib/paths";
 import { PROBE_ALIAS, stagedLoginProbe } from "../scripts/verify-claude-staged-login";
 
 const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-cli");
@@ -277,6 +277,30 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
       delete process.env.FAKE_KEYCHAIN_FILE;
     }
     expectWorksAs(plainA, "A");
+  });
+
+  test("1f import the current plain login as an alias: default settings unchanged; after rotation and a switch the alias still works", async () => {
+    // The user logged in with plain `claude` before ever using claudex-switch.
+    queueLogin("A");
+    expect(spawnSync("claude", ["auth", "login"], { env: plainSession().env }).status).toBe(0);
+    mkdirSync(dirname(SETTINGS_FILE()), { recursive: true });
+    writeFileSync(SETTINGS_FILE(), JSON.stringify({ model: "original-model" }));
+    const plain = plainSession();
+
+    (prompts.confirm as unknown as { mockImplementation: (f: () => Promise<boolean>) => void })
+      .mockImplementation(async () => true); // "Save this session as the new account?"
+    await add("imp");
+
+    expect(JSON.parse(readFileSync(SETTINGS_FILE(), "utf-8")).model).toBe("original-model");
+    expectWorksAs(plain, "A");
+
+    advanceClock(2 * 3600_000);
+    expectWorksAs(plain, "A"); // rotates the global copy
+    (prompts.confirm as unknown as { mockImplementation: (f: () => Promise<boolean>) => void })
+      .mockImplementation(async () => false);
+    await addAccount("b", "B");
+    await use("b"); // must fold the rotated global copy back into imp
+    expectWorksAs(await startRun("imp"), "A");
   });
 
   // ---- 2. A running → refresh B: A unaffected ----

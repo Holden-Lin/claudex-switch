@@ -418,12 +418,20 @@ export async function switchProfile(name: string): Promise<ProfileData> {
     return targetData;
   }
 
-  // Save current credentials back before loading target
-  if (state.active && state.active !== name) {
+  // Save the global copy (possibly rotated since) back into the alias that
+  // owns it before replacing it: the default pointer if it matches, else the
+  // alias whose account the global login is (e.g. one saved by `add` import,
+  // which does not move the pointer).
+  let folded = false;
+  if (state.active && state.active !== name && (await profileExists(state.active))) {
     const oldData = await readProfileData(state.active);
     if (oldData.type === "oauth") {
-      await snapshotCurrentOAuthProfileIfLiveMatches(state.active);
+      folded = await snapshotCurrentOAuthProfileIfLiveMatches(state.active);
     }
+  }
+  if (!folded) {
+    const owner = await findOAuthProfileForLiveSession();
+    if (owner && owner !== name) await snapshotCurrentOAuthProfile(owner);
   }
 
   await activateProfile(name, targetData);

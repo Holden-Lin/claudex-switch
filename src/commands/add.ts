@@ -16,13 +16,13 @@ import {
 } from "../accounts/create";
 import {
   profileExists,
-  addOAuthProfile,
   findOAuthProfileForLiveSession,
   removeProfile,
   saveOAuthLogin,
 } from "../providers/claude/profiles";
 import { runStagedClaudeLogin } from "../providers/claude/login";
 import { readCredentials } from "../providers/claude/credentials";
+import { readOAuthAccount } from "../providers/claude/account";
 import { globalClaudeAuthEnv } from "../providers/claude/settings";
 import { CREDENTIALS_FILE, RELAYS_FILE } from "../lib/paths";
 import { DEFAULT_CODEX_MODEL } from "../providers/codex/config";
@@ -321,7 +321,12 @@ async function addClaudeOAuth(alias: string): Promise<void> {
   // injected through env or settings.json) and no alias owns it yet: two
   // aliases on one grant rotate each other's refresh token out.
   const creds = await readCredentials(CREDENTIALS_FILE());
-  if (creds && !(await findOAuthProfileForLiveSession())) {
+  const liveAccount = await readOAuthAccount();
+  if (
+    creds?.claudeAiOauth &&
+    (liveAccount?.accountUuid || liveAccount?.emailAddress) &&
+    !(await findOAuthProfileForLiveSession())
+  ) {
     const sub =
       creds.claudeAiOauth?.subscriptionType ??
       readClaudeAuthStatus()?.subscriptionType ??
@@ -336,8 +341,10 @@ async function addClaudeOAuth(alias: string): Promise<void> {
     });
 
     if (importCurrent) {
+      // Save only: the global login stays where it is and the default account
+      // pointer and settings are untouched (only `use` changes them).
       const defaultModel = await promptClaudeDefaultModel();
-      await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
+      await saveOAuthLogin(alias, { creds, account: liveAccount! }, { defaultModel });
       await addAlias(alias, { provider: "claude", profileName: alias });
       blank();
       success(`${chalk.bold(alias)} created from current Claude session`);
