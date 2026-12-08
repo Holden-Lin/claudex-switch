@@ -319,6 +319,24 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     expect(await h.defaultAlias()).toBe("go-a");
   });
 
+
+  test("5 a second `A --run`, also after A's key was replaced: the first session keeps working", async () => {
+    h.issueKey("key-a", "A");
+    h.issueKey("key-a2", "A");
+    await h.addGo("go-a", "key-a");
+    const first = await h.startRun("go-a");
+    const second = await h.startRun("go-a");
+    h.expectWorksAs(first, "A");
+    await refreshGo("go-a", "key-a2");
+    const third = await h.startRun("go-a");
+    h.expectWorksAs(first, "A");
+    h.expectWorksAs(second, "A");
+    expect(h.request(third)).toMatchObject({ ok: true, key: "key-a2" });
+    // All closed: the next start still works and uses the current key.
+    for (const session of [first, second, third]) await session.stop();
+    h.revokeKey("key-a");
+    expect(h.request(await h.startRun("go-a"))).toMatchObject({ ok: true, key: "key-a2" });
+  });
 });
 
 // ---- Console subscription (browser login, V2 only) ----
