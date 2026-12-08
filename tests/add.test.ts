@@ -211,7 +211,7 @@ describe("add", () => {
     expect(store.aliases.some((entry) => entry.alias === "team-new")).toBe(true);
   });
 
-  test("claude oauth add declining the stored session logs out the global store only", async () => {
+  test("claude oauth add declining the stored session clears it locally without revoking", async () => {
     const { CREDENTIALS_FILE } = await import("../src/lib/paths");
     const writeCreds = async (sub: string) => {
       await mkdir(dirname(CREDENTIALS_FILE()), { recursive: true });
@@ -248,10 +248,16 @@ describe("add", () => {
     spawnHandler = async (command, args, options) => {
       if (command === "claude") {
         calls.push({ cmd: args.join(" "), store: options.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR });
-        if (args.join(" ") === "auth login") await writeCreds("team");
+        if (args.join(" ") === "auth login") {
+          // Login must start from an empty global store, or the CLI may treat
+          // it as a re-login and revoke the stored grant.
+          globalAtLogin = await readFile(CREDENTIALS_FILE(), "utf-8").catch(() => null);
+          await writeCreds("team");
+        }
       }
       return 0;
     };
+    let globalAtLogin: string | null = "unset";
 
     try {
       await add("team-new");
@@ -260,9 +266,69 @@ describe("add", () => {
       else process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = old;
     }
 
-    expect(calls.map((c) => c.cmd)).toContain("auth logout");
+    // `claude auth logout` revokes the grant server-side; it must never run.
+    expect(calls.map((c) => c.cmd)).not.toContain("auth logout");
     expect(calls.map((c) => c.cmd)).toContain("auth login");
+    expect(globalAtLogin).toBeNull();
     for (const call of calls) expect(call.store).toBeUndefined();
+  });
+
+  test("claude oauth add keeps the globally active alias alive and saves its rotated token", async () => {
+    const { CREDENTIALS_FILE, claudeProfileCredentials } = await import("../src/lib/paths");
+    const { addOAuthProfile } = await import("../src/providers/claude/profiles");
+    const { writeOAuthAccount } = await import("../src/providers/claude/account");
+    const { addAlias } = await import("../src/alias/store");
+    const creds = (tag: string, sub: string, expiresAt: number) =>
+      JSON.stringify({
+        claudeAiOauth: {
+          accessToken: `a-${tag}`,
+          refreshToken: `r-${tag}`,
+          expiresAt,
+          scopes: [],
+          subscriptionType: sub,
+        },
+      });
+
+    // hmanka is the global default; the live store has since rotated its token.
+    await mkdir(dirname(CREDENTIALS_FILE()), { recursive: true });
+    await writeFile(CREDENTIALS_FILE(), creds("hmanka-1", "team", Date.now() + 1_000));
+    await writeOAuthAccount({ accountUuid: "acct-hmanka", organizationUuid: "org-h", emailAddress: "h@example.com" } as never);
+    await addOAuthProfile("hmanka", CREDENTIALS_FILE());
+    await addAlias("hmanka", { provider: "claude", profileName: "hmanka" });
+    await writeFile(CREDENTIALS_FILE(), creds("hmanka-2", "team", Date.now() + 3_600_000));
+
+    const cmds: string[] = [];
+    let confirmAsked = false;
+    selectHandler = async () => "claude-oauth";
+    confirmHandler = async () => {
+      confirmAsked = true;
+      return true;
+    };
+    inputHandler = async () => "";
+    spawnSyncHandler = (command, args) => {
+      if (command === "claude") cmds.push(args.join(" "));
+      return { status: 0, stdout: "", stderr: "" };
+    };
+    spawnHandler = async (command, args) => {
+      if (command !== "claude") return 0;
+      cmds.push(args.join(" "));
+      if (args.join(" ") === "auth login") {
+        await writeFile(CREDENTIALS_FILE(), creds("new", "team", Date.now() + 3_600_000));
+        await writeOAuthAccount({ accountUuid: "acct-new", organizationUuid: "org-n", emailAddress: "n@example.com" } as never);
+      }
+      return 0;
+    };
+
+    await add("team-new");
+
+    expect(cmds).not.toContain("auth logout");
+    expect(cmds).toContain("auth login");
+    // Already saved as hmanka: never offered for import into a second alias.
+    expect(confirmAsked).toBe(false);
+    const hmanka = JSON.parse(await readFile(claudeProfileCredentials("hmanka"), "utf-8"));
+    expect(hmanka.claudeAiOauth.refreshToken).toBe("r-hmanka-2");
+    const fresh = JSON.parse(await readFile(claudeProfileCredentials("team-new"), "utf-8"));
+    expect(fresh.claudeAiOauth.refreshToken).toBe("r-new");
   });
 
   test("adds a codex chatgpt account through isolated browser auth", async () => {

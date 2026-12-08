@@ -14,6 +14,7 @@ import {
   getProfileData,
   profileExists,
   readState,
+  releaseGlobalOAuthSession,
   snapshotActiveOAuthProfile,
   switchProfile,
   updateLocalCLIProxyAPIProfileIdentity,
@@ -217,7 +218,11 @@ async function refreshClaude(
     null,
   );
 
+  // Put this alias's freshest token into its snapshot, then empty the global
+  // login locally: logging in over a stored login can revoke that grant, which
+  // would kill a running `--run` session of this alias before it is replaced.
   await switchProfile(profileName);
+  await releaseGlobalOAuthSession();
 
   info(`Opening Claude login for ${chalk.bold(alias)}...`);
   blank();
@@ -230,11 +235,9 @@ async function refreshClaude(
     globalClaudeAuthEnv(),
   );
   if (exitCode !== 0) {
+    await switchProfile(profileName);
     blank();
     error("Claude login failed or was cancelled.");
-    hint(
-      `If Claude refuses the current session, run ${chalk.cyan("claude auth logout")} and retry.`,
-    );
     blank();
     process.exit(1);
   }

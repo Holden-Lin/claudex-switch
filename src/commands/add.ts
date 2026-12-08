@@ -18,7 +18,10 @@ import { createPrivateBrowserScript, cleanupBrowserScript } from "../lib/browser
 import {
   profileExists,
   addOAuthProfile,
+  findOAuthProfileForLiveSession,
+  releaseGlobalOAuthSession,
   removeProfile,
+  switchProfile,
 } from "../providers/claude/profiles";
 import { readCredentials } from "../providers/claude/credentials";
 import { globalClaudeAuthEnv } from "../providers/claude/settings";
@@ -324,43 +327,43 @@ async function addClaudeOAuth(alias: string): Promise<void> {
   // token injected through env or settings.json (e.g. a proxy account set as
   // the global default), which there is nothing to import from.
   const creds = await readCredentials(CREDENTIALS_FILE());
+  let releasedFrom: string | null = null;
 
   if (creds) {
-    const sub =
-      creds.claudeAiOauth?.subscriptionType ??
-      readClaudeAuthStatus()?.subscriptionType ??
-      null;
-    info(
-      `Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`,
-    );
+    // A session that already belongs to a saved alias must not be imported a
+    // second time: two aliases holding one grant rotate each other's refresh
+    // token out, so one of them "expires" on the next refresh.
+    const owner = await findOAuthProfileForLiveSession();
+    if (owner) {
+      info(`Current Claude session belongs to ${chalk.bold(owner)}; keeping it there.`);
+    } else {
+      const sub =
+        creds.claudeAiOauth?.subscriptionType ??
+        readClaudeAuthStatus()?.subscriptionType ??
+        null;
+      info(
+        `Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`,
+      );
 
-    const importCurrent = await confirm({
-      message: "Save this session as the new account?",
-      default: true,
-    });
+      const importCurrent = await confirm({
+        message: "Save this session as the new account?",
+        default: true,
+      });
 
-    if (importCurrent) {
-      const defaultModel = await promptClaudeDefaultModel();
-      await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
-      await addAlias(alias, { provider: "claude", profileName: alias });
-      blank();
-      success(`${chalk.bold(alias)} created from current Claude session`);
-      blank();
-      return;
+      if (importCurrent) {
+        const defaultModel = await promptClaudeDefaultModel();
+        await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
+        await addAlias(alias, { provider: "claude", profileName: alias });
+        blank();
+        success(`${chalk.bold(alias)} created from current Claude session`);
+        blank();
+        return;
+      }
     }
 
-    info("Logging out current Claude session...");
-    blank();
-    const logout = spawnSync("claude", ["auth", "logout"], {
-      stdio: "inherit",
-      env: globalClaudeAuthEnv(),
-    });
-    if (logout.status !== 0) {
-      blank();
-      error("Failed to log out.");
-      blank();
-      process.exit(1);
-    }
+    // Never `claude auth logout` here: it revokes the grant server-side, and
+    // the global login is a copy of a saved alias's grant.
+    releasedFrom = await releaseGlobalOAuthSession();
   }
 
   info("Opening Claude login...");
@@ -377,6 +380,7 @@ async function addClaudeOAuth(alias: string): Promise<void> {
 
   const newCreds = await readCredentials(CREDENTIALS_FILE());
   if (exitCode !== 0 || !newCreds) {
+    if (releasedFrom && !newCreds) await switchProfile(releasedFrom);
     blank();
     error("Login failed or was cancelled.");
     blank();

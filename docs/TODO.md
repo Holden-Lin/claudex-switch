@@ -2,9 +2,11 @@
 
 ## Now
 
+- [x] 2026-12-08：v1.33.2 修严重 bug「每 add 一个 Claude 账号就有一个旧账号过期」：`add` 在全局槽有凭据且不导入时执行 `claude auth logout`，而 Claude CLI 2.1.x 的 logout 会在服务端吊销该授权；全局槽是当前默认别名凭据的副本，于是该别名被吊销（与浏览器 / 隐私模式无关）。改为 `releaseGlobalOAuthSession()`：先把全局槽里可能已轮换的新 token 存回所属别名，再只在本地清空；已属于某别名的会话不再提示导入（两个别名共用一份授权会互相轮换失效）；`refresh` 登录前同样本地清空，失败时恢复原别名。596 测试、类型 / 文档检查、构建通过；新用例在旧代码上 2 个失败。
+
 - [x] 2026-12-08：v1.33.1 修严重 bug：在某别名的 `--run` 会话里（`!` 或 Bash 工具）执行 `claudex-switch add` / `refresh`，子进程 `claude auth logout|login|status` 继承会话的 `CLAUDE_SECURESTORAGE_CONFIG_DIR` / `CLAUDE_CONFIG_DIR`，于是先登出、再把新账号写进**该别名的私有凭据槽**（覆盖它），`add` 读全局槽读不到又报 “Login failed”。现统一经 `globalClaudeAuthEnv()` 指向全局存储；API-key 别名 `--run` 也不再继承父会话私有槽。`add` 只以全局槽里真有凭据为准决定导入 / 登出（全局 settings.json 注入的 token 会让 `auth status` 恒报已登录）。新增静态守卫：任何 `f("claude", [...])` 调用必须显式传 env。另修本机 Bun 1.4 转译缓存写入探针 HOME 致 home-isolation 测试误红。595 测试、类型 / 文档检查、构建通过；修复前用例精确复现 “Login failed or was cancelled.”。
 
-- [ ] 2026-12-08：v1.33.1 恢复 hmanka（被本 bug 覆盖为另一 Team 账号，原凭据本地无备份）：先退出正在运行的 hmanka 会话，再在普通终端 `claudex-switch refresh hmanka` 用 Manka 账号登录，之后 `claudex-switch grok-macro` 切回原全局默认；再 `claudex-switch add <新别名>` 登录新 Team 账号。完成信号：`claudex-switch list` 中 hmanka 显示 Manka、新别名显示新 Team。
+- [ ] 2026-12-08：升级到 v1.33.2 后恢复 hmanka（21:09 已 refresh 成功，21:16 `add team` 的 `claude auth logout` 又把它在服务端吊销，接口返回 “OAuth access token has been revoked”）：在普通终端 `claudex-switch refresh hmanka` 用 Manka 账号登录。完成信号：`claudex-switch list` 中 hmanka 恢复额度显示，且之后再 `add` 新账号不会让任何已有别名失效。
 
 - [x] 2026-11-25：v1.30.0 将 AGY 别名的 `--run` 改为独立原生 profile，首次由官方 `agy` 完成 Google 登录。536 项测试、类型／文档检查与构建通过，构建版在隔离 HOME 用真实 agy 1.5.17 打开独立 OAuth 登录界面。
 

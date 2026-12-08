@@ -11955,6 +11955,33 @@ async function readProfileData(name) {
 async function writeProfileData(name, data) {
   await writeJson(claudeProfileDataFile(name), data);
 }
+async function listProfiles() {
+  await ensureDir(CLAUDE_PROFILES_DIR());
+  const state = await readState2();
+  const entries = await readdir4(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
+  const profiles = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory())
+      continue;
+    const data = await readProfileData(entry.name);
+    let label = null;
+    if (data.type === "api-key" && data.apiKey) {
+      label = maskKey(data.apiKey);
+    } else if (data.type === "local-cliproxyapi") {
+      label = "local provider proxy";
+    } else {
+      const creds = await readCredentials(claudeProfileCredentials(entry.name));
+      label = creds?.claudeAiOauth?.subscriptionType ?? null;
+    }
+    profiles.push({
+      name: entry.name,
+      type: data.type,
+      label,
+      isActive: state.active === entry.name
+    });
+  }
+  return profiles.sort((a, b) => a.name.localeCompare(b.name));
+}
 async function profileExists(name) {
   return fileExists(claudeProfileDataFile(name));
 }
@@ -12339,6 +12366,33 @@ function sameOAuthAccount(expected, actual) {
 }
 function sameOAuthSession(expected, actual) {
   return sameOAuthAccount(expected, actual) && expected.organizationUuid === actual?.organizationUuid;
+}
+async function findOAuthProfileForLiveSession() {
+  const live = await readOAuthAccount();
+  if (!live)
+    return null;
+  for (const profile of await listProfiles()) {
+    if (profile.type !== "oauth")
+      continue;
+    const saved = await readJson(claudeProfileAccountFile(profile.name), null);
+    if (saved && sameOAuthSession(saved, live))
+      return profile.name;
+  }
+  return null;
+}
+async function releaseGlobalOAuthSession() {
+  const owner = await findOAuthProfileForLiveSession();
+  const live = await readCredentials(CREDENTIALS_FILE());
+  if (owner && live) {
+    const snapshot = await readCredentials(claudeProfileCredentials(owner));
+    if (oauthExpiresAt(live) >= oauthExpiresAt(snapshot)) {
+      await ensureDir(claudeProfileDir(owner));
+      await writeCredentials(live, claudeProfileCredentials(owner));
+    }
+  }
+  await deleteCredentials(CREDENTIALS_FILE());
+  await writeOAuthAccount(null);
+  return owner;
 }
 async function snapshotActiveOAuthProfile(name) {
   if (!await profileExists(name)) {
@@ -15852,34 +15906,29 @@ async function addOpenCodeGo(alias) {
 }
 async function addClaudeOAuth(alias) {
   const creds = await readCredentials(CREDENTIALS_FILE());
+  let releasedFrom = null;
   if (creds) {
-    const sub = creds.claudeAiOauth?.subscriptionType ?? readClaudeAuthStatus()?.subscriptionType ?? null;
-    info(`Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`);
-    const importCurrent = await esm_default2({
-      message: "Save this session as the new account?",
-      default: true
-    });
-    if (importCurrent) {
-      const defaultModel = await promptClaudeDefaultModel();
-      await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
-      await addAlias(alias, { provider: "claude", profileName: alias });
-      blank();
-      success2(`${source_default.bold(alias)} created from current Claude session`);
-      blank();
-      return;
+    const owner = await findOAuthProfileForLiveSession();
+    if (owner) {
+      info(`Current Claude session belongs to ${source_default.bold(owner)}; keeping it there.`);
+    } else {
+      const sub = creds.claudeAiOauth?.subscriptionType ?? readClaudeAuthStatus()?.subscriptionType ?? null;
+      info(`Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`);
+      const importCurrent = await esm_default2({
+        message: "Save this session as the new account?",
+        default: true
+      });
+      if (importCurrent) {
+        const defaultModel = await promptClaudeDefaultModel();
+        await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
+        await addAlias(alias, { provider: "claude", profileName: alias });
+        blank();
+        success2(`${source_default.bold(alias)} created from current Claude session`);
+        blank();
+        return;
+      }
     }
-    info("Logging out current Claude session...");
-    blank();
-    const logout = spawnSync8("claude", ["auth", "logout"], {
-      stdio: "inherit",
-      env: globalClaudeAuthEnv()
-    });
-    if (logout.status !== 0) {
-      blank();
-      error("Failed to log out.");
-      blank();
-      process.exit(1);
-    }
+    releasedFrom = await releaseGlobalOAuthSession();
   }
   info("Opening Claude login...");
   blank();
@@ -15892,6 +15941,8 @@ async function addClaudeOAuth(alias) {
   cleanupBrowserScript(browserScript);
   const newCreds = await readCredentials(CREDENTIALS_FILE());
   if (exitCode !== 0 || !newCreds) {
+    if (releasedFrom && !newCreds)
+      await switchProfile(releasedFrom);
     blank();
     error("Login failed or was cancelled.");
     blank();
@@ -20002,13 +20053,14 @@ async function refreshClaude(alias, profileName, cliproxy = false) {
   }
   const savedAccount = await readJson(claudeProfileAccountFile(profileName), null);
   await switchProfile(profileName);
+  await releaseGlobalOAuthSession();
   info(`Opening Claude login for ${source_default.bold(alias)}...`);
   blank();
   const exitCode = await runLoginCommand("claude", ["auth", "login"], globalClaudeAuthEnv());
   if (exitCode !== 0) {
+    await switchProfile(profileName);
     blank();
     error("Claude login failed or was cancelled.");
-    hint(`If Claude refuses the current session, run ${source_default.cyan("claude auth logout")} and retry.`);
     blank();
     process.exit(1);
   }
@@ -20207,7 +20259,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.33.1",
+  version: "1.33.2",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {

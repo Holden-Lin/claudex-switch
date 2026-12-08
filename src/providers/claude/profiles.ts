@@ -775,6 +775,42 @@ export function sameOAuthSession(
   );
 }
 
+// The saved OAuth alias whose account+org the global login belongs to.
+export async function findOAuthProfileForLiveSession(): Promise<string | null> {
+  const live = await readOAuthAccount();
+  if (!live) return null;
+  for (const profile of await listProfiles()) {
+    if (profile.type !== "oauth") continue;
+    const saved = await readJson<OAuthAccount | null>(
+      claudeProfileAccountFile(profile.name),
+      null,
+    );
+    if (saved && sameOAuthSession(saved, live)) return profile.name;
+  }
+  return null;
+}
+
+// Empty the global Claude login so `claude auth login` starts clean, WITHOUT
+// `claude auth logout`: the CLI revokes the grant server-side, and the global
+// store is a copy of a saved alias's grant, so logging out kills that alias
+// ("OAuth access token has been revoked"). Fold the live (possibly rotated)
+// token back into its alias first, then clear only the local copy.
+// Returns the alias that owned the cleared session, if any.
+export async function releaseGlobalOAuthSession(): Promise<string | null> {
+  const owner = await findOAuthProfileForLiveSession();
+  const live = await readCredentials(CREDENTIALS_FILE());
+  if (owner && live) {
+    const snapshot = await readCredentials(claudeProfileCredentials(owner));
+    if (oauthExpiresAt(live) >= oauthExpiresAt(snapshot)) {
+      await ensureDir(claudeProfileDir(owner));
+      await writeCredentials(live, claudeProfileCredentials(owner));
+    }
+  }
+  await deleteCredentials(CREDENTIALS_FILE());
+  await writeOAuthAccount(null);
+  return owner;
+}
+
 export async function snapshotActiveOAuthProfile(
   name: string,
 ): Promise<void> {
