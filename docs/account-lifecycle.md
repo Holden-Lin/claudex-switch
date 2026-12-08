@@ -71,7 +71,7 @@
 
 ## 5. 违反点清单（按五条规则逐条对照）
 
-查找方法：对上面每份状态，列出全部读写入口，逐条问"这个入口在别的别名 / 别的终端 / 失败时会不会让 R1–R5 不成立"。Claude 部分逐行读 add / refresh / use / run / list / purge / profiles；其余 provider 由只读子代理逐文件梳理、主代理抽查关键行（add.ts:651-674、auth.ts:266-279、run-home.ts:101-119、use.ts:157-161 已核）。共 **25** 处：Claude 10（含修复中发现的 C10）、Codex 8、OpenCode 3、Antigravity 2、Cursor/WorkBuddy 2。"状态"列在修复后更新。
+查找方法：对上面每份状态，列出全部读写入口，逐条问"这个入口在别的别名 / 别的终端 / 失败时会不会让 R1–R5 不成立"。Claude 部分逐行读 add / refresh / use / run / list / purge / profiles；其余 provider 由只读子代理逐文件梳理、主代理抽查关键行（add.ts:651-674、auth.ts:266-279、run-home.ts:101-119、use.ts:157-161 已核）。首轮共 **25** 处：Claude 10（含修复中发现的 C10）、Codex 8、OpenCode 3、Antigravity 2、Cursor/WorkBuddy 2。评审 r1 与各 provider 流程测试又找到 **6** 处（C11 C12 C13 X9 O4 A3），合计 31 处。"状态"列为当前状态；测试名指 `tests/account-flows*.test.ts` 中的用例。
 
 | # | 位置 | 规则 | 场景 | 状态 |
 |---|---|---|---|---|
@@ -82,36 +82,59 @@
 | C5 | profiles.ts:386-400 | R3 | 切走旧默认别名时，用全局槽**无条件**覆盖其快照；全局槽若比快照旧（快照已被 `--run` 退出同步或 `list` 更新）即倒退 | 已修 2ea3145（测试 5c） |
 | C6 | profiles.ts:444-462 | R3 | `use A` 时全局槽已是 A：保留全局槽并用它覆盖 S(A)，即使 I(A)/S(A) 更新（全局那份的 refresh token 已被轮换作废） | 已修 2ea3145（测试 5a） |
 | C7 | profiles.ts:369 | R3 | A 已是默认且"已应用"时 `use A` 直接返回，全局槽里作废的旧副本永远不被更新的副本替换 | 已修 2ea3145（测试 5a） |
-| C8 | 架构 | R2 R5 | 同一授权同时存在于全局槽与 I(A)（`use A` 后再 `A --run`）且两边同时在用：一边刷新，另一边 refresh token 失效 | 未修，见第 6 节 |
+| C8 | 架构 | R2 R5 | 同一授权同时存在于全局槽与 I(A)（`use A` 后再 `A --run`）：一边刷新，另一边 refresh token 失效 | 顺序部分已修 48c0d7b（退出时把新 token 交给仍是同账号的全局槽；测试 5d）；**并发部分未修**：需测试账号判定，见第 6 节 |
 | C9 | tests/*（Keychain 不随 HOME 隔离） | R2 | 某测试文件不设 `CLAUDEX_FORCE_FILE_CREDENTIALS=1` 就会读写真实 Keychain 全局槽（list.test.ts 的 afterEach 会删掉该变量）；本次基线实测 0 次调用，属潜在风险 | 已修 f0f2012（preload 测试 Keychain；守卫测试 home-isolation "test keychain"） |
 | C10 | profiles.ts:291-306（`addApiKeyProfile`，经 accounts/create.ts:102） | R5 R1 | 添加 Claude API-key 账号即激活：删除全局 OAuth 登录、改写 settings.json，普通 `claude` 会话变成"未登录"或改走 API key | 已修 2b1927d（测试 1d） |
 | X1 | add.ts:671-674，create.ts:170 | R5 R1 | Codex `add` 把新账号设为全局默认并改写 `~/.codex/auth.json`，普通 `codex` / 默认账号 `--run` 会话被换号 | 已修 3e2a429（测试 codex 1） |
 | X2 | use.ts:157-161 | R3 | `use A` 未先折回 A 的 run home 里更新的 token，把较旧快照写进全局 | 已修 3752d68（测试 codex 5） |
 | X3 | auth.ts:266-279 | R3 | `syncActiveAuthSnapshot` 无 `last_refresh` 防倒退（`syncCodexRunAuth` 有），较旧的全局 auth 可覆盖较新的快照 | 已修 3752d68（测试 codex 5） |
-| X4 | refresh.ts:419-453 | R1 R2 | 同邮箱另一组织登录时把 A 的 key 迁到已被 B 占用的 key，覆盖 B 的快照 | 未修（需双组织测试账号确认） |
-| X5 | usage.ts:36-110 | R2 R5 | 额度刷新在快照副本上轮换 refresh token，正在运行的私有 `B --run` 持旧副本 | 未修（同 C8，一授权多副本） |
-| X6 | refresh.ts:452 + run-home.ts:112-118 | R3 | `refresh A` 期间 A 在私有 run 中，退出时较旧授权按 `last_refresh` 覆盖新登录 | 未修 |
-| X7 | accounts/purge.ts:70-92 | R5 R4 | Codex purge 不查运行中会话；错误被吞后仍删别名 | 未修（删除本别名属用户明确操作；风险低） |
-| X8 | refresh.ts:433-464 | R4 | 非原子：中途崩溃时全局 auth 已切、注册表仍旧 | 未修 |
-| O1 | refresh.ts:163-176 | R4 | V1 refresh 在原 auth.json 上让 TUI 改，失败 / 改坏无法回滚 | 未修 |
-| O2 | runtime.ts:1003-1011 | R5 | V2 API-key 第二个同别名 `--run` 删除第一个会话正在用的凭据行 | 未修 |
-| O3 | opencode/profiles.ts（remove） | R5 | Go key 别名 purge 不等运行中会话 | 未修（同 X7） |
-| A1 | refresh.ts:286-301 | R4 R1 | agy 原生 refresh 原位登录、无身份核对；取消时旧 token 仍在却报"ready" | 未修 |
-| A2 | run.ts:804-823 | R5 | agy 原生会话无租约，purge / refresh 不知道它在跑 | 未修 |
-| W1 | subscription-plugins/index.ts:162-209 | R1 | "跟随桌面 App 账号"的登录方式让别名身份随桌面 App 变 | 未修（设计选择，需用户决定） |
-| W2 | subscription-plugins/index.ts:99-122 | R3 | `plugin-auth.json` 只有进程内串行，`list` 与常驻代理并发刷新可互相覆盖 | 未修 |
+| X4 | refresh.ts:419-453 | R1 R2 | 同邮箱另一组织登录时把 A 的 key 迁到已被 B 占用的 key，覆盖 B 的快照 | 已修 b926e3f（测试 codex 4b，合成同用户双组织） |
+| X5 | usage.ts:36-110 | R2 R5 | 额度刷新在快照副本上轮换 refresh token，正在运行的私有 `B --run` 持旧副本 | 已修 1b4ae4c（先折回 run home，刷新后把新 token 交给仍持旧版本的 run home；测试 codex 5b） |
+| X6 | refresh.ts:452 + run-home.ts:112-118 | R3 | `refresh A` 期间 A 在私有 run 中，退出时较旧授权按 `last_refresh` 覆盖新登录 | 排除（机制）：Codex 登录不吊销旧授权（全仓无 logout/revoke），会话里的旧授权仍有效；作废的授权无法再刷新，`last_refresh` 不会更新，不会被折回。测试 codex 2（refresh A 时 A 在跑，之后会话与重启都正常）验证 |
+| X7 | accounts/purge.ts:70-92 | R5 R4 | Codex purge 不查运行中会话；错误被吞后仍删别名 | 排除（机制）：purge 只作用于用户明确要删除的这个别名，不碰其他别名或全局；吞错时注册表项与快照留在原处（凭据未丢，`import` 可重建别名），不违反 R4「不丢失原本有效的凭据」 |
+| X8 | refresh.ts:433-464 | R4 | 非原子：中途崩溃时全局 auth 已切、注册表仍旧 | 排除（机制）：每个中间状态都保留同一账号的有效授权——同 key 时先写新授权（旧授权不被吊销）；迁移 key 时旧快照直到最后一步才删，崩溃后 `use` 恢复旧快照即可用 |
+| O1 | refresh.ts:163-176 | R4 | V1 refresh 在原 auth.json 上让 TUI 改，失败 / 改坏无法回滚 | 已修 2871e01（TUI 在一次性 profile 副本上运行，干净退出且有新 Go 凭据才原子提交；测试 OpenCode 4） |
+| O2 | runtime.ts:1003-1011 | R5 | V2 API-key 第二个同别名 `--run` 删除第一个会话正在用的凭据行 | 已修 9e8af66（每个会话持 PID 租约，有活租约时不删旧行；测试 OpenCode 5） |
+| O3 | opencode/profiles.ts（remove） | R5 | Go key 别名 purge 不等运行中会话 | V2 已修 93a3d63（有活租约时拒绝删除；测试 OpenCode 6）；V1 排除（机制）：`--run` 启动时以 `OPENCODE_AUTH_CONTENT` 注入 key，此后不再读 profile，同一测试的 V1 分支证明 purge 后会话仍可用 |
+| A1 | refresh.ts:286-301 | R4 R1 | agy 原生 refresh 原位登录、无身份核对；取消时旧 token 仍在却报"ready" | 已修 64fedfc（在空暂存目录登录，只有同账号（token 的 `id_token_email`）的非空 token 才替换；取消 / 换号 / 读不出账号均不改动；测试 agy native 4a、4b） |
+| A2 | run.ts:804-823 | R5 | agy 原生会话无租约，purge / refresh 不知道它在跑 | 已修 1d19653（原生会话持 PID 租约，`removeProfile` 有活租约时拒绝；refresh 走暂存与同账号替换，不需租约；测试 agy native purge、native 2） |
+| W1 | subscription-plugins/index.ts:162-209 | R1 | "跟随桌面 App 账号"的登录方式让别名身份随桌面 App 变 | WorkBuddy 已修 a736c83（保留选项，每次使用核对桌面登录的 uid 与登录时记录的一致，否则拒绝；测试 WorkBuddy W1）；**Cursor 经代理的 "cursor-agent's sign-in" 未修**：需用户做产品决定，见第 6 节 |
+| W2 | subscription-plugins/index.ts:99-122 | R3 | `plugin-auth.json` 只有进程内串行，`list` 与常驻代理并发刷新可互相覆盖 | 已修 4617580（跨进程锁 + 锁内重读 + "从已不在库中的凭据构造的写入一律丢弃"；测试 WorkBuddy W2 两条） |
+| C11 | login.ts:55-74，refresh.ts:249（评审 F2） | R1 R4 | 核验输入缺失时放行：暂存登录读不到账号元数据、或别名有组织记录而登录缺组织，refresh B 仍把 C 的授权提交进 B | 已修 6bb4006（读不出身份即不提交；有组织记录必须一致；无身份记录的旧别名需用户确认，默认否；测试 4b、4c、4d） |
+| C12 | add.ts:338 → profiles.ts:273（评审 F5） | R5 | `add` 的"导入当前会话"分支仍走激活式 `addOAuthProfile`，改写全局设置与默认指针 | 已修 a60439a（只保存；切换时按账号把全局槽折回其真正所有者；测试 1f） |
+| C13 | 回执 §6 测试命令（评审 F1） | R1 R2 | macOS Keychain 不随 HOME 隔离：临时 HOME 里的 `add` 仍看到真实全局登录并默认导入为 cxtest | 已修 62101bf（专用探针 `scripts/verify-claude-staged-login.ts` 只走暂存登录；测试 Keychain 支持跨 HOME 共享后端；测试 1e） |
+| X9 | run.ts:474，run-home.ts:39（评审 F3） | R5 R1 | 默认 Codex 账号的 `--run` 直接用 `~/.codex/auth.json`，之后 `use B` 改写它，运行中的 A 会话变成 B | 已修 c3bcfe2（所有 `--run` 都用私有 run home；退出时新 token 回到快照，仍为默认时回到全局；测试 codex 3b） |
+| O4 | add.ts（Console / Go add），refresh.ts（OpenCode 各成功路径） | R5（只有 `use` 改默认） | OpenCode 的 add / refresh 把别名设为默认 | 已修 b509ba6（测试 OpenCode 1、4b、console 1、console 4） |
+| A3 | agy 自身 UI（`<alias> --run` 中 token 过期时） | R1 | agy 在会话里要求重新登录时直接写原生 token，claudex-switch 无法拦截核对身份 | 未修：发生在 agy 自己的界面内；可选缓解是会话前后比较 `id_token_email` 并提示，需先用真实 token 文件确认字段存在（见第 6 节） |
 
 不是违反（已核）：Codex `codex login` 与 OpenCode Console 登录均在暂存空间完成并核对身份；CLIProxyAPI 登录暂存 + 备份 + 租约；Cursor 原生会话只在内存持 token；`remove`（仅删别名）不碰凭据；全仓库除 Claude 旧版 `add` 外无 logout / revoke 调用。
 
 ## 6. 处理结果
 
-新的结构（2b1927d）：`add` / `refresh` 在 `~/.claudex-switch/claude-login/login-*` 一次性私有空间里运行 `claude auth login`（`CLAUDE_SECURESTORAGE_CONFIG_DIR` / `CLAUDE_CONFIG_DIR` 指向它，会话私有槽 env 与注入 token 已去掉），读出新授权与账号后删掉暂存槽。`add` 只保存为别名；`refresh` 只在账号与组织一致时提交到该别名的快照、`--run` 槽，以及"全局槽本来就是这个账号"时的全局槽。默认账号只由 `use` 改变；Codex 与 Claude API-key 的 `add` 同样不再激活。
+### 6.1 现行结构
 
-已修：C1 C2 C5 C6 C7 C9 C10 X1 X2 X3（C3 C4 为今晚 v1.33.1/v1.33.2 已修，流程测试覆盖其回退）。
+- **Claude**（2b1927d、6bb4006、a60439a）：`add` / `refresh` 在 `~/.claudex-switch/claude-login/login-*` 一次性私有空间里运行 `claude auth login`（`CLAUDE_SECURESTORAGE_CONFIG_DIR` / `CLAUDE_CONFIG_DIR` 指向它，会话私有槽 env 与注入 token 已去掉），读出授权与账号后删掉暂存槽。读不出账号身份的登录一律不提交。`add` 只保存；"导入当前会话"也只保存。`refresh` 只在账号（及记录过的组织）一致时提交到该别名的快照、`--run` 槽，以及"全局槽本来就是这个账号"时的全局槽。切换时全局槽按账号折回其所有者，任何副本都不被更旧的副本覆盖；`--run` 退出时新 token 回到快照，并在全局槽仍是同账号时回到全局槽。
+- **Codex**（3e2a429、3752d68、c3bcfe2、b926e3f、1b4ae4c）：`add` 只保存；所有 `--run`（含默认账号）都在 `~/.claudex-switch/codex-run/<key>` 私有 home 运行；`use` 与快照同步不让 token 倒退；refresh 不迁移到已被占用的 key；额度刷新不让运行中会话的 refresh token 作废。
+- **OpenCode**（b509ba6、2871e01、9e8af66、93a3d63）：add / refresh 不改默认；V1 refresh 在副本上运行 TUI；V2 Go-key 会话持 PID 租约（`v2-runtime/sessions/<uuid>.json`），有活租约时不删旧凭据行、不允许 purge。
+- **Antigravity**（64fedfc、1d19653）：原生 refresh 在空暂存目录登录、同账号才替换；原生会话持 PID 租约（`<profile>/agy-native-sessions`），`removeProfile` 有活租约时拒绝。
+- **WorkBuddy / Cursor**（4617580、a736c83）：`plugin-auth.json` 的续期与写入在跨进程锁内进行；WorkBuddy 桌面登录方式每次使用核对 uid。
+- 默认账号只由 `use` 改变（所有 provider）。
 
-未修及原因：
+### 6.2 已修
 
-- **C8 / X5（一授权多副本并发）**：根因是"复制 token ≠ 复制授权"。全局槽与别名私有槽持有同一授权时，任一方刷新即令另一方 refresh token 作废。根治需要"一份授权只在一个活跃槽里"（例如 `use` 后的普通会话与 `--run` 不同时用同一别名，或为它们分别登录），属产品取舍，且"refresh token 复用是否立即失效、有无宽限期"尚未用测试账号实测。流程测试刻意不并发刷新同一授权的两份副本。
-- **X4**：需同邮箱双组织的 Codex 测试账号确认真实行为后再改。
-- **X6 X7 X8 O1 O2 O3 A1 A2 W2**：均为中低置信度、需各自的假 CLI 流程测试（OpenCode TUI、agy、订阅插件）才能按"业务结果"验证；本单先列出，未改。
-- **W1**："跟随桌面 App 账号"是现有设计选项，是否移除需用户决定。
+C1 C2 C5 C6 C7 C9 C10 C11 C12 C13，C8 的顺序部分；X1 X2 X3 X4 X5 X9；O1 O2 O3（V2）O4；A1 A2；W1（WorkBuddy）W2。C3 C4 为 v1.33.1 / v1.33.2 已修，流程测试覆盖其回退。
+
+### 6.3 排除（机制依据，详见第 5 节表内）
+
+X6、X7、X8、O3（V1）。
+
+### 6.4 未修：需要真实账号或用户决定
+
+| # | 为什么离线判定不了 | 能判定的真实观察 |
+|---|---|---|
+| C8 并发部分 | 取决于 Anthropic 对已轮换 refresh token 的处理（立即拒绝还是有宽限期），合成服务只能假设 | 用测试账号：`use cxtest` 后同时开普通 `claude` 和 `cxtest --run`，让两边各自过期刷新一次（或等 8 小时），看后刷新的一方是否被要求重新登录 |
+| W1（Cursor 经代理） | 每次使用核对身份需要读 cursor-agent 的 Keychain token 并联网 GetMe，会带来额外 Keychain 授权弹窗；这是产品取舍 | 用户在三者中选：(a) 代理也去掉该选项；(b) 接受每次读 Keychain + GetMe；(c) 保留为明确标注"跟随 cursor-agent"的别名。真实观察：代理运行别名 A 时把 `cursor-agent login` 切到 B，看请求记到谁的用量上 |
+| A3 | 发生在 agy 自己的界面内；且 A1 依赖的 `id_token_email` 字段名来自 agy 二进制字符串，未读过真实 token 文件 | 列出真实 `antigravity-oauth-token` 的顶层 JSON 键名（不打印值），确认含 `id_token_email`；若不含，A1 的 refresh 会退回"请用户确认"，仍安全 |
+| O2 的前提 | 真实 V2 TUI 是每次请求按启动时选中的凭据行查找，还是每次重读活动行 | 任一 key：先开 `A --run`（V2），再开第二个 `A --run`，在第一个里发一句话：报 "credential not found" 即确认问题存在；报供应商 401 说明它重读活动行。两种情况下修复都成立 |
+
+验证工具：`scripts/verify-claude-staged-login.ts`（只走暂存登录，在新的临时 HOME 里保存为 `cxtest` 并 `--run` 一次，结束删掉其私有槽；不读写 `Claude Code-credentials`）。

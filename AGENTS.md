@@ -4,7 +4,7 @@ For Claude Code auto-mode startup failures or unusable tool permission verdicts 
 
 ## Account invariants (all commands, all providers, every new feature)
 
-claudex-switch manages stateful accounts; its promise is that each alias keeps working on its own. These five rules outrank any single command's convenience. A change that breaks one is a bug even if every unit test passes. Who reads and writes which store, per provider, is in [docs/account-lifecycle.md](docs/account-lifecycle.md); the business-level sequence tests are `tests/account-flows.test.ts`.
+claudex-switch manages stateful accounts; its promise is that each alias keeps working on its own. These five rules outrank any single command's convenience. A change that breaks one is a bug even if every unit test passes. Who reads and writes which store, per provider, is in [docs/account-lifecycle.md](docs/account-lifecycle.md); the business-level sequence tests are `tests/account-flows*.test.ts` (one file per provider family, each on a fake CLI + fake authorization server). A real-account check of the Claude staged login uses `scripts/verify-claude-staged-login.ts` only; a temporary HOME alone does not isolate the macOS Keychain.
 
 | Rule | Explicitly excluded |
 |---|---|
