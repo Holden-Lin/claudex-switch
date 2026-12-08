@@ -72,7 +72,7 @@
 
 ## 5. 违反点清单（按五条规则逐条对照）
 
-查找方法：对上面每份状态，列出全部读写入口，逐条问"这个入口在别的别名 / 别的终端 / 失败时会不会让 R1–R5 不成立"。Claude 部分逐行读 add / refresh / use / run / list / purge / profiles；其余 provider 由只读子代理逐文件梳理、主代理抽查关键行（add.ts:651-674、auth.ts:266-279、run-home.ts:101-119、use.ts:157-161 已核）。首轮共 **25** 处：Claude 10（含修复中发现的 C10）、Codex 8、OpenCode 3、Antigravity 2、Cursor/WorkBuddy 2。评审 r1 与各 provider 流程测试又找到 **6** 处（C11 C12 C13 X9 O4 A3），评审 r2 又找到 1 处（X10），合计 32 处。"状态"列为当前状态；测试名指 `tests/account-flows*.test.ts` 中的用例。
+查找方法：对上面每份状态，列出全部读写入口，逐条问"这个入口在别的别名 / 别的终端 / 失败时会不会让 R1–R5 不成立"。Claude 部分逐行读 add / refresh / use / run / list / purge / profiles；其余 provider 由只读子代理逐文件梳理、主代理抽查关键行（add.ts:651-674、auth.ts:266-279、run-home.ts:101-119、use.ts:157-161 已核）。首轮共 **25** 处：Claude 10（含修复中发现的 C10）、Codex 8、OpenCode 3、Antigravity 2、Cursor/WorkBuddy 2。评审 r1 与各 provider 流程测试又找到 **6** 处（C11 C12 C13 X9 O4 A3），评审 r2 又找到 1 处（X10），评审 r3 又找到 2 处（X11 X12），合计 34 处。"状态"列为当前状态；测试名指 `tests/account-flows*.test.ts` 中的用例。
 
 | # | 位置 | 规则 | 场景 | 状态 |
 |---|---|---|---|---|
@@ -106,6 +106,8 @@
 | C13 | 回执 §6 测试命令（评审 F1） | R1 R2 | macOS Keychain 不随 HOME 隔离：临时 HOME 里的 `add` 仍看到真实全局登录并默认导入为 cxtest | 已修 62101bf（专用探针 `scripts/verify-claude-staged-login.ts` 只走暂存登录；测试 Keychain 支持跨 HOME 共享后端；测试 1e） |
 | X9 | run.ts:474，run-home.ts:39（评审 F3） | R5 R1 | 默认 Codex 账号的 `--run` 直接用 `~/.codex/auth.json`，之后 `use B` 改写它，运行中的 A 会话变成 B | 已修 17f7a17（在 `use` 一侧守住：默认账号的 `--run` 持 PID 租约 `~/.claudex-switch/codex-default-sessions/`，有活租约时 `use` 其他 Codex 账号拒绝并列出会话，`--force` 照旧切换并提示会话随之换号；测试 codex 3c）。c3bcfe2 曾改为默认账号也用私有 run home，评审 r2 F2 指出这形成两份副本互相轮换作废（测试 codex 3b 在 c3bcfe2 上红），已撤回 |
 | X10 | usage.ts:108-113（评审 r2 F1） | R3 | `list` 额度刷新时全局副本与快照不同就把全局写回快照；快照刚从 run home 折回较新 token、全局落后时，快照倒退为已作废的旧 token，全局也仍是旧的 | 已修 75fb3c5（全局不比原副本旧才保留全局，否则保存新版本并写给全局；测试 codex 5c，含"全局较新"对照） |
+| X11 | run.ts:457/495/675（评审 r3 F1） | R1 R2 | 默认账号的 `--run` 不设 `CODEX_HOME`，继承调用者的：在 `b --run` 的 shell 里启动默认 `a --run`，请求以 B 身份发出 | 已修 8ac7f8a（显式设为管理的 `~/.codex`，仍共享同一份全局登录；测试 codex 3d） |
+| X12 | run-home.ts `finishCodexRunHome`（评审 r3 F2） | R3 R5 | 私有 `a --run` 运行中 `use a` 成为默认，之后会话内轮换，退出只写快照，`~/.codex` 留着已作废的 token，普通 `codex` 失败 | 已修 62c35b9（退出时账号仍为默认、全局同身份且全局比快照旧，才把快照交给全局；测试 codex 5d，对照 codex 5e：普通 codex 已自行刷新则保留全局） |
 | O4 | add.ts（Console / Go add），refresh.ts（OpenCode 各成功路径） | R5（只有 `use` 改默认） | OpenCode 的 add / refresh 把别名设为默认 | 已修 b509ba6（测试 OpenCode 1、4b、console 1、console 4） |
 | A3 | agy 自身 UI（`<alias> --run` 中 token 过期时） | R1 | agy 在会话里要求重新登录时直接写原生 token，claudex-switch 无法拦截核对身份 | 未修：发生在 agy 自己的界面内；可选缓解是会话前后比较 `id_token_email` 并提示，需先用真实 token 文件确认字段存在（见第 6 节） |
 
@@ -116,7 +118,7 @@
 ### 6.1 现行结构
 
 - **Claude**（2b1927d、6bb4006、a60439a）：`add` / `refresh` 在 `~/.claudex-switch/claude-login/login-*` 一次性私有空间里运行 `claude auth login`（`CLAUDE_SECURESTORAGE_CONFIG_DIR` / `CLAUDE_CONFIG_DIR` 指向它，会话私有槽 env 与注入 token 已去掉），读出授权与账号后删掉暂存槽。读不出账号身份的登录一律不提交。`add` 只保存；"导入当前会话"也只保存。`refresh` 只在账号（及记录过的组织）一致时提交到该别名的快照、`--run` 槽，以及"全局槽本来就是这个账号"时的全局槽。切换时全局槽按账号折回其所有者，任何副本都不被更旧的副本覆盖；`--run` 退出时新 token 回到快照，并在全局槽仍是同账号时回到全局槽。
-- **Codex**（3e2a429、3752d68、b926e3f、1b4ae4c、17f7a17、75fb3c5）：`add` 只保存；非默认账号的 `--run` 在 `~/.claudex-switch/codex-run/<key>` 私有 home 运行，默认账号的 `--run` 直接用 `~/.codex`（与普通 `codex` 共用一份登录）并持租约，有活租约时 `use` 其他账号拒绝、`--force` 才切换；`use` 与快照同步不让 token 倒退；refresh 不迁移到已被占用的 key；额度刷新不让运行中会话的 refresh token 作废，全局落后时把新版本交给全局。
+- **Codex**（3e2a429、3752d68、b926e3f、1b4ae4c、17f7a17、75fb3c5、8ac7f8a、62c35b9）：`add` 只保存；非默认账号的 `--run` 在 `~/.claudex-switch/codex-run/<key>` 私有 home 运行，默认账号的 `--run` 显式以 `CODEX_HOME=~/.codex` 运行（与普通 `codex` 共用一份登录，不继承调用者的 `CODEX_HOME`）并持租约；私有运行期间账号成为默认的，退出时把较新的 token 交给 `~/.codex`，有活租约时 `use` 其他账号拒绝、`--force` 才切换；`use` 与快照同步不让 token 倒退；refresh 不迁移到已被占用的 key；额度刷新不让运行中会话的 refresh token 作废，全局落后时把新版本交给全局。
 - **OpenCode**（b509ba6、2871e01、9e8af66、93a3d63）：add / refresh 不改默认；V1 refresh 在副本上运行 TUI；V2 Go-key 会话持 PID 租约（`v2-runtime/sessions/<uuid>.json`），有活租约时不删旧凭据行、不允许 purge。
 - **Antigravity**（64fedfc、1d19653）：原生 refresh 在空暂存目录登录、同账号才替换；原生会话持 PID 租约（`<profile>/agy-native-sessions`），`removeProfile` 有活租约时拒绝。
 - **WorkBuddy / Cursor**（4617580、a736c83、e847bc1）：`plugin-auth.json` 的续期与写入在跨进程锁内进行；WorkBuddy 桌面登录方式每次使用核对 uid；Cursor 经代理只用浏览器登录（不再跟随 cursor-agent）。
@@ -124,7 +126,7 @@
 
 ### 6.2 已修
 
-C1 C2 C5 C6 C7 C9 C10 C11 C12 C13，C8 的顺序部分；X1 X2 X3 X4 X5 X9 X10；O1 O2 O3（V2）O4；A1 A2；W1 W2。C3 C4 为 v1.33.1 / v1.33.2 已修，流程测试覆盖其回退。
+C1 C2 C5 C6 C7 C9 C10 C11 C12 C13，C8 的顺序部分；X1 X2 X3 X4 X5 X9 X10 X11 X12；O1 O2 O3（V2）O4；A1 A2；W1 W2。C3 C4 为 v1.33.1 / v1.33.2 已修，流程测试覆盖其回退。
 
 ### 6.3 排除（机制依据，详见第 5 节表内）
 
