@@ -227,3 +227,31 @@ describe("store backups", () => {
     expect((await loadAliases()).aliases.map((entry) => entry.alias)).toEqual(["a"]);
   });
 });
+
+// The macOS Keychain is shared by every HOME. tests/preload.ts puts a
+// `security` that stores items in the test HOME first on PATH; without it, a
+// test reaching credentials.ts in Keychain mode would read or overwrite the
+// developer's real "Claude Code-credentials". The PATH check runs first so the
+// test fails before any write when the shim is missing.
+describe("test keychain", () => {
+  test("`security` resolves to the test-HOME shim and Keychain writes land there", async () => {
+    expect(Bun.which("security", { PATH: process.env.PATH })).toBe(join(import.meta.dir, "fixtures", "keychain-shim", "security"));
+
+    await resetTestHome();
+    const saved = process.env.CLAUDEX_FORCE_FILE_CREDENTIALS;
+    delete process.env.CLAUDEX_FORCE_FILE_CREDENTIALS;
+    try {
+      const { readCredentials, writeCredentials } = await import("../src/providers/claude/credentials");
+      const { CREDENTIALS_FILE } = await import("../src/lib/paths");
+      const creds = { claudeAiOauth: { accessToken: "t", refreshToken: "r", expiresAt: 1, scopes: [], subscriptionType: "max" } };
+      await writeCredentials(creds as never, CREDENTIALS_FILE());
+      expect(await readCredentials(CREDENTIALS_FILE())).toEqual(creds as never);
+      if (process.platform === "darwin") {
+        expect(existsSync(join(TEST_HOME, ".fake-keychain.json"))).toBe(true);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDEX_FORCE_FILE_CREDENTIALS;
+      else process.env.CLAUDEX_FORCE_FILE_CREDENTIALS = saved;
+    }
+  });
+});

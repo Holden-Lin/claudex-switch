@@ -6,6 +6,7 @@ import type {
 import {
   authMatchesAccount,
   decodeCodexPlan,
+  isNotOlderAuth,
   readActiveAuth,
   readAccountAuth,
   sameAuthCredentialVersion,
@@ -20,6 +21,7 @@ import {
   type CodexRateLimitsResponse,
 } from "./app-server";
 import { findAccountByKey, loadRegistry } from "./registry";
+import { shareRotatedAuthWithRunHome, syncCodexRunAuth } from "./run-home";
 
 function isFreePlan(tokens: CodexAuthTokens): boolean {
   return decodeCodexPlan(tokens) === "free";
@@ -31,6 +33,10 @@ export async function fetchCodexUsage(
   isActive: boolean,
   rateLimitsReader: typeof readCodexRateLimits = readCodexRateLimits,
 ): Promise<UsageFetchResult> {
+  // A running `--run` of this account may already have rotated its token in
+  // its run home; refreshing the older snapshot copy would fail or fork it.
+  const account = findAccountByKey(await loadRegistry(), accountKey);
+  if (account) await syncCodexRunAuth(account);
   const auth = await readAccountAuth(accountKey);
   if (!auth || auth.auth_mode !== "chatgpt" || !auth.tokens?.access_token) {
     return { usage: null, note: null };
@@ -85,6 +91,8 @@ async function persistRefreshedAuth(
   ) {
     return;
   }
+  // The refresh rotated the token every copy of `originalAuth` holds.
+  await shareRotatedAuthWithRunHome(accountKey, originalAuth, refreshedAuth);
 
   if (!isActive) {
     await saveAccountAuth(accountKey, refreshedAuth);
@@ -100,7 +108,14 @@ async function persistRefreshedAuth(
 
   const activeAuth = await readActiveAuth();
   if (!activeAuth || !authMatchesAccount(activeAuth, account)) return;
-  if (!sameAuthCredentialVersion(activeAuth, originalAuth)) {
+  // The global copy moved on without this refresh. If plain `codex` rotated
+  // it, it is the newest copy: keep it. If it lags behind (a run slot rotated
+  // the token the snapshot was synced from), its refresh token is dead: hand
+  // it the newer version instead of saving it over the snapshot.
+  if (
+    !sameAuthCredentialVersion(activeAuth, originalAuth) &&
+    isNotOlderAuth(activeAuth, originalAuth)
+  ) {
     await saveAccountAuth(accountKey, activeAuth);
     return;
   }

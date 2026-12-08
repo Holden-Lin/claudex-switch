@@ -34,6 +34,7 @@ import {
   deleteIsolatedCredentials,
 } from "./credentials";
 import { readOAuthAccount, writeOAuthAccount } from "./account";
+import type { StagedClaudeLogin } from "./login";
 import { fileExists, readJson, writeJson } from "../../lib/fs";
 import {
   applyApiConfig,
@@ -52,6 +53,7 @@ import {
   replaceManagedCLIProxyAPIBinary,
   findCLIProxyAPIBinary,
 } from "../cliproxyapi/managed";
+import { nativeAntigravitySessionRunning } from "../cliproxyapi/native-antigravity";
 import { assertCLIProxyAPICompatibility } from "../cliproxyapi/version";
 import { maskKey } from "../../lib/ui";
 import type {
@@ -288,27 +290,71 @@ export async function addOAuthProfile(
   await writeState({ active: name });
 }
 
+// Create and activate (the global default switches to it). Account
+// creation uses saveApiKeyProfile instead; this is `use`-like.
 export async function addApiKeyProfile(
   name: string,
   config: ClaudeApiProfileConfig,
 ): Promise<void> {
-  const state = await readState();
-  if (
-    state.active &&
-    state.active !== name &&
-    (await profileExists(state.active))
-  ) {
-    const oldData = await readProfileData(state.active);
-    if (oldData.type === "oauth") {
-      await snapshotCurrentOAuthProfileIfLiveMatches(state.active);
-    }
-  }
+  await saveApiKeyProfile(name, config);
+  await switchProfile(name);
+}
 
+// Saves the profile only: `claudex-switch <alias>` (use) makes it the default.
+// Activating on add would delete the global OAuth login that plain `claude`
+// sessions are using (AGENTS.md, rule 5).
+export async function saveApiKeyProfile(
+  name: string,
+  config: ClaudeApiProfileConfig,
+): Promise<void> {
   await ensureDir(claudeProfileDir(name));
-  const data = normalizeApiKeyProfileData(config);
-  await writeProfileData(name, data);
-  await activateProfile(name, data);
-  await writeState({ active: name });
+  await writeProfileData(name, normalizeApiKeyProfileData(config));
+}
+
+// A new OAuth alias from a login made in its own throw-away store
+// (runStagedClaudeLogin). Saves it only; the global login and default
+// account are untouched until `use`.
+export async function saveOAuthLogin(
+  name: string,
+  login: StagedClaudeLogin,
+  config: ClaudeOAuthProfileConfig = {},
+): Promise<void> {
+  await ensureDir(claudeProfileDir(name));
+  await writeCredentials(login.creds, claudeProfileCredentials(name));
+  await writeProfileData(name, normalizeOAuthProfileData(config));
+  if (login.account) {
+    await writeJson(claudeProfileAccountFile(name), login.account);
+  }
+}
+
+// Replace an alias's grant with a fresh login of the same account (refresh).
+// Every copy of this alias's credentials gets the new grant: its snapshot,
+// its `--run` store (a running session of it picks the new grant up on its
+// next re-read instead of keeping a revoked or expired one), and the global
+// store when that already holds this account. No other alias's store and
+// no default-account pointer is written.
+export async function commitRefreshedOAuthLogin(
+  name: string,
+  login: StagedClaudeLogin,
+): Promise<void> {
+  const saved = await readJson<OAuthAccount | null>(
+    claudeProfileAccountFile(name),
+    null,
+  );
+  const globalIsThisAccount = Boolean(
+    saved && sameOAuthSession(saved, await readOAuthAccount()),
+  );
+  const dir = claudeProfileDir(name);
+  await ensureDir(dir);
+  await writeCredentials(login.creds, claudeProfileCredentials(name));
+  await writeIsolatedCredentials(login.creds, dir);
+  if (login.account) {
+    await writeJson(claudeProfileAccountFile(name), login.account);
+  }
+  if (globalIsThisAccount) {
+    await writeCredentials(login.creds, CREDENTIALS_FILE());
+    if (login.account) await writeOAuthAccount(login.account);
+  }
 }
 
 export async function addLocalCLIProxyAPIProfile(
@@ -367,15 +413,26 @@ export async function switchProfile(name: string): Promise<ProfileData> {
   const targetData = await readProfileData(name);
   const state = await readState();
   if (state.active === name && (await isProfileApplied(name, targetData))) {
+    // Applied, but the global copy may be one a `--run` session or `list`
+    // has since rotated out; bring the freshest copy in (never an older one).
+    if (targetData.type === "oauth") await restoreOAuthCredentials(name);
     return targetData;
   }
 
-  // Save current credentials back before loading target
-  if (state.active && state.active !== name) {
+  // Save the global copy (possibly rotated since) back into the alias that
+  // owns it before replacing it: the default pointer if it matches, else the
+  // alias whose account the global login is (e.g. one saved by `add` import,
+  // which does not move the pointer).
+  let folded = false;
+  if (state.active && state.active !== name && (await profileExists(state.active))) {
     const oldData = await readProfileData(state.active);
     if (oldData.type === "oauth") {
-      await snapshotCurrentOAuthProfileIfLiveMatches(state.active);
+      folded = await snapshotCurrentOAuthProfileIfLiveMatches(state.active);
     }
+  }
+  if (!folded) {
+    const owner = await findOAuthProfileForLiveSession();
+    if (owner && owner !== name) await snapshotCurrentOAuthProfile(owner);
   }
 
   await activateProfile(name, targetData);
@@ -384,13 +441,13 @@ export async function switchProfile(name: string): Promise<ProfileData> {
 }
 
 async function snapshotCurrentOAuthProfile(name: string): Promise<void> {
+  // Never let the global copy overwrite a newer snapshot (e.g. one a `--run`
+  // exit or `list` already advanced): its refresh token may be rotated out.
   const currentCreds = await readCredentials(CREDENTIALS_FILE());
-  if (currentCreds) {
+  const snapshot = await readCredentials(claudeProfileCredentials(name));
+  if (currentCreds && oauthExpiresAt(currentCreds) >= oauthExpiresAt(snapshot)) {
     await ensureDir(claudeProfileDir(name));
-    await copyCredentials(
-      CREDENTIALS_FILE(),
-      claudeProfileCredentials(name),
-    );
+    await writeCredentials(currentCreds, claudeProfileCredentials(name));
   }
 
   const currentAccount = await readOAuthAccount();
@@ -446,31 +503,35 @@ async function restoreOAuthCredentials(name: string): Promise<void> {
     claudeProfileAccountFile(name),
     null,
   );
+  const liveAccount = await readOAuthAccount();
+  const liveIsThisAccount = Boolean(
+    savedAccount && sameOAuthSession(savedAccount, liveAccount),
+  );
 
-  // A running session for this same account keeps refreshing its OAuth token in
-  // the live store, and Anthropic rotates the refresh token on every refresh so
-  // the previous one is invalidated. The on-disk snapshot only updates when we
-  // switch away, so it can hold a rotated-out (dead) refresh token. If the live
-  // credentials already belong to this profile's account, they are the fresher
-  // copy: keep them and refresh the snapshot instead of clobbering the live
-  // token, which would otherwise force the running session to log in again.
-  if (savedAccount) {
-    const liveCreds = await readCredentials(CREDENTIALS_FILE());
-    const liveAccount = await readOAuthAccount();
-    if (liveCreds && sameOAuthSession(savedAccount, liveAccount)) {
-      await snapshotCurrentOAuthProfile(name);
-      return;
-    }
-  }
-
-  const creds = await readFreshestOAuthCredentials(name, false);
-  if (!creds) {
+  // Every refresh rotates the refresh token and kills the previous one, so of
+  // the copies this account has (snapshot, its `--run` store, and the global
+  // store when that already holds this account) only the most recently
+  // refreshed one is safe to use. Put that one in the global store and the
+  // snapshot; never replace a copy with an older one.
+  const stores = await readOAuthCredentialStores(name, liveIsThisAccount);
+  const freshest = freshestOAuthCredentials(stores);
+  if (!freshest) {
     throw new Error(
       `No credentials found at ${claudeProfileCredentials(name)}`,
     );
   }
-  await writeCredentials(creds, CREDENTIALS_FILE());
-  await writeOAuthAccount(savedAccount);
+  if (oauthExpiresAt(freshest) > oauthExpiresAt(stores.snapshot)) {
+    await ensureDir(claudeProfileDir(name));
+    await writeCredentials(freshest, claudeProfileCredentials(name));
+  }
+  if (liveIsThisAccount && liveAccount) {
+    await writeJson(claudeProfileAccountFile(name), liveAccount);
+  }
+  if (stores.global && oauthExpiresAt(stores.global) >= oauthExpiresAt(freshest)) {
+    return;
+  }
+  await writeCredentials(freshest, CREDENTIALS_FILE());
+  if (!liveIsThisAccount) await writeOAuthAccount(savedAccount);
 }
 
 function oauthExpiresAt(creds: CredentialsFile | null): number {
@@ -716,6 +777,15 @@ export async function syncIsolatedOAuthSnapshot(name: string): Promise<void> {
   if (oauthExpiresAt(isolated) > oauthExpiresAt(snapshot)) {
     await writeCredentials(isolated, claudeProfileCredentials(name));
   }
+  // When the global store holds this same account (it is the default), its
+  // copy of the grant was rotated out by this session: hand it the live token
+  // so plain `claude` re-reading the global store keeps working.
+  const saved = await readJson<OAuthAccount | null>(claudeProfileAccountFile(name), null);
+  if (!saved || !sameOAuthSession(saved, await readOAuthAccount())) return;
+  const global = await readCredentials(CREDENTIALS_FILE());
+  if (global && oauthExpiresAt(isolated) > oauthExpiresAt(global)) {
+    await writeCredentials(isolated, CREDENTIALS_FILE());
+  }
 }
 
 async function isProfileApplied(
@@ -790,53 +860,6 @@ export async function findOAuthProfileForLiveSession(): Promise<string | null> {
   return null;
 }
 
-// Empty the global Claude login so `claude auth login` starts clean, WITHOUT
-// `claude auth logout`: the CLI revokes the grant server-side, and the global
-// store is a copy of a saved alias's grant, so logging out kills that alias
-// ("OAuth access token has been revoked"). Fold the live (possibly rotated)
-// token back into its alias first, then clear only the local copy.
-// Returns the alias that owned the cleared session, if any.
-export async function releaseGlobalOAuthSession(): Promise<string | null> {
-  const owner = await findOAuthProfileForLiveSession();
-  const live = await readCredentials(CREDENTIALS_FILE());
-  if (owner && live) {
-    const snapshot = await readCredentials(claudeProfileCredentials(owner));
-    if (oauthExpiresAt(live) >= oauthExpiresAt(snapshot)) {
-      await ensureDir(claudeProfileDir(owner));
-      await writeCredentials(live, claudeProfileCredentials(owner));
-    }
-  }
-  await deleteCredentials(CREDENTIALS_FILE());
-  await writeOAuthAccount(null);
-  return owner;
-}
-
-export async function snapshotActiveOAuthProfile(
-  name: string,
-): Promise<void> {
-  if (!(await profileExists(name))) {
-    throw new Error(`Profile "${name}" does not exist`);
-  }
-
-  const data = await readProfileData(name);
-  if (data.type !== "oauth") {
-    throw new Error(`Profile "${name}" is not an OAuth profile`);
-  }
-
-  const currentCreds = await readCredentials(CREDENTIALS_FILE());
-  if (!currentCreds) {
-    throw new Error("No active Claude credentials found");
-  }
-
-  await ensureDir(claudeProfileDir(name));
-  await copyCredentials(CREDENTIALS_FILE(), claudeProfileCredentials(name));
-
-  const currentAccount = await readOAuthAccount();
-  if (currentAccount) {
-    await writeJson(claudeProfileAccountFile(name), currentAccount);
-  }
-}
-
 export async function removeProfile(name: string): Promise<void> {
   if (!(await profileExists(name))) {
     throw new Error(`Profile "${name}" does not exist`);
@@ -850,6 +873,9 @@ export async function removeProfile(name: string): Promise<void> {
   }
 
   if (data.type === "local-cliproxyapi") {
+    if (await nativeAntigravitySessionRunning(name)) {
+      throw new Error("agy started by claudex-switch --run is still using this account. Exit it before removing the account.");
+    }
     // This can refuse when a tracked `--run` session is active. Let that error
     // reach purge unchanged so aliases and managed auth remain intact.
     await purgeManagedCLIProxyAPI({

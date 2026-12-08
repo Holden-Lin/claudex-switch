@@ -23,7 +23,7 @@
 
 旧组合创建的别名保留原有登录，直接使用同一条 `--cliproxy claudecode` 命令即可；`claudex-switch wb2 cc` 仍等价于 `--run --cliproxy claudecode`，包括 `--model hy4free -p "提示词"` 一次性调用。bare `--run` 现在按订阅选择原生前端：AGY 启动 `agy`，Cursor 启动 `cursor agent`；WorkBuddy 暂无已确认的原生命令，会明确报错并提示使用 `--cliproxy claudecode`。原生终端使用它自己的登录，不会导入或切换代理别名的凭据。`list`、`rename`、`remove`、`purge`、`model` 和 `webconfig` 按现有账号流程管理；`claudex-switch wb2` 或 `use wb2` 切为全局默认，之后裸 `claude` 使用它。
 
-`claudex-switch refresh agy` 打开该别名的原生 agy，按提示完成登录后退出；下一次 `claudex-switch agy --run` 读取同一目录中的登录。每个别名独立使用 `~/.claude-profiles/<profile>/agy-native`，并强制使用文件存储，避免共用 macOS Keychain 登录。已登录的原生账号无需退出或清除登录。要重新登录 Claude Code 代理，运行 `claudex-switch refresh agy --cliproxy claudecode`；代理仍核对原账号身份。其他订阅的 `refresh <alias>` 流程保持原样。
+`claudex-switch refresh agy` 在一个空的暂存目录里打开原生 agy，用该别名的 Google 账号登录后退出；只有登录的是同一账号（token 中的 `id_token_email`）时才替换 `agy --run` 使用的登录，取消、未登录或换了账号都保持原登录不变并返回失败；读不出账号时会询问是否保存（默认否）。每个别名独立使用 `~/.claude-profiles/<profile>/agy-native`，并强制使用文件存储，避免共用 macOS Keychain 登录。正在运行的 `agy --run` 不受刷新影响；它运行期间删除该账号会被拒绝。要重新登录 Claude Code 代理，运行 `claudex-switch refresh agy --cliproxy claudecode`；代理仍核对原账号身份。其他订阅的 `refresh <alias>` 流程保持原样。
 
 ```bash
 claudex-switch agy --run --cliproxy claudecode
@@ -48,7 +48,7 @@ WorkBuddy 的非流式请求没有明确指定推理强度时，本地桥设置 
 
 内部复用 [Cursor](https://github.com/magpie-community/plugins/tree/main/packages/cursor) 与 [WorkBuddy](https://github.com/magpie-community/plugins/tree/main/packages/workbuddy) 独立插件，随 claudex-switch 分发，无需安装完整 magpie。插件负责订阅登录、续期和原生协议；CLIProxyAPI 负责 Anthropic Messages 转换。请求由本机发往对应订阅服务。
 
-浏览器登录使用 claudex-switch 私有目录中的 `plugin-auth.json`（0600）。选择沿用桌面应用 / Cursor Agent 登录时，只保存引用，**之后会跟随原应用当前登录的账号**，不复制其轮换令牌；希望账号固定时用浏览器登录。`refresh <alias>` 可重新登录，取消或登录错账号不会替换原凭据；使用中的 Claude Code 代理会话会阻止刷新及删除。
+浏览器登录使用 claudex-switch 私有目录中的 `plugin-auth.json`（0600）。WorkBuddy 可选沿用桌面应用登录：只保存引用，不复制其轮换令牌，每次使用核对桌面当前登录的 uid 与添加时记录的一致，不一致即拒绝。Cursor 经代理不再提供"沿用 cursor-agent 登录"（无法在不读 Keychain 的前提下核对其身份），旧别名使用时会提示 `refresh <alias>` 改为浏览器登录。`refresh <alias>` 可重新登录，取消或登录错账号不会替换原凭据；使用中的 Claude Code 代理会话会阻止刷新及删除。
 
 Cursor 原生启动可直接用 `claudex-switch <别名> --run`。程序优先运行 `cursor-agent`，未找到时使用 `cursor agent`，把该别名的浏览器凭据传给原生 CLI；配置目录按别名底层 profile 隔离，凭据只放进子进程内存，不修改原生默认登录。首次未登录、登录过期或此前只保存原应用引用时，会要求独立浏览器登录。两个别名可同时运行；改名后沿用原登录和配置。`refresh <别名>` 更新原生与代理共用的订阅凭据。`--model`、`--print`、`--resume` 等原生参数照常传递。
 

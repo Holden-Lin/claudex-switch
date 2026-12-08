@@ -1317,7 +1317,7 @@ describe("run alias session", () => {
     expect(await fileExists(join(CODEX_DIR(), "history.jsonl"))).toBe(true);
   });
 
-  test("runs the default Codex account on ~/.codex and saves its token rotation", async () => {
+  test("runs the default Codex account on the managed ~/.codex, not an inherited CODEX_HOME, and saves its token rotation", async () => {
     const accountKey = "user-1::acct-1";
     await saveAliases({
       version: 1,
@@ -1342,20 +1342,29 @@ describe("run alias session", () => {
     await writeFile(CODEX_AUTH_FILE(), JSON.stringify(oldAuth, null, 2));
 
     const calls: SpawnCall[] = [];
-    const exitCode = await runAliasSession("cx", [], (command, args, options) => {
-      calls.push({ command, args, stdio: options.stdio, env: options.env });
-      const proc = new EventEmitter();
-      queueMicrotask(async () => {
-        await writeFile(CODEX_AUTH_FILE(), JSON.stringify(refreshedAuth, null, 2));
-        proc.emit("close", 0);
+    // Launched from inside another alias's --run, which exports its own home.
+    const inherited = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = codexRunHome("user-2::acct-2");
+    let exitCode: number;
+    try {
+      exitCode = await runAliasSession("cx", [], (command, args, options) => {
+        calls.push({ command, args, stdio: options.stdio, env: options.env });
+        const proc = new EventEmitter();
+        queueMicrotask(async () => {
+          await writeFile(CODEX_AUTH_FILE(), JSON.stringify(refreshedAuth, null, 2));
+          proc.emit("close", 0);
+        });
+        return proc as ChildProcess;
       });
-      return proc as ChildProcess;
-    });
+    } finally {
+      if (inherited === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = inherited;
+    }
 
     expect(exitCode).toBe(0);
     expect(calls[0]?.args).toEqual(["--approve-for-me"]);
     expect(calls[0]?.env?.CODEX_COMPLETION_REVIEW_DISABLED).toBe("1");
-    expect(calls[0]?.env?.CODEX_HOME).toBe(process.env.CODEX_HOME);
+    expect(calls[0]?.env?.CODEX_HOME).toBe(CODEX_DIR());
     expect(await fileExists(codexRunHome(accountKey))).toBe(false);
     expect(await readAccountAuth(accountKey)).toEqual(refreshedAuth);
   });

@@ -159,13 +159,18 @@ describe("subscription plugin adapter", () => {
 
   test("loads the three actual plugin factories and lists only OAuth methods offline", async () => {
     const dir = await directory();
-    for (const upstream of ["cursor", "workbuddy", "workbuddy-ai"] as const) {
+    for (const upstream of ["workbuddy", "workbuddy-ai"] as const) {
       const methods = await subscriptionLoginMethods(dir, upstream);
       expect(methods).toHaveLength(2);
       expect(methods[0].label.toLowerCase()).toContain("browser");
       expect(methods[1].label).toMatch(/sign-in/);
       expect(methods[1].label).toContain("follows the app account");
     }
+    // Cursor via the proxy offers browser sign-in only: an alias that follows
+    // cursor-agent's login cannot be checked against the alias's account.
+    const cursor = await subscriptionLoginMethods(dir, "cursor");
+    expect(cursor).toHaveLength(1);
+    expect(cursor[0].label.toLowerCase()).toContain("browser");
     expect(isSubscriptionUpstream("workbuddy-ai")).toBe(true);
     expect(isSubscriptionUpstream("constructor")).toBe(false);
     expect(await hasSubscriptionLogin(dir, "cursor")).toBe(false);

@@ -43,6 +43,7 @@ const HELP = `
     claudex-switch <alias> cc [args...]  Same as '<alias> --run --cliproxy claudecode'
     claudex-switch add <alias>         Add a new account
     claudex-switch use <alias>         Switch to an account
+    claudex-switch use <alias> --force  Switch Codex even while a default-account --run session is open (that session follows the switch)
     claudex-switch list [--json] [--no-usage] [--cached]  List accounts with remaining quota (--cached: instant, for shell startup)
     claudex-switch rename <from> <to>  Rename an alias
     claudex-switch model <alias> <model>  Update an account's default model (Claude: 5.5, sonnet5, fable; Codex: astra → gpt-6.2-astra, sol → gpt-6.2-sol, terra → gpt-6.1-terra, luna; OpenCode: provider/model)
@@ -309,11 +310,12 @@ async function main(): Promise<void> {
           const exitCode = await runAliasSession(args[0], args.slice(2));
           process.exit(exitCode);
         }
-        if (args.length > 1) {
-          console.error(chalk.red("\n  Usage: claudex-switch use <alias> [--run [args...] | cc [args...]]\n"));
+        const useForce = args.length === 2 && args[1] === "--force";
+        if (args.length > 1 && !useForce) {
+          console.error(chalk.red("\n  Usage: claudex-switch use <alias> [--force | --run [args...] | cc [args...]]\n"));
           process.exit(1);
         }
-        await use(args[0]);
+        await use(args[0], { force: useForce });
         break;
 
       case "list":
@@ -450,11 +452,12 @@ async function main(): Promise<void> {
             const exitCode = await runAliasSession(command, args.slice(1));
             process.exit(exitCode);
           }
-          if (args.length > 0) {
-            console.error(chalk.red("\n  Usage: claudex-switch <alias> [--run [args...] | cc [args...]]\n"));
+          const useForce = args.length === 1 && args[0] === "--force";
+          if (args.length > 0 && !useForce) {
+            console.error(chalk.red("\n  Usage: claudex-switch <alias> [--force | --run [args...] | cc [args...]]\n"));
             process.exit(1);
           }
-          await use(command);
+          await use(command, { force: useForce });
         } else if (isCliproxyRunInvocation(args)) {
           // The alias may not exist yet: `agy` creates itself on first use.
           // The cliproxy resolver owns that decision and its error messages.

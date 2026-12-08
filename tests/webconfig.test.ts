@@ -761,7 +761,7 @@ describe("webconfig account creation", () => {
     await resetTestHome();
   });
 
-  test("creates a Claude API key account and makes it active", async () => {
+  test("creates a Claude API key account; `use` makes it active", async () => {
     await setActiveClaudeProfile(null);
     await seedAliases([]);
 
@@ -778,13 +778,20 @@ describe("webconfig account creation", () => {
       env: { CLAUDE_CODE_EFFORT_LEVEL: "max" },
     });
 
+    // Creating never takes over the global routing (AGENTS.md, rule 5).
+    expect(findAccount(await buildSnapshot(), "deepseek").isActive).toBe(false);
+    await access(SETTINGS_FILE()).then(
+      async () => expect((await readSettings()).env?.ANTHROPIC_API_KEY).toBeUndefined(),
+      () => {},
+    );
+    await (await import("../src/commands/use")).use("deepseek");
+
     const snapshot = await buildSnapshot();
     const account = findAccount(snapshot, "deepseek");
     expect(account.isActive).toBe(true);
     expect(account.fields.model).toBe("deepseek-v4-pro");
     expect(account.env).toEqual({ CLAUDE_CODE_EFFORT_LEVEL: "max" });
 
-    // Same as `add`: the new account takes over the global Claude routing.
     expect((await readSettings()).env).toMatchObject({
       ANTHROPIC_API_KEY: "sk-new-deepseek",
       ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
@@ -813,6 +820,9 @@ describe("webconfig account creation", () => {
       },
     });
 
+    // Creating never changes the default account; `use` does (AGENTS.md).
+    expect(findAccount(await buildSnapshot(), "relay").isActive).toBe(false);
+    await (await import("../src/commands/use")).use("relay");
     const snapshot = await buildSnapshot();
     const account = findAccount(snapshot, "relay");
     expect(account.isActive).toBe(true);
@@ -865,6 +875,7 @@ describe("webconfig account creation", () => {
 
     const account = findAccount(await buildSnapshot(), "official");
     expect(account.fields.providerName).toBeUndefined();
+    await (await import("../src/commands/use")).use("official");
     const config = await readFile(join(TEST_HOME, ".codex", "config.toml"), "utf-8");
     expect(config).not.toContain("model_provider = ");
   });

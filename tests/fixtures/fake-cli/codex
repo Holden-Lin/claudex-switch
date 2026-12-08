@@ -1,0 +1,91 @@
+#!/usr/bin/env bun
+// Fake `codex` CLI + fake ChatGPT authorization for tests/account-flows.test.ts.
+// Shares the server file ($FAKE_CLAUDE_SERVER) with tests/fixtures/fake-cli/claude:
+//   codexGrants: {id: {account, refresh, gen}}, codexLogins: [account | "cancel"], clock
+// Store: $CODEX_HOME/auth.json, else ~/.codex/auth.json (file store, as
+// claudex-switch forces with cli_auth_credentials_store="file").
+// Every refresh rotates the refresh token; the previous one stops working.
+// Commands: --version, login, __request (refresh when the token is over an
+// hour old, then one API call), anything else = a session: one request, then
+// wait for $FAKE_SESSION_STOP.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
+import { tmpdir } from "os";
+
+const serverFile = process.env.FAKE_CLAUDE_SERVER;
+const home = process.env.HOME;
+if (!serverFile || !home || !process.env.CLAUDEX_TEST_HOME) {
+  console.error("fake codex: refusing to run outside the test HOME");
+  process.exit(91);
+}
+const authFile = join(process.env.CODEX_HOME || join(home, ".codex"), "auth.json");
+// The test HOME, or the throw-away CODEX_HOME `codex login` gets (mkdtemp).
+if (!authFile.startsWith(home) && !authFile.startsWith(tmpdir())) {
+  console.error(`fake codex: refusing ${authFile}`);
+  process.exit(92);
+}
+const s = JSON.parse(readFileSync(serverFile, "utf-8"));
+s.codexGrants ??= {};
+s.codexLogins ??= [];
+const now = () => Date.now() + (s.clock ?? 0);
+const save = () => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const jwt = (payload) => `${b64({ alg: "none" })}.${b64(payload)}.`;
+
+function issue(id) {
+  const g = s.codexGrants[id];
+  g.gen = (g.gen ?? 0) + 1;
+  g.refresh = `crt-${id}-${g.gen}`;
+  const a = g.account;
+  return {
+    auth_mode: "chatgpt",
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: jwt({ sub: a.userId, email: a.email, "https://api.openai.com/auth": { chatgpt_user_id: a.userId, chatgpt_account_id: a.accountId, plan_type: "plus" } }),
+      access_token: jwt({ sub: a.userId, gen: g.gen }),
+      refresh_token: g.refresh,
+      account_id: a.accountId,
+    },
+    last_refresh: new Date(now()).toISOString(),
+  };
+}
+const readAuth = () => (existsSync(authFile) ? JSON.parse(readFileSync(authFile, "utf-8")) : null);
+const writeAuth = (auth) => { mkdirSync(dirname(authFile), { recursive: true }); writeFileSync(authFile, JSON.stringify(auth, null, 2)); };
+
+function request() {
+  let auth = readAuth();
+  const rt = auth?.tokens?.refresh_token;
+  if (!rt) return { ok: false, reason: "not logged in" };
+  const entry = Object.entries(s.codexGrants).find(([id]) => rt.startsWith(`crt-${id}-`));
+  if (!entry) return { ok: false, reason: "unknown token" };
+  const [id, g] = entry;
+  if (now() - Date.parse(auth.last_refresh) >= 3600_000) {
+    if (g.refresh !== rt) return { ok: false, reason: "refresh: refresh token rotated out" };
+    auth = issue(id);
+    writeAuth(auth);
+  }
+  return { ok: true, tokenAccount: g.account.email, tokenOrg: g.account.accountId };
+}
+
+const args = process.argv.slice(2);
+if (args[0] === "--version") {
+  console.log("codex-cli 0.170.0");
+} else if (args[0] === "login") {
+  const next = s.codexLogins.shift();
+  if (!next || next === "cancel") { save(); process.exit(1); }
+  const id = `c${Object.keys(s.codexGrants).length + 1}`;
+  s.codexGrants[id] = { account: next };
+  writeAuth(issue(id));
+  save();
+} else if (args[0] === "__request") {
+  const result = request();
+  save();
+  console.log(JSON.stringify(result));
+  process.exit(result.ok ? 0 : 1);
+} else {
+  const result = request();
+  (s.log ??= []).push({ op: "session-start", ok: result.ok, cli: "codex" });
+  save();
+  const stop = process.env.FAKE_SESSION_STOP;
+  if (stop) while (!existsSync(stop)) Bun.sleepSync(15);
+}

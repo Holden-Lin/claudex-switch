@@ -273,9 +273,28 @@ export async function syncActiveAuthSnapshot(
 
   const activeAuth = await readActiveAuth();
   if (!activeAuth || !authMatchesAccount(activeAuth, account)) return false;
+  // A `--run` exit or a usage refresh may already have advanced the snapshot;
+  // the global copy's refresh token is then rotated out.
+  if (!isNotOlderAuth(activeAuth, await readAccountAuth(account.account_key))) {
+    return false;
+  }
 
   await saveAccountAuth(account.account_key, activeAuth);
   return true;
+}
+
+/**
+ * Whether `candidate` may replace `snapshot` of the same login: each refresh
+ * rotates the refresh token, so an older copy must never overwrite a newer one.
+ */
+export function isNotOlderAuth(
+  candidate: CodexAuthFile,
+  snapshot: CodexAuthFile | null,
+): boolean {
+  if (!snapshot?.last_refresh) return true;
+  return Boolean(
+    candidate.last_refresh && candidate.last_refresh >= snapshot.last_refresh,
+  );
 }
 
 export async function removeAccountAuthFile(

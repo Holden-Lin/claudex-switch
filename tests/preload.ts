@@ -16,6 +16,15 @@ process.env.XDG_DATA_HOME = join(testHome, ".local", "share");
 process.env.XDG_STATE_HOME = join(testHome, ".local", "state");
 process.env.XDG_CACHE_HOME = join(testHome, ".cache");
 process.env.NO_COLOR = "1";
+// A suite started from inside a `<alias> --run` shell inherits that alias's
+// private store; no test may see it unless it sets it itself.
+delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+delete process.env.CLAUDE_CONFIG_DIR;
+// The macOS Keychain is not scoped by HOME: any test that reaches
+// credentials.ts without CLAUDEX_FORCE_FILE_CREDENTIALS=1 would read or write
+// the developer's real "Claude Code-credentials" item. Put a `security` that
+// keeps items inside the test HOME first on PATH for the whole suite.
+process.env.PATH = `${join(import.meta.dir, "fixtures", "keychain-shim")}:${process.env.PATH ?? ""}`;
 
 mock.module("os", () => ({
   ...os,

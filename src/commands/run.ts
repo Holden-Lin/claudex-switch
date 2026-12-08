@@ -11,7 +11,8 @@ import {
 } from "./cliproxy";
 import { blank, error, hint, info } from "../lib/ui";
 import { readJson } from "../lib/fs";
-import { prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
+import { CODEX_DIR } from "../lib/paths";
+import { acquireNativeAntigravityLease, prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
 import { prepareNativeCursor } from "../providers/cliproxyapi/native-cursor";
 import { join } from "path";
 import {
@@ -57,6 +58,7 @@ import {
   resolveCodexModel,
 } from "../providers/codex/config";
 import {
+  acquireCodexDefaultSessionLease,
   finishCodexRunHome,
   isDefaultCodexAccount,
   prepareCodexRunHome,
@@ -454,7 +456,12 @@ export async function runAliasSession(
   // model, and server, and in-app navigation can still select sessions created
   // in another project under this alias.
   let codexHome: string | undefined;
+  // Set for the default account: the managed ~/.codex, never an inherited
+  // CODEX_HOME (launched from inside another alias's --run it would point at
+  // that alias's private login).
+  let defaultCodexHome: string | undefined;
   let codexRunAccount: CodexRegistryAccount | undefined;
+  let releaseCodexDefaultLease: (() => Promise<void>) | undefined;
   if (entry.target.provider === "codex") {
     try {
       if (await repairCodexStringifiedArrays()) {
@@ -486,6 +493,12 @@ export async function runAliasSession(
         account.default_model,
         account.auth_mode === "apikey" ? account.api_provider?.model : null,
       );
+    } else {
+      // The default account runs on ~/.codex itself, sharing one copy of its
+      // login with plain `codex` (two copies would rotate each other out).
+      // The lease lets `use` see that this session reads the global auth.json.
+      releaseCodexDefaultLease = await acquireCodexDefaultSessionLease(entry.alias, account.account_key);
+      defaultCodexHome = CODEX_DIR();
     }
     await syncCodexSessionVisibility(reg, account);
   } else if (isOpenCode && openCodeProfileId) {
@@ -635,6 +648,7 @@ export async function runAliasSession(
         openCodeCredentialSync,
       );
       baseEnv = prepared.env;
+      releaseOpenCode = prepared.release;
       openCodeCompactionGuard = prepared.compactionGuard;
     } else {
       baseEnv = await getRunEnvironment(
@@ -664,7 +678,9 @@ export async function runAliasSession(
     ? runOptions.autoreviewOverride ?? false
     : undefined;
   const env = applyAutoreview(
-    codexHome ? { ...(baseEnv ?? process.env), CODEX_HOME: codexHome } : baseEnv,
+    codexHome || defaultCodexHome
+      ? { ...(baseEnv ?? process.env), CODEX_HOME: codexHome ?? defaultCodexHome }
+      : baseEnv,
     autoreviewEnabled,
   );
   if (codexHome) {
@@ -699,6 +715,7 @@ export async function runAliasSession(
       settled = true;
       removeSignalHandlers();
       try {
+        await releaseCodexDefaultLease?.();
         await localLease?.release();
         await releaseOpenCode?.();
         await relayrouterSession?.close();
@@ -817,7 +834,12 @@ async function runNativeAntigravity(
     if (effort && !tiered) args.push("--effort", effort);
     args.push(...requested.rest);
     info(`Using Antigravity native profile ${chalk.cyan(alias)}. Sign in through agy when prompted.`);
-    return await runNativeSubscription("antigravity", args, spawnCommand, env);
+    const release = await acquireNativeAntigravityLease(profileName);
+    try {
+      return await runNativeSubscription("antigravity", args, spawnCommand, env);
+    } finally {
+      await release();
+    }
   } catch (err) {
     error(`Failed to start agy for ${alias}: ${err instanceof Error ? err.message : String(err)}`);
     return 1;

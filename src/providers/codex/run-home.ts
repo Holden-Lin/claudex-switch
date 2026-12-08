@@ -10,16 +10,20 @@ import {
   writeFile,
 } from "fs/promises";
 import { join } from "path";
-import { CODEX_DIR, codexRunHome } from "../../lib/paths";
+import { randomUUID } from "crypto";
+import { CLAUDEX_DIR, CODEX_DIR, codexRunHome } from "../../lib/paths";
 import { fileExists, readJson } from "../../lib/fs";
 import {
   authMatchesAccount,
+  isNotOlderAuth,
   normalizeAuthForCodexCli,
   readAccountAuth,
   readActiveAuth,
   saveAccountAuth,
   sameAuthCredentialVersion,
+  switchToAccount,
 } from "./auth";
+import { loadRegistry } from "./registry";
 import { renderCodexRunConfig } from "./config";
 import type {
   CodexAuthFile,
@@ -29,9 +33,12 @@ import type {
 
 // `<alias> --run` for a Codex account that isn't the global default runs with
 // CODEX_HOME pointed at a private directory, so the default account in
-// ~/.codex stays selected. Only auth.json (and config.toml when the provider
-// routing differs) is private; every other entry links back into ~/.codex, so
-// sessions, history, skills, hooks and AGENTS.md stay shared.
+// ~/.codex stays selected. The default account runs on ~/.codex itself (one
+// copy of its login, shared with plain `codex`); `use` refuses to switch the
+// default under such a session unless forced (see liveCodexDefaultSessions).
+// Only auth.json (and config.toml when the provider routing differs) is
+// private; every other entry links back into ~/.codex, so sessions, history,
+// skills, hooks and AGENTS.md stay shared.
 
 const AUTH_FILE = "auth.json";
 const CONFIG_FILE = "config.toml";
@@ -109,13 +116,27 @@ export async function syncCodexRunAuth(
   if (!runAuth || !authMatchesAccount(runAuth, account)) return;
   const snapshot = await readAccountAuth(account.account_key);
   if (snapshot && sameAuthCredentialVersion(runAuth, snapshot)) return;
-  if (
-    snapshot?.last_refresh &&
-    (!runAuth.last_refresh || runAuth.last_refresh < snapshot.last_refresh)
-  ) {
-    return;
-  }
+  if (!isNotOlderAuth(runAuth, snapshot)) return;
   await saveAccountAuth(account.account_key, runAuth);
+}
+
+/**
+ * Another process (the `list` usage refresh) rotated this account's token on
+ * a copy of `original`. A run home still holding `original` belongs to a
+ * session whose refresh token is now dead: give it the rotated one, which it
+ * picks up when it re-reads auth.json. A run home that has moved on keeps its
+ * own (newer) token.
+ */
+export async function shareRotatedAuthWithRunHome(
+  accountKey: string,
+  original: CodexAuthFile,
+  rotated: CodexAuthFile,
+): Promise<void> {
+  const file = join(codexRunHome(accountKey), AUTH_FILE);
+  const runAuth = await readJson<CodexAuthFile | null>(file, null);
+  if (!runAuth || !sameAuthCredentialVersion(runAuth, original)) return;
+  await writeFile(file, JSON.stringify(normalizeAuthForCodexCli(rotated), null, 2), { mode: 0o600 });
+  await chmod(file, 0o600);
 }
 
 /** Share anything Codex created only in the run home once the run exits. */
@@ -123,7 +144,87 @@ export async function finishCodexRunHome(
   account: CodexRegistryAccount,
 ): Promise<void> {
   await syncCodexRunAuth(account);
+  await handRotatedAuthToDefault(account);
   await linkSharedEntries(codexRunHome(account.account_key));
+}
+
+// A private run can outlive the switch that made its account the default
+// (`use a` while `a --run` runs). Tokens it rotated since then leave the copy
+// in ~/.codex/auth.json rotated out, so hand the newer snapshot over: only
+// while the account is still the default, the global copy is the same login,
+// and that copy has not moved on itself (plain `codex` refreshing it).
+async function handRotatedAuthToDefault(
+  account: CodexRegistryAccount,
+): Promise<void> {
+  if (account.auth_mode !== "chatgpt") return;
+  if ((await loadRegistry()).active_account_key !== account.account_key) return;
+  const active = await readActiveAuth();
+  const snapshot = await readAccountAuth(account.account_key);
+  if (!active || !snapshot || !authMatchesAccount(active, account)) return;
+  if (sameAuthCredentialVersion(active, snapshot)) return;
+  if (isNotOlderAuth(active, snapshot)) return;
+  await switchToAccount(account.account_key);
+}
+
+/** A `--run` of the default account, which reads ~/.codex/auth.json itself. */
+export interface CodexDefaultSession {
+  alias: string;
+  accountKey: string;
+  pid: number;
+  startedAt: string;
+  cwd: string;
+}
+
+const defaultSessionsDir = (): string => join(CLAUDEX_DIR(), "codex-default-sessions");
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+// Held by the launcher for as long as Codex runs on ~/.codex, so `use` can see
+// that switching the default would change this session's account.
+export async function acquireCodexDefaultSessionLease(
+  alias: string,
+  accountKey: string,
+): Promise<() => Promise<void>> {
+  const dir = defaultSessionsDir();
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, `${process.pid}-${randomUUID()}.json`);
+  const lease: CodexDefaultSession = {
+    alias,
+    accountKey,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    cwd: process.cwd(),
+  };
+  await writeFile(file, JSON.stringify(lease, null, 2), { mode: 0o600 });
+  return async () => {
+    await unlink(file).catch(() => {});
+  };
+}
+
+/** Live default-account sessions; leases of exited launchers are removed. */
+export async function liveCodexDefaultSessions(): Promise<CodexDefaultSession[]> {
+  const dir = defaultSessionsDir();
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const live: CodexDefaultSession[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const lease = await readJson<CodexDefaultSession | null>(join(dir, name), null);
+    if (lease && typeof lease.pid === "number" && processAlive(lease.pid)) live.push(lease);
+    else await unlink(join(dir, name)).catch(() => {});
+  }
+  return live;
 }
 
 async function linkSharedEntries(home: string): Promise<void> {

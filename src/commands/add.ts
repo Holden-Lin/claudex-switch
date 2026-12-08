@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "child_process";
+import { spawnSync } from "child_process";
 import { platform } from "os";
 import chalk from "chalk";
 import { select, confirm, password, input } from "@inquirer/prompts";
@@ -14,32 +14,26 @@ import {
   createClaudeApiKeyAccount,
   createCodexApiKeyAccount,
 } from "../accounts/create";
-import { createPrivateBrowserScript, cleanupBrowserScript } from "../lib/browser";
 import {
   profileExists,
-  addOAuthProfile,
   findOAuthProfileForLiveSession,
-  releaseGlobalOAuthSession,
   removeProfile,
-  switchProfile,
+  saveOAuthLogin,
 } from "../providers/claude/profiles";
+import { runStagedClaudeLogin } from "../providers/claude/login";
 import { readCredentials } from "../providers/claude/credentials";
+import { readOAuthAccount } from "../providers/claude/account";
 import { globalClaudeAuthEnv } from "../providers/claude/settings";
 import { CREDENTIALS_FILE, RELAYS_FILE } from "../lib/paths";
-import {
-  applyCodexApiProvider,
-  DEFAULT_CODEX_MODEL,
-} from "../providers/codex/config";
+import { DEFAULT_CODEX_MODEL } from "../providers/codex/config";
 import {
   loadRegistry,
   saveRegistry,
   addAccountToRegistry,
-  setActiveAccount,
 } from "../providers/codex/registry";
 import {
   decodeIdToken,
   saveAccountAuth,
-  switchToAccount,
   syncActiveAuthSnapshot,
 } from "../providers/codex/auth";
 import { runIsolatedCodexLogin } from "../providers/codex/login";
@@ -75,7 +69,6 @@ import {
   hasOpenCodeGoCredential,
   readGlobalOpenCodeGoCredential,
   removeOpenCodeProfile,
-  setActiveOpenCodeProfile,
 } from "../providers/opencode/profiles";
 import { runOpenCodeTui } from "../providers/opencode/tui";
 import {
@@ -214,8 +207,8 @@ async function addOpenCodeSubscription(alias: string): Promise<void> {
     info("Opening OpenCode subscription login in your browser...");
     hint("Sign in to the account to add, select the workspace that owns Go, and authorize. No API key is needed.");
     const profile = await loginOpenCodeConsole(profileId);
+    // Only `use` changes the default account (AGENTS.md, account invariants).
     await addAlias(alias, { provider: "opencode", profileId });
-    await setActiveOpenCodeProfile(profileId);
     success(`${chalk.bold(alias)} created  ${profile.console!.email} · ${profile.console!.orgName}  Go subscription verified`);
     hint(`Run ${chalk.cyan(`claudex-switch ${alias} --run`)} to use this subscription (${profile.defaultModel}).`);
     blank();
@@ -285,8 +278,8 @@ async function addOpenCodeGo(alias: string): Promise<void> {
       }
     }
 
+    // Only `use` changes the default account (AGENTS.md, account invariants).
     await addAlias(alias, { provider: "opencode", profileId });
-    await setActiveOpenCodeProfile(profileId);
 
     blank();
     success(
@@ -322,76 +315,77 @@ async function addOpenCodeGo(alias: string): Promise<void> {
 }
 
 async function addClaudeOAuth(alias: string): Promise<void> {
-  // Only a credential actually in the global store counts as a session to
-  // import or log out of. `claude auth status` also reports "logged in" for a
-  // token injected through env or settings.json (e.g. a proxy account set as
-  // the global default), which there is nothing to import from.
+  // Offer to save the global login as this alias only when it is a real
+  // credential in the global store (`claude auth status` also counts tokens
+  // injected through env or settings.json) and no alias owns it yet: two
+  // aliases on one grant rotate each other's refresh token out.
   const creds = await readCredentials(CREDENTIALS_FILE());
-  let releasedFrom: string | null = null;
+  const liveAccount = await readOAuthAccount();
+  if (
+    creds?.claudeAiOauth &&
+    (liveAccount?.accountUuid || liveAccount?.emailAddress) &&
+    !(await findOAuthProfileForLiveSession())
+  ) {
+    const sub =
+      creds.claudeAiOauth?.subscriptionType ??
+      readClaudeAuthStatus()?.subscriptionType ??
+      null;
+    info(
+      `Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`,
+    );
 
-  if (creds) {
-    // A session that already belongs to a saved alias must not be imported a
-    // second time: two aliases holding one grant rotate each other's refresh
-    // token out, so one of them "expires" on the next refresh.
-    const owner = await findOAuthProfileForLiveSession();
-    if (owner) {
-      info(`Current Claude session belongs to ${chalk.bold(owner)}; keeping it there.`);
-    } else {
-      const sub =
-        creds.claudeAiOauth?.subscriptionType ??
-        readClaudeAuthStatus()?.subscriptionType ??
-        null;
-      info(
-        `Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`,
-      );
+    const importCurrent = await confirm({
+      message: "Save this session as the new account?",
+      default: true,
+    });
 
-      const importCurrent = await confirm({
-        message: "Save this session as the new account?",
-        default: true,
-      });
-
-      if (importCurrent) {
-        const defaultModel = await promptClaudeDefaultModel();
-        await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
-        await addAlias(alias, { provider: "claude", profileName: alias });
-        blank();
-        success(`${chalk.bold(alias)} created from current Claude session`);
-        blank();
-        return;
-      }
+    if (importCurrent) {
+      // Save only: the global login stays where it is and the default account
+      // pointer and settings are untouched (only `use` changes them).
+      const defaultModel = await promptClaudeDefaultModel();
+      await saveOAuthLogin(alias, { creds, account: liveAccount! }, { defaultModel });
+      await addAlias(alias, { provider: "claude", profileName: alias });
+      blank();
+      success(`${chalk.bold(alias)} created from current Claude session`);
+      blank();
+      return;
     }
-
-    // Never `claude auth logout` here: it revokes the grant server-side, and
-    // the global login is a copy of a saved alias's grant.
-    releasedFrom = await releaseGlobalOAuthSession();
   }
 
+  // Log in in a throw-away store of its own: the global login, the default
+  // account and every other alias stay exactly as they are (AGENTS.md).
   info("Opening Claude login...");
   blank();
 
-  const browserScript = createPrivateBrowserScript();
-  const env = globalClaudeAuthEnv();
-  if (browserScript) env.BROWSER = browserScript;
-  const proc = spawn("claude", ["auth", "login"], { stdio: "inherit", env });
-  const exitCode = await new Promise<number | null>((resolve) =>
-    proc.on("close", resolve),
-  );
-  cleanupBrowserScript(browserScript);
-
-  const newCreds = await readCredentials(CREDENTIALS_FILE());
-  if (exitCode !== 0 || !newCreds) {
-    if (releasedFrom && !newCreds) await switchProfile(releasedFrom);
+  let result;
+  try {
+    result = await runStagedClaudeLogin();
+  } catch (err) {
     blank();
-    error("Login failed or was cancelled.");
+    error(`Failed to start Claude login: ${err instanceof Error ? err.message : String(err)}`);
+    blank();
+    process.exit(1);
+  }
+  if (result.exitCode !== 0 || !result.login) {
+    blank();
+    error(
+      result.unidentified
+        ? "Claude login finished, but its account could not be read."
+        : "Login failed or was cancelled.",
+    );
+    hint(`Nothing was changed. Retry ${chalk.cyan(`claudex-switch add ${alias}`)}.`);
     blank();
     process.exit(1);
   }
 
   const defaultModel = await promptClaudeDefaultModel();
-  await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
+  await saveOAuthLogin(alias, result.login, { defaultModel });
   await addAlias(alias, { provider: "claude", profileName: alias });
   blank();
-  success(`${chalk.bold(alias)} created`);
+  success(
+    `${chalk.bold(alias)} created${result.login.account.emailAddress ? `  ${chalk.dim(result.login.account.emailAddress)}` : ""}`,
+  );
+  hintUseOrRun(alias);
   blank();
 }
 
@@ -403,6 +397,7 @@ async function addClaudeApiKey(alias: string): Promise<void> {
   success(
     `${chalk.bold(alias)} created  ${chalk.dim(maskKey(config.apiKey))}`,
   );
+  hintUseOrRun(alias);
   await maybeSetupRelayBalance(config.baseUrl);
   blank();
 }
@@ -668,11 +663,10 @@ async function addCodexChatGPT(alias: string): Promise<void> {
     last_usage_at: null,
     last_local_rollout: null,
   };
+  // Only `use` changes the default account: rewriting ~/.codex/auth.json here
+  // would retarget a running plain `codex` (AGENTS.md, rule 5).
   addAccountToRegistry(reg, accountRecord);
-  setActiveAccount(reg, accountKey);
   await saveRegistry(reg);
-  await switchToAccount(accountKey);
-  await applyCodexApiProvider(null, undefined, defaultModel);
 
   await addAlias(alias, { provider: "codex", accountKey });
 
@@ -680,7 +674,14 @@ async function addCodexChatGPT(alias: string): Promise<void> {
   success(
     `${chalk.bold(alias)} created  ${chalk.dim(email)}`,
   );
+  hintUseOrRun(alias);
   blank();
+}
+
+function hintUseOrRun(alias: string): void {
+  hint(
+    `Run ${chalk.cyan(`claudex-switch ${alias} --run`)} to open it, or ${chalk.cyan(`claudex-switch ${alias}`)} to make it the default account.`,
+  );
 }
 
 async function addCodexApiKey(alias: string): Promise<void> {

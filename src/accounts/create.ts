@@ -6,20 +6,17 @@ import {
   findAliasByTarget,
   loadAliases,
 } from "../alias/store";
-import { addApiKeyProfile, saveLocalCLIProxyAPIProfile, removeProfile } from "../providers/claude/profiles";
+import { saveApiKeyProfile, saveLocalCLIProxyAPIProfile, removeProfile } from "../providers/claude/profiles";
 import { cleanupFailedManagedCLIProxyAPI, initializeManagedCLIProxyAPI } from "../providers/cliproxyapi/managed";
 import {
   addAccountToRegistry,
   loadRegistry,
   saveRegistry,
-  setActiveAccount,
 } from "../providers/codex/registry";
 import {
   saveAccountAuth,
-  switchToAccount,
   syncActiveAuthSnapshot,
 } from "../providers/codex/auth";
-import { applyCodexApiProvider } from "../providers/codex/config";
 import type {
   ClaudeApiProfileConfig,
   CodexApiProviderConfig,
@@ -101,8 +98,9 @@ export async function createClaudeApiKeyAccount(
   };
 
   // An API-key profile is named by its alias: the alias *is* the profile's
-  // storage identity, so `rename` never needs to move it.
-  await addApiKeyProfile(alias, config);
+  // storage identity, so `rename` never needs to move it. Saved only; `use`
+  // makes it the default (AGENTS.md, rule 5).
+  await saveApiKeyProfile(alias, config);
   await addAlias(alias, { provider: "claude", profileName: alias });
 }
 
@@ -160,15 +158,10 @@ export async function createCodexApiKeyAccount(
     last_usage_at: null,
     last_local_rollout: null,
   };
+  // Only `use` changes the default account (AGENTS.md, rule 5): the global
+  // auth.json and config.toml stay as they are.
   addAccountToRegistry(registry, account);
-  setActiveAccount(registry, accountKey);
   await saveRegistry(registry);
-
-  // Order matters: the auth file has to exist before the switch reads it, and
-  // config.toml is written last so a failure cannot repoint the CLI at a
-  // provider whose credentials were never saved.
-  await switchToAccount(accountKey);
-  await applyCodexApiProvider(input.provider, key, defaultModel);
   await addAlias(alias, { provider: "codex", accountKey });
 }
 
