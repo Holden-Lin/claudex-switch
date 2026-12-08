@@ -1,5 +1,7 @@
 import { spawn } from "child_process";
-import { stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import chalk from "chalk";
 import { confirm } from "@inquirer/prompts";
 import { CLI_PROXY_API_UPSTREAMS } from "../providers/cliproxyapi/upstreams";
@@ -7,7 +9,7 @@ import { findAlias, findAliasByTarget, loadAliases, updateAlias } from "../alias
 import { createPrivateBrowserScript, cleanupBrowserScript } from "../lib/browser";
 import { readJson } from "../lib/fs";
 import { blank, error, formatPlan, formatProvider, formatType, hint, info, success } from "../lib/ui";
-import { claudeProfileAccountFile } from "../lib/paths";
+import { claudeProfileAccountFile, claudeProfileDir } from "../lib/paths";
 import { readOAuthAccount } from "../providers/claude/account";
 import { readCredentials } from "../providers/claude/credentials";
 import { loginMatchesAccount, runStagedClaudeLogin } from "../providers/claude/login";
@@ -20,7 +22,11 @@ import {
   updateLocalCLIProxyAPIProfileIdentity,
 } from "../providers/claude/profiles";
 import { runManagedCLIProxyAPILogin } from "../providers/cliproxyapi/managed";
-import { prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
+import {
+  commitNativeAntigravityToken,
+  prepareNativeAntigravity,
+  readNativeAntigravityAccount,
+} from "../providers/cliproxyapi/native-antigravity";
 import { prepareNativeCursor } from "../providers/cliproxyapi/native-cursor";
 import { isSubscriptionUpstream } from "../providers/subscription-plugins";
 import {
@@ -288,21 +294,68 @@ async function refreshClaude(
 }
 
 async function refreshNativeAntigravity(alias: string, profileName: string): Promise<void> {
-  const { args, env, tokenFile } = await prepareNativeAntigravity(profileName);
   info(`Opening Antigravity native login for ${chalk.bold(alias)}...`);
-  hint("Complete sign-in if prompted, then exit agy. This is the same profile used by --run.");
+  hint(`Sign in with ${alias}'s Google account, then exit agy. The login --run uses is replaced only after that.`);
   hint(`To renew the Claude Code proxy login instead, run claudex-switch refresh ${alias} --cliproxy claudecode.`);
-  const exitCode = await runLoginCommand("agy", args, env);
-  const saved = await stat(tokenFile).catch(() => null);
-  if (exitCode !== 0 || !saved?.isFile() || saved.size === 0) {
-    error(exitCode !== 0 ? "Antigravity login failed or was cancelled." : "Antigravity exited without saving a native login.");
-    hint(`Retry claudex-switch refresh ${alias} and complete sign-in before exiting agy.`);
+  let outcome;
+  try {
+    outcome = await stagedNativeAntigravityLogin(alias, profileName);
+  } catch (err) {
+    outcome = { failed: `Failed to start agy: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  if ("failed" in outcome) {
+    blank();
+    error(outcome.failed);
+    hint(`${alias} was left unchanged. Retry claudex-switch refresh ${alias}${outcome.expected ? ` and sign in as ${outcome.expected}` : ""}.`);
     blank();
     process.exit(1);
     return;
   }
-  success(`${chalk.bold(alias)} Antigravity native login is ready. Run claudex-switch ${alias} --run.`);
+  const account = outcome.account ? `  ${chalk.dim(outcome.account)}` : "";
+  success(`${chalk.bold(alias)} Antigravity native login is ready${account}. Run claudex-switch ${alias} --run.`);
   blank();
+}
+
+// Target: the alias's native token file <profile>/agy-native/antigravity-cli/
+// antigravity-oauth-token, which `<alias> --run` reads. agy signs in in an
+// empty sibling directory instead (same env as --run: forced file storage, no
+// gateway/ADC overrides), so a cancelled, empty or wrong-account sign-in never
+// touches the saved login, and agy never holds the saved token (a sign-out
+// there could revoke it server-side). Only a login of the same Google account
+// replaces the token file, by rename; a running `--run` keeps working because
+// a new sign-in leaves the earlier grant valid.
+async function stagedNativeAntigravityLogin(
+  alias: string,
+  profileName: string,
+): Promise<{ account: string | null } | { failed: string; expected?: string }> {
+  const live = await prepareNativeAntigravity(profileName);
+  const staging = join(claudeProfileDir(profileName), `.agy-native-login-${randomUUID()}`);
+  try {
+    const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
+    const exitCode = await runLoginCommand("agy", args, env);
+    const staged = await stat(tokenFile).catch(() => null);
+    if (exitCode !== 0) return { failed: "Antigravity login failed or was cancelled." };
+    if (!staged?.isFile() || staged.size === 0) return { failed: "agy exited without a new sign-in." };
+    const account = await readNativeAntigravityAccount(tokenFile);
+    const current = await stat(live.tokenFile).catch(() => null);
+    if (current?.isFile() && current.size > 0) {
+      const expected = await readNativeAntigravityAccount(live.tokenFile);
+      if (expected && account && expected !== account) {
+        return { failed: `Antigravity login completed for a different Google account (${account}).`, expected };
+      }
+      if (!expected || !account) {
+        const confirmed = await confirm({
+          message: `The Google account of this login cannot be compared with ${alias}'s saved login. Save it as ${alias}?`,
+          default: false,
+        });
+        if (!confirmed) return { failed: "The new login was not saved." };
+      }
+    }
+    await commitNativeAntigravityToken(tokenFile, live.tokenFile);
+    return { account };
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
 }
 
 async function refreshLocalCLIProxyAPI(
