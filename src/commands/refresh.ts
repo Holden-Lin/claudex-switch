@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import chalk from "chalk";
 import { confirm } from "@inquirer/prompts";
 import { CLI_PROXY_API_UPSTREAMS } from "../providers/cliproxyapi/upstreams";
-import { findAlias, loadAliases, updateAlias } from "../alias/store";
+import { findAlias, findAliasByTarget, loadAliases, updateAlias } from "../alias/store";
 import { createPrivateBrowserScript, cleanupBrowserScript } from "../lib/browser";
 import { readJson } from "../lib/fs";
 import { blank, error, formatPlan, formatProvider, formatType, hint, info, success } from "../lib/ui";
@@ -435,6 +435,24 @@ async function refreshCodex(
       );
       hint(
         `Retry and sign in as ${chalk.cyan(account.email || alias)}.`,
+      );
+      blank();
+      process.exit(1);
+    }
+
+    // The new key may already be another saved account (same login, other
+    // organization). Migrating onto it would overwrite that account's
+    // snapshot and leave two aliases on one grant (AGENTS.md, rules 1-2).
+    const owner =
+      findAliasByTarget(await loadAliases(), { provider: "codex", accountKey: refreshedKey })?.alias ??
+      (findAccountByKey(reg, refreshedKey) ? (findAccountByKey(reg, refreshedKey)?.alias ?? refreshedKey) : null);
+    if (owner) {
+      blank();
+      error(
+        `This login is ${email} in the organization already saved as ${chalk.bold(owner)}; ${alias} was left unchanged.`,
+      );
+      hint(
+        `Retry ${chalk.cyan(`claudex-switch refresh ${alias}`)} and pick ${alias}'s organization, or refresh ${owner} instead.`,
       );
       blank();
       process.exit(1);

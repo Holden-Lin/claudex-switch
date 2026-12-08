@@ -47,6 +47,7 @@ interface RequestResult {
   reason?: string;
   tokenAccount?: string;
   shownAccount?: string | null;
+  tokenOrg?: string;
 }
 interface Session {
   label: string;
@@ -466,7 +467,10 @@ describe("account flows (codex)", () => {
   const CODEX = {
     A: { userId: "user-a", accountId: "acct-a", email: "a@example.com" },
     B: { userId: "user-b", accountId: "acct-b", email: "b@example.com" },
+    // The same login as A in a second organization.
+    A2: { userId: "user-a", accountId: "acct-a2", email: "a@example.com" },
   } as const;
+  type CodexWho = keyof typeof CODEX;
 
   const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
   const writeServer = (s: unknown) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
@@ -476,11 +480,20 @@ describe("account flows (codex)", () => {
     writeServer(s);
   };
 
-  async function addCodex(alias: string, who: "A" | "B") {
+  const queueCodexLogin = (who: CodexWho | "cancel") => {
     const s = server();
-    s.codexLogins.push(CODEX[who]);
+    s.codexLogins.push(who === "cancel" ? who : CODEX[who]);
     writeServer(s);
+  };
+
+  async function addCodex(alias: string, who: CodexWho) {
+    queueCodexLogin(who);
     await add(alias);
+  }
+
+  async function refreshCodex(alias: string, who: CodexWho | "cancel") {
+    queueCodexLogin(who);
+    await refresh(alias);
   }
 
   function plainCodex(): Session {
@@ -516,7 +529,7 @@ describe("account flows (codex)", () => {
     return session;
   }
 
-  function expectWorksAs(session: Session, who: "A" | "B") {
+  function expectWorksAs(session: Session, who: CodexWho) {
     const result = spawnSync("codex", ["__request"], { env: session.env, encoding: "utf-8" });
     let parsed: RequestResult;
     try {
@@ -528,6 +541,7 @@ describe("account flows (codex)", () => {
       session: session.label,
       ok: true,
       tokenAccount: CODEX[who].email,
+      tokenOrg: CODEX[who].accountId,
     });
   }
 
@@ -601,6 +615,20 @@ describe("account flows (codex)", () => {
     expectWorksAs(runA, "A"); // rotates inside the session
     await runA.stop();
     expectWorksAs(plainCodex(), "A"); // the default's global copy is not left rotated out
+  });
+
+  test("codex 4b refresh A signing in to the organization already saved as A2: both aliases keep their own grants", async () => {
+    await addCodex("a", "A");
+    await addCodex("a2", "A2");
+    await use("a");
+    const runA2 = await startRun("a2");
+
+    await expect(refreshCodex("a", "A2")).rejects.toThrow(ExitError);
+
+    expectWorksAs(runA2, "A2");
+    expectWorksAs(await startRun("a2"), "A2");
+    expectWorksAs(await startRun("a"), "A");
+    expectWorksAs(plainCodex(), "A");
   });
 
   test("codex 5 rotation inside `A --run` while A became the default, exit, switch away and back: no dead token comes back", async () => {
