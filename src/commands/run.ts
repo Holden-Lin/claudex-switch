@@ -1140,6 +1140,10 @@ function buildClaudeApiEnvironment(
   for (const key of CLAUDE_ENV_KEYS) {
     delete env[key];
   }
+  // Launched from inside another alias's --run session, these would point
+  // this session (and any /login in it) at that alias's private store.
+  delete env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+  delete env.CLAUDE_CONFIG_DIR;
 
   setOptionalEnv(env, "ANTHROPIC_API_KEY", config.apiKey);
   setOptionalEnv(env, "ANTHROPIC_BASE_URL", config.baseUrl);

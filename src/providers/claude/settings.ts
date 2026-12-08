@@ -94,6 +94,28 @@ export const CLAUDE_LOCAL_PROXY_NEUTRALIZED_ENV_KEYS = [
 
 export type ClaudeEnvKey = (typeof CLAUDE_ENV_KEYS)[number];
 
+// Env for `claude auth status|login|logout` run by `add`. `add` reads the
+// global credential store (~/.claude / default Keychain item), so the child
+// must target it too. Inside a `<alias> --run` session the inherited
+// CLAUDE_SECURESTORAGE_CONFIG_DIR / CLAUDE_CONFIG_DIR point at that alias's
+// private store: login would overwrite that alias's tokens and `add` would
+// then report failure. Injected tokens would also make `auth status` report a
+// login the global store doesn't have.
+export function globalClaudeAuthEnv(
+  base: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const env = { ...base };
+  for (const key of [
+    ...CLAUDE_ENV_KEYS,
+    ...CLAUDE_LOCAL_PROXY_NEUTRALIZED_ENV_KEYS,
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    "CLAUDE_CONFIG_DIR",
+  ]) {
+    delete env[key];
+  }
+  return env;
+}
+
 async function read(): Promise<Settings> {
   return readJson<Settings>(SETTINGS_FILE(), {});
 }

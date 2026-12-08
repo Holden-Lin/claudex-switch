@@ -101,6 +101,9 @@ describe("home isolation", () => {
       }
       env.HOME = standInRealHome;
       env.USERPROFILE = standInRealHome;
+      // Newer Bun writes its transpiler cache under ~/Library/Caches/bun;
+      // that is the runtime, not claudex-switch, touching the home.
+      env.BUN_RUNTIME_TRANSPILER_CACHE_PATH = "0";
       delete env.NODE_ENV;
       const result = spawnSync(
         process.execPath,

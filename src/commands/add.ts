@@ -21,6 +21,7 @@ import {
   removeProfile,
 } from "../providers/claude/profiles";
 import { readCredentials } from "../providers/claude/credentials";
+import { globalClaudeAuthEnv } from "../providers/claude/settings";
 import { CREDENTIALS_FILE, RELAYS_FILE } from "../lib/paths";
 import {
   applyCodexApiProvider,
@@ -90,6 +91,7 @@ interface AuthStatus {
 function readClaudeAuthStatus(): AuthStatus | null {
   const result = spawnSync("claude", ["auth", "status"], {
     encoding: "utf-8",
+    env: globalClaudeAuthEnv(),
   });
   if (result.status !== 0) return null;
   try {
@@ -317,13 +319,16 @@ async function addOpenCodeGo(alias: string): Promise<void> {
 }
 
 async function addClaudeOAuth(alias: string): Promise<void> {
+  // Only a credential actually in the global store counts as a session to
+  // import or log out of. `claude auth status` also reports "logged in" for a
+  // token injected through env or settings.json (e.g. a proxy account set as
+  // the global default), which there is nothing to import from.
   const creds = await readCredentials(CREDENTIALS_FILE());
-  const authStatus = readClaudeAuthStatus();
 
-  if (creds || authStatus?.loggedIn) {
+  if (creds) {
     const sub =
-      creds?.claudeAiOauth?.subscriptionType ??
-      authStatus?.subscriptionType ??
+      creds.claudeAiOauth?.subscriptionType ??
+      readClaudeAuthStatus()?.subscriptionType ??
       null;
     info(
       `Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`,
@@ -335,18 +340,6 @@ async function addClaudeOAuth(alias: string): Promise<void> {
     });
 
     if (importCurrent) {
-      if (!creds) {
-        blank();
-        error(
-          "Claude reported a session, but credentials could not be read.",
-        );
-        hint(
-          `Try ${chalk.cyan("claude auth logout")} then ${chalk.cyan("claude auth login")}`,
-        );
-        blank();
-        process.exit(1);
-      }
-
       const defaultModel = await promptClaudeDefaultModel();
       await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
       await addAlias(alias, { provider: "claude", profileName: alias });
@@ -356,18 +349,17 @@ async function addClaudeOAuth(alias: string): Promise<void> {
       return;
     }
 
-    if (authStatus?.loggedIn) {
-      info("Logging out current Claude session...");
+    info("Logging out current Claude session...");
+    blank();
+    const logout = spawnSync("claude", ["auth", "logout"], {
+      stdio: "inherit",
+      env: globalClaudeAuthEnv(),
+    });
+    if (logout.status !== 0) {
       blank();
-      const logout = spawnSync("claude", ["auth", "logout"], {
-        stdio: "inherit",
-      });
-      if (logout.status !== 0) {
-        blank();
-        error("Failed to log out.");
-        blank();
-        process.exit(1);
-      }
+      error("Failed to log out.");
+      blank();
+      process.exit(1);
     }
   }
 
@@ -375,9 +367,8 @@ async function addClaudeOAuth(alias: string): Promise<void> {
   blank();
 
   const browserScript = createPrivateBrowserScript();
-  const env = browserScript
-    ? { ...process.env, BROWSER: browserScript }
-    : undefined;
+  const env = globalClaudeAuthEnv();
+  if (browserScript) env.BROWSER = browserScript;
   const proc = spawn("claude", ["auth", "login"], { stdio: "inherit", env });
   const exitCode = await new Promise<number | null>((resolve) =>
     proc.on("close", resolve),

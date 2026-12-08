@@ -392,9 +392,25 @@ describe("refresh", () => {
     );
     await addOAuthProfile("holden");
 
-    spawnHandler = async (command, args) => {
+    // Run from inside another alias's --run session: login must still target
+    // the global store, never that session's private one.
+    const oldStore = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+    const oldConfig = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = "/tmp/claude-profiles/other";
+    process.env.CLAUDE_CONFIG_DIR = "/tmp/claude-profiles/other/config";
+    const restoreSessionEnv = () => {
+      if (oldStore === undefined) delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+      else process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = oldStore;
+      if (oldConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = oldConfig;
+    };
+
+    spawnHandler = async (command, args, options) => {
       expect(command).toBe("claude");
       expect(args).toEqual(["auth", "login"]);
+      expect(options.env).toBeDefined();
+      expect(options.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBeUndefined();
+      expect(options.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
       await writeFile(
         CREDENTIALS_FILE(),
         JSON.stringify(refreshedCreds, null, 2),
@@ -407,7 +423,11 @@ describe("refresh", () => {
 
     const logSpy = spyOn(console, "log").mockImplementation(() => {});
 
-    await refresh("holden");
+    try {
+      await refresh("holden");
+    } finally {
+      restoreSessionEnv();
+    }
 
     expect(
       await readJson<CredentialsFile | null>(

@@ -9,6 +9,7 @@ import { blank, error, formatPlan, formatProvider, formatType, hint, info, succe
 import { claudeProfileAccountFile } from "../lib/paths";
 import { readOAuthAccount } from "../providers/claude/account";
 import { readCredentials } from "../providers/claude/credentials";
+import { globalClaudeAuthEnv } from "../providers/claude/settings";
 import {
   getProfileData,
   profileExists,
@@ -221,10 +222,13 @@ async function refreshClaude(
   info(`Opening Claude login for ${chalk.bold(alias)}...`);
   blank();
 
-  const exitCode = await runLoginCommand("claude", [
-    "auth",
-    "login",
-  ]);
+  // Global store env: switchProfile just put this alias there, and a login
+  // inheriting a --run session's private store would overwrite that alias.
+  const exitCode = await runLoginCommand(
+    "claude",
+    ["auth", "login"],
+    globalClaudeAuthEnv(),
+  );
   if (exitCode !== 0) {
     blank();
     error("Claude login failed or was cancelled.");

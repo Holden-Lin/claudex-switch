@@ -29,6 +29,7 @@ type SpawnSyncResult = {
 type SpawnSyncHandler = (
   command: string,
   args: string[],
+  options: { env?: NodeJS.ProcessEnv },
 ) => SpawnSyncResult;
 
 let spawnHandler: SpawnHandler = async () => 0;
@@ -118,14 +119,150 @@ describe("add", () => {
       return proc as ReturnType<typeof childProcess.spawn>;
     });
 
-    spyOn(childProcess, "spawnSync").mockImplementation((command, args) =>
+    spyOn(childProcess, "spawnSync").mockImplementation((command, args, options) =>
       spawnSyncHandler(
         String(command),
         (args ?? []).map((value) => String(value)),
+        (options ?? {}) as { env?: NodeJS.ProcessEnv },
       ) as ReturnType<typeof childProcess.spawnSync>,
     );
 
     ({ add } = await import("../src/commands/add"));
+  });
+
+  test("claude oauth add inside a --run session logs into the global store, not the session's", async () => {
+    const { CREDENTIALS_FILE } = await import("../src/lib/paths");
+    const sessionEnv = {
+      CLAUDE_SECURESTORAGE_CONFIG_DIR: "/tmp/claude-profiles/other",
+      CLAUDE_CONFIG_DIR: "/tmp/claude-profiles/other/config",
+      CLAUDE_CODE_OAUTH_TOKEN: "session-token",
+      ANTHROPIC_AUTH_TOKEN: "session-auth",
+    };
+    const saved = Object.fromEntries(
+      Object.keys(sessionEnv).map((key) => [key, process.env[key]]),
+    );
+    Object.assign(process.env, sessionEnv);
+
+    const claudeEnvs: NodeJS.ProcessEnv[] = [];
+    const claudeCalls: string[] = [];
+    let confirmAsked = false;
+    confirmHandler = async () => {
+      confirmAsked = true;
+      return true;
+    };
+    selectHandler = async () => "claude-oauth";
+    inputHandler = async () => "";
+    spawnSyncHandler = (command, args, options) => {
+      if (command === "claude") {
+        claudeEnvs.push(options.env ?? process.env);
+        // A token from settings.json env makes status report a login even
+        // though the global credential store is empty.
+        if (args.join(" ") === "auth logout") claudeCalls.push("logout");
+        return {
+          status: 0,
+          stdout: JSON.stringify({ loggedIn: true, authMethod: "oauth_token" }),
+          stderr: "",
+        };
+      }
+      return { status: 0, stdout: "", stderr: "" };
+    };
+    spawnHandler = async (command, args, options) => {
+      if (command === "claude" && args.join(" ") === "auth login") {
+        claudeCalls.push("login");
+        claudeEnvs.push(options.env ?? process.env);
+        // A child that honored the session env would write elsewhere.
+        if (options.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR) return 0;
+        await mkdir(dirname(CREDENTIALS_FILE()), { recursive: true });
+        await writeFile(
+          CREDENTIALS_FILE(),
+          JSON.stringify({
+            claudeAiOauth: {
+              accessToken: "a",
+              refreshToken: "r",
+              expiresAt: Date.now() + 3_600_000,
+              scopes: [],
+              subscriptionType: "team",
+            },
+          }),
+        );
+      }
+      return 0;
+    };
+
+    try {
+      await add("team-new");
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+
+    // No stored credential: nothing to import or log out of, straight to login.
+    expect(confirmAsked).toBe(false);
+    expect(claudeCalls).toEqual(["login"]);
+    expect(claudeEnvs.length).toBeGreaterThanOrEqual(1);
+    for (const env of claudeEnvs) {
+      for (const key of Object.keys(sessionEnv)) {
+        expect(env[key]).toBeUndefined();
+      }
+    }
+    const store = await loadAliases();
+    expect(store.aliases.some((entry) => entry.alias === "team-new")).toBe(true);
+  });
+
+  test("claude oauth add declining the stored session logs out the global store only", async () => {
+    const { CREDENTIALS_FILE } = await import("../src/lib/paths");
+    const writeCreds = async (sub: string) => {
+      await mkdir(dirname(CREDENTIALS_FILE()), { recursive: true });
+      await writeFile(
+        CREDENTIALS_FILE(),
+        JSON.stringify({
+          claudeAiOauth: {
+            accessToken: `a-${sub}`,
+            refreshToken: `r-${sub}`,
+            expiresAt: Date.now() + 3_600_000,
+            scopes: [],
+            subscriptionType: sub,
+          },
+        }),
+      );
+    };
+    await writeCreds("max");
+
+    const old = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+    process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = "/tmp/claude-profiles/other";
+    const calls: Array<{ cmd: string; store?: string }> = [];
+    selectHandler = async () => "claude-oauth";
+    confirmHandler = async () => false;
+    inputHandler = async () => "";
+    spawnSyncHandler = (command, args, options) => {
+      if (command === "claude") {
+        calls.push({ cmd: args.join(" "), store: options.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR });
+        if (args.join(" ") === "auth status") {
+          return { status: 0, stdout: JSON.stringify({ loggedIn: true, subscriptionType: "max" }), stderr: "" };
+        }
+      }
+      return { status: 0, stdout: "", stderr: "" };
+    };
+    spawnHandler = async (command, args, options) => {
+      if (command === "claude") {
+        calls.push({ cmd: args.join(" "), store: options.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR });
+        if (args.join(" ") === "auth login") await writeCreds("team");
+      }
+      return 0;
+    };
+
+    try {
+      await add("team-new");
+    } finally {
+      if (old === undefined) delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+      else process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = old;
+    }
+
+    expect(calls.map((c) => c.cmd)).toContain("auth logout");
+    expect(calls.map((c) => c.cmd)).toContain("auth login");
+    for (const call of calls) expect(call.store).toBeUndefined();
   });
 
   test("adds a codex chatgpt account through isolated browser auth", async () => {

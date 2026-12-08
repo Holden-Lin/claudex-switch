@@ -2113,6 +2113,18 @@ var CLAUDE_LOCAL_PROXY_NEUTRALIZED_ENV_KEYS = [
   "CLAUDE_CODE_USE_VERTEX",
   "CLAUDE_CODE_USE_FOUNDRY"
 ];
+function globalClaudeAuthEnv(base = process.env) {
+  const env = { ...base };
+  for (const key of [
+    ...CLAUDE_ENV_KEYS,
+    ...CLAUDE_LOCAL_PROXY_NEUTRALIZED_ENV_KEYS,
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    "CLAUDE_CONFIG_DIR"
+  ]) {
+    delete env[key];
+  }
+  return env;
+}
 async function read() {
   return readJson(SETTINGS_FILE(), {});
 }
@@ -15637,7 +15649,8 @@ function upstreamLabel(upstream) {
 // src/commands/add.ts
 function readClaudeAuthStatus() {
   const result = spawnSync8("claude", ["auth", "status"], {
-    encoding: "utf-8"
+    encoding: "utf-8",
+    env: globalClaudeAuthEnv()
   });
   if (result.status !== 0)
     return null;
@@ -15839,22 +15852,14 @@ async function addOpenCodeGo(alias) {
 }
 async function addClaudeOAuth(alias) {
   const creds = await readCredentials(CREDENTIALS_FILE());
-  const authStatus = readClaudeAuthStatus();
-  if (creds || authStatus?.loggedIn) {
-    const sub = creds?.claudeAiOauth?.subscriptionType ?? authStatus?.subscriptionType ?? null;
+  if (creds) {
+    const sub = creds.claudeAiOauth?.subscriptionType ?? readClaudeAuthStatus()?.subscriptionType ?? null;
     info(`Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`);
     const importCurrent = await esm_default2({
       message: "Save this session as the new account?",
       default: true
     });
     if (importCurrent) {
-      if (!creds) {
-        blank();
-        error("Claude reported a session, but credentials could not be read.");
-        hint(`Try ${source_default.cyan("claude auth logout")} then ${source_default.cyan("claude auth login")}`);
-        blank();
-        process.exit(1);
-      }
       const defaultModel = await promptClaudeDefaultModel();
       await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
       await addAlias(alias, { provider: "claude", profileName: alias });
@@ -15863,24 +15868,25 @@ async function addClaudeOAuth(alias) {
       blank();
       return;
     }
-    if (authStatus?.loggedIn) {
-      info("Logging out current Claude session...");
+    info("Logging out current Claude session...");
+    blank();
+    const logout = spawnSync8("claude", ["auth", "logout"], {
+      stdio: "inherit",
+      env: globalClaudeAuthEnv()
+    });
+    if (logout.status !== 0) {
       blank();
-      const logout = spawnSync8("claude", ["auth", "logout"], {
-        stdio: "inherit"
-      });
-      if (logout.status !== 0) {
-        blank();
-        error("Failed to log out.");
-        blank();
-        process.exit(1);
-      }
+      error("Failed to log out.");
+      blank();
+      process.exit(1);
     }
   }
   info("Opening Claude login...");
   blank();
   const browserScript = createPrivateBrowserScript();
-  const env = browserScript ? { ...process.env, BROWSER: browserScript } : undefined;
+  const env = globalClaudeAuthEnv();
+  if (browserScript)
+    env.BROWSER = browserScript;
   const proc = spawn6("claude", ["auth", "login"], { stdio: "inherit", env });
   const exitCode = await new Promise((resolve) => proc.on("close", resolve));
   cleanupBrowserScript(browserScript);
@@ -17990,6 +17996,8 @@ function buildClaudeApiEnvironment(config) {
   for (const key of CLAUDE_ENV_KEYS) {
     delete env[key];
   }
+  delete env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+  delete env.CLAUDE_CONFIG_DIR;
   setOptionalEnv(env, "ANTHROPIC_API_KEY", config.apiKey);
   setOptionalEnv(env, "ANTHROPIC_BASE_URL", config.baseUrl);
   setOptionalEnv(env, "ANTHROPIC_AUTH_TOKEN", config.authToken);
@@ -19996,10 +20004,7 @@ async function refreshClaude(alias, profileName, cliproxy = false) {
   await switchProfile(profileName);
   info(`Opening Claude login for ${source_default.bold(alias)}...`);
   blank();
-  const exitCode = await runLoginCommand("claude", [
-    "auth",
-    "login"
-  ]);
+  const exitCode = await runLoginCommand("claude", ["auth", "login"], globalClaudeAuthEnv());
   if (exitCode !== 0) {
     blank();
     error("Claude login failed or was cancelled.");
@@ -20202,7 +20207,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.33.0",
+  version: "1.33.1",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {

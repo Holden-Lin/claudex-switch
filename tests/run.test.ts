@@ -560,6 +560,30 @@ describe("run alias session", () => {
     }
   });
 
+  test("API-key run launched inside another alias's session drops that session's private store", async () => {
+    const oldStore = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+    process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = "/tmp/claude-profiles/other";
+    try {
+      await addApiKeyProfile("api", { apiKey: "sk-ant-profile" });
+      await saveAliases({
+        version: 1,
+        aliases: [
+          { alias: "api", target: { provider: "claude", profileName: "api" }, createdAt: 1 },
+        ],
+      });
+
+      const calls: SpawnCall[] = [];
+      await runAliasSession("api", [], createSpawn(calls));
+
+      expect(calls[0]?.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBeUndefined();
+      expect(calls[0]?.env?.CLAUDE_CONFIG_DIR).toBeTruthy();
+      expect(calls[0]?.env?.CLAUDE_CONFIG_DIR).not.toContain("other");
+    } finally {
+      if (oldStore === undefined) delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+      else process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = oldStore;
+    }
+  });
+
   test("outranks global settings.json routing for an isolated API-key run", async () => {
     // A globally active proxy/API profile leaves its own routing in
     // ~/.claude/settings.json, and Claude Code applies that env *over* the

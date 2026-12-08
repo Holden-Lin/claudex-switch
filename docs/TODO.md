@@ -2,6 +2,10 @@
 
 ## Now
 
+- [x] 2026-12-08：v1.33.1 修严重 bug：在某别名的 `--run` 会话里（`!` 或 Bash 工具）执行 `claudex-switch add` / `refresh`，子进程 `claude auth logout|login|status` 继承会话的 `CLAUDE_SECURESTORAGE_CONFIG_DIR` / `CLAUDE_CONFIG_DIR`，于是先登出、再把新账号写进**该别名的私有凭据槽**（覆盖它），`add` 读全局槽读不到又报 “Login failed”。现统一经 `globalClaudeAuthEnv()` 指向全局存储；API-key 别名 `--run` 也不再继承父会话私有槽。`add` 只以全局槽里真有凭据为准决定导入 / 登出（全局 settings.json 注入的 token 会让 `auth status` 恒报已登录）。新增静态守卫：任何 `f("claude", [...])` 调用必须显式传 env。另修本机 Bun 1.4 转译缓存写入探针 HOME 致 home-isolation 测试误红。595 测试、类型 / 文档检查、构建通过；修复前用例精确复现 “Login failed or was cancelled.”。
+
+- [ ] 2026-12-08：v1.33.1 恢复 hmanka（被本 bug 覆盖为另一 Team 账号，原凭据本地无备份）：先退出正在运行的 hmanka 会话，再在普通终端 `claudex-switch refresh hmanka` 用 Manka 账号登录，之后 `claudex-switch grok-macro` 切回原全局默认；再 `claudex-switch add <新别名>` 登录新 Team 账号。完成信号：`claudex-switch list` 中 hmanka 显示 Manka、新别名显示新 Team。
+
 - [x] 2026-11-25：v1.30.0 将 AGY 别名的 `--run` 改为独立原生 profile，首次由官方 `agy` 完成 Google 登录。536 项测试、类型／文档检查与构建通过，构建版在隔离 HOME 用真实 agy 1.5.17 打开独立 OAuth 登录界面。
 
 - [x] 2026-11-15：v1.28.8 修 Codex 0.169 按 ChatGPT 账号隐藏 `/resume` 会话：受管账号所建会话在切换、`-run` 前后改为共享；rollout 首行修改保持字节长度（旧版改短会让 Codex 恢复后跳过追加记录，自动补回）；覆盖 `.jsonl.zst`。498 测、真实数据副本 + 真实 Codex 0.169 app-server 前后对比通过。
