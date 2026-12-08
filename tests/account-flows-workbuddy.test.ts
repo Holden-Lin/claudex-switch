@@ -12,7 +12,7 @@
 // as and whether it works, never which files or commands the code touched.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import * as prompts from "@inquirer/prompts";
@@ -307,5 +307,35 @@ describe("account flows (WorkBuddy via --cliproxy claudecode)", () => {
     await expectWorksAs(a, "uid-a");
     await exitFully(a);
     await expectWorksAs(await startRun("a"), "uid-a");
+  }, 60_000);
+
+  // ---- W1: a login that follows WorkBuddy desktop ----
+
+  function signInDesktop(uid: string) {
+    const dir = join(TEST_HOME, ...(process.platform === "darwin" ? ["Library", "Application Support"] : [".local", "share"]),
+      "CodeBuddyExtension", "Data", "Public", "auth");
+    mkdirSync(dir, { recursive: true });
+    const pair = vendor.issue(uid);
+    writeFileSync(join(dir, "workbuddy-desktop-ai.info"), JSON.stringify({
+      account: { uid, nickname: `${uid}-desktop` },
+      auth: { accessToken: pair.access, refreshToken: pair.refresh, expiresAt: Date.now() + 3_600_000 },
+    }));
+  }
+
+  test("W1 alias added from WorkBuddy desktop's sign-in never sends requests as another account after the desktop app switches", async () => {
+    signInDesktop("uid-a");
+    loginMethod = 1; // "WorkBuddy AI desktop's sign-in"
+    await add("a");
+    profiles.push(await profileOf("a"));
+    const a = await startRun("a");
+    await expectWorksAs(a, "uid-a");
+    signInDesktop("uid-b");
+    const switched = await request(a);
+    expect(switched.account).not.toBe("uid-b");
+    expect(switched.ok).toBe(false);
+    expect(vendor.state.log.some((entry: { op: string; uid: string | null }) => entry.op === "chat" && entry.uid === "uid-b")).toBe(false);
+    signInDesktop("uid-a");
+    await expectWorksAs(a, "uid-a");
+    expect(existsSync(join(cliProxyAPIProfileDir(a.profileId), "plugin-auth.json"))).toBe(true);
   }, 60_000);
 });

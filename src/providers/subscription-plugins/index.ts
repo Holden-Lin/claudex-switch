@@ -1,9 +1,11 @@
 import { CursorAuthPlugin } from "@magpie-community/opencode-cursor-auth";
 import { WorkBuddyAuthPlugin, WorkBuddyAIAuthPlugin } from "@magpie-community/opencode-workbuddy-auth";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -165,14 +167,37 @@ function renewalDue(plugin: SubscriptionPlugin, auth: Auth): boolean {
     && Date.now() >= auth.expires - (plugin.auth.refreshLead ?? 0);
 }
 
+// WorkBuddy desktop keeps its account beside its tokens; only the account is read.
+function desktopAccountUid(upstream: SubscriptionUpstream): string | undefined {
+  if (upstream !== "workbuddy" && upstream !== "workbuddy-ai") return undefined;
+  const home = homedir();
+  const base = process.platform === "darwin" ? join(home, "Library", "Application Support", "CodeBuddyExtension")
+    : process.platform === "win32" ? join(home, "AppData", "Local", "CodeBuddyExtension")
+      : join(home, ".local", "share", "CodeBuddyExtension");
+  const file = join(base, "Data", "Public", "auth", upstream === "workbuddy" ? "workbuddy-desktop.info" : "workbuddy-desktop-ai.info");
+  try {
+    const uid = JSON.parse(readFileSync(file, "utf8"))?.account?.uid;
+    return typeof uid === "string" || typeof uid === "number" ? String(uid) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The alias's credential as the plugin should use it: renewed ahead of its end
- * once across processes.
+ * once across processes, and a desktop reference only while the desktop app
+ * is still signed in to the account this alias recorded.
  */
 async function currentAuth(directory: string, upstream: SubscriptionUpstream, plugin: SubscriptionPlugin): Promise<Auth | undefined> {
   const file = authPath(directory);
   const tagged = (auth: Auth | undefined): Auth | undefined => auth && Object.assign({ ...auth }, { [BASIS]: auth.refresh });
   const auth = await readSubscriptionAuth(directory, upstream);
+  if (auth?.source === "desktop") {
+    const uid = desktopAccountUid(upstream);
+    if (uid !== undefined && uid !== String(auth.uid ?? "")) {
+      throw new Error("The desktop app is now signed in to a different account than this alias; sign in to the alias's account there, or refresh the alias.");
+    }
+  }
   if (!auth || !renewalDue(plugin, auth)) return tagged(auth);
   return withAuthLock(file, async () => {
     // Another process may have renewed it while this one waited.
@@ -252,7 +277,9 @@ export async function loginSubscriptionPlugin(directory: string, upstream: Subsc
   const methods = plugin.auth.methods.filter((method) => method.type === "oauth" && method.authorize);
   const method = Number.isInteger(methodIndex) ? methods[methodIndex] : undefined;
   if (!method?.authorize) throw new Error("Unknown subscription login method.");
-  if (/desktop|cursor-agent/i.test(method.label)) notify("This login follows the account currently signed in to the native app, including later account switches.");
+  if (/desktop/i.test(method.label) && upstream !== "cursor") {
+    notify("This login uses the account currently signed in to the desktop app. If the app later switches to another account, this alias refuses requests until the app is back on this one.");
+  } else if (/desktop|cursor-agent/i.test(method.label)) notify("This login follows the account currently signed in to the native app, including later account switches.");
   const authorization = await method.authorize();
   if (authorization.instructions) notify(authorization.instructions);
   if (authorization.url) {
