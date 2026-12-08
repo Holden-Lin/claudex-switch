@@ -312,10 +312,11 @@ describe("Antigravity account flows", () => {
     const defaultBefore = (await readState()).active;
     const runB = await startNative("b");
     const out = spyOn(console, "log");
+    const seen = out.mock.calls.length; // the spy may already exist with other files' output
     try {
       await expect(refreshNative("b", "cancel")).rejects.toThrow(ExitError);
       await expect(refreshNative("b", "quit")).rejects.toThrow(ExitError);
-      expect(out.mock.calls.flat().join("\n")).not.toContain("is ready");
+      expect(out.mock.calls.slice(seen).flat().join("\n")).not.toContain("is ready");
     } finally {
       out.mockRestore();
     }
