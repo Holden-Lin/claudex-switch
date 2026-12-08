@@ -1,3 +1,4 @@
+import { spawnSync } from "child_process";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -25,6 +26,23 @@ delete process.env.CLAUDE_CONFIG_DIR;
 // the developer's real "Claude Code-credentials" item. Put a `security` that
 // keeps items inside the test HOME first on PATH for the whole suite.
 process.env.PATH = `${join(import.meta.dir, "fixtures", "keychain-shim")}:${process.env.PATH ?? ""}`;
+
+// Everything above only protects the suite if a child process started without
+// an explicit `env` (as src/ starts `security`, `which`, `codex`, …) sees these
+// runtime changes. Bun 1.3.5 hands such children the environment the test
+// process started with: `security` is then the real one (macOS Keychain) and
+// the fake CLIs that tests put first on PATH are never found, so flows hang on
+// an interactive prompt. Refuse to run on such a runtime before any test does.
+const probe = spawnSync("sh", ["-c", 'printf "%s\\n%s" "$CLAUDEX_TEST_HOME" "$(command -v security)"'], { encoding: "utf-8" });
+const [childHome, childSecurity] = (probe.stdout ?? "").split("\n");
+if (childHome !== testHome || childSecurity !== join(import.meta.dir, "fixtures", "keychain-shim", "security")) {
+  rmSync(testHome, { recursive: true, force: true });
+  throw new Error(
+    `tests/preload.ts: this Bun (${Bun.version}) does not pass process.env changes to child processes ` +
+    "started without an explicit env, so the test HOME and the Keychain shim would not reach them. " +
+    "Run the suite with the Bun pinned in .github/workflows/ci.yml.",
+  );
+}
 
 mock.module("os", () => ({
   ...os,
