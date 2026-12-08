@@ -1,5 +1,7 @@
-import { chmod, mkdir, readFile, rename } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { readJson, writeJsonSecure } from "../../lib/fs";
 import { claudeProfileDir } from "../../lib/paths";
 
 export const NATIVE_AGY_TOKEN_FILE = "antigravity-oauth-token";
@@ -46,4 +48,43 @@ export async function commitNativeAntigravityToken(stagedTokenFile: string, live
   await mkdir(dirname(liveTokenFile), { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") await chmod(stagedTokenFile, 0o600);
   await rename(stagedTokenFile, liveTokenFile);
+}
+
+// A `<alias> --run` agy session records its launcher's PID here for as long
+// as agy runs, so removing the account (which deletes agy's --gemini_dir and
+// token under it) can refuse instead of pulling them out from under it.
+const nativeSessionsDir = (profileName: string) => join(claudeProfileDir(profileName), "agy-native-sessions");
+
+export async function acquireNativeAntigravityLease(profileName: string): Promise<() => Promise<void>> {
+  const directory = nativeSessionsDir(profileName);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const leasePath = join(directory, `${randomUUID()}.json`);
+  await writeJsonSecure(leasePath, { pid: process.pid, createdAt: Date.now() });
+  return () => rm(leasePath, { force: true });
+}
+
+export async function nativeAntigravitySessionRunning(profileName: string): Promise<boolean> {
+  const directory = nativeSessionsDir(profileName);
+  const entries = await readdir(directory).catch(() => [] as string[]);
+  let active = false;
+  for (const name of entries.filter((entry) => entry.endsWith(".json"))) {
+    const lease = await readJson<{ pid?: number } | null>(join(directory, name), null);
+    if (lease?.pid && isPidAlive(lease.pid)) {
+      active = true;
+      continue;
+    }
+    // A crashed launcher cannot release its lease; drop it once its PID is gone.
+    await rm(join(directory, name), { force: true });
+  }
+  return active;
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -357,6 +357,19 @@ describe("Antigravity account flows", () => {
     await expectWorksAs(await startNative("a"), "A");
   });
 
+  test("native purge B while `B --run` is running is refused and B keeps working", async () => {
+    await addNativeAccount("a", "A");
+    await addNativeAccount("b", "B");
+    const runB = await startNative("b");
+
+    await expect(purgeAccount("b")).rejects.toThrow();
+
+    await expectWorksAs(runB, "B");
+    await runB.stop();
+    await purgeAccount("b"); // allowed once the session has ended
+    await expectWorksAs(await startNative("a"), "A");
+  });
+
   // ---- Claude Code through the alias's proxy (`--run --cliproxy claudecode`) ----
 
   test("proxy 1+2 add B and refresh B while `A --cliproxy` runs: A keeps A, B works as B", async () => {

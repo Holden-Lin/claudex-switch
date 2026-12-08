@@ -53,6 +53,7 @@ import {
   replaceManagedCLIProxyAPIBinary,
   findCLIProxyAPIBinary,
 } from "../cliproxyapi/managed";
+import { nativeAntigravitySessionRunning } from "../cliproxyapi/native-antigravity";
 import { assertCLIProxyAPICompatibility } from "../cliproxyapi/version";
 import { maskKey } from "../../lib/ui";
 import type {
@@ -863,6 +864,9 @@ export async function removeProfile(name: string): Promise<void> {
   }
 
   if (data.type === "local-cliproxyapi") {
+    if (await nativeAntigravitySessionRunning(name)) {
+      throw new Error("agy started by claudex-switch --run is still using this account. Exit it before removing the account.");
+    }
     // This can refuse when a tracked `--run` session is active. Let that error
     // reach purge unchanged so aliases and managed auth remain intact.
     await purgeManagedCLIProxyAPI({
