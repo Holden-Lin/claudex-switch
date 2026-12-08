@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { spawnSync } from "child_process";
-import { existsSync, mkdtempSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync } from "fs";
 import { mkdir, readFile, readdir, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -238,6 +238,9 @@ describe("test keychain", () => {
     expect(Bun.which("security", { PATH: process.env.PATH })).toBe(join(import.meta.dir, "fixtures", "keychain-shim", "security"));
 
     await resetTestHome();
+    // Off macOS the credentials are the file ~/.claude/.credentials.json, as
+    // Claude Code keeps them there; its directory exists on a real machine.
+    mkdirSync(join(TEST_HOME, ".claude"), { recursive: true });
     const saved = process.env.CLAUDEX_FORCE_FILE_CREDENTIALS;
     delete process.env.CLAUDEX_FORCE_FILE_CREDENTIALS;
     try {
