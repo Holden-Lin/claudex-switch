@@ -11,7 +11,9 @@ if (!home) {
   console.error("keychain-shim: CLAUDEX_TEST_HOME unset; refusing");
   process.exit(45);
 }
-const file = join(home, ".fake-keychain.json");
+// FAKE_KEYCHAIN_FILE: one backend shared by several test HOMEs, like the
+// real Keychain is shared by every HOME of one macOS user.
+const file = process.env.FAKE_KEYCHAIN_FILE || join(home, ".fake-keychain.json");
 const [command, ...rest] = process.argv.slice(2);
 const flags = {};
 let wantPassword = false;

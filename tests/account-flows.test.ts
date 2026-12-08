@@ -12,7 +12,7 @@
 // where an alias's snapshot and its --run store are one file).
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "child_process";
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "fs";
 import { homedir, tmpdir, userInfo } from "os";
 import { join } from "path";
 import * as prompts from "@inquirer/prompts";
@@ -22,6 +22,7 @@ import { use } from "../src/commands/use";
 import { runAliasSession } from "../src/commands/run";
 import { createClaudeApiKeyAccount } from "../src/accounts/create";
 import { TEST_HOME, resetTestHome } from "./helpers";
+import { PROBE_ALIAS, stagedLoginProbe } from "../scripts/verify-claude-staged-login";
 
 const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-cli");
 
@@ -246,6 +247,32 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
 
     expectWorksAs(plain, "A");
     expectWorksAs(runA, "A");
+  });
+
+  test("1e real-account probe (scripts/verify-claude-staged-login.ts) in a second HOME sharing the Keychain logs in fresh and never uses the first HOME's login", async () => {
+    if (mode !== "keychain") return; // the file layout has no shared backend
+    const shared = join(mkdtempSync(join(tmpdir(), "claudex-shared-keychain-")), "keychain.json");
+    process.env.FAKE_KEYCHAIN_FILE = shared;
+    await addAccount("a", "A");
+    await use("a"); // the first HOME's global login is A, in the shared backend
+    const plainA = plainSession();
+    expectWorksAs(plainA, "A");
+
+    const home2 = mkdtempSync(join(tmpdir(), "claudex-probe-home-"));
+    const saved = { HOME: process.env.HOME, CLAUDEX_TEST_HOME: process.env.CLAUDEX_TEST_HOME };
+    process.env.HOME = home2;
+    process.env.CLAUDEX_TEST_HOME = home2;
+    try {
+      queueLogin("B"); // the dedicated test account
+      const account = await stagedLoginProbe();
+      expect(account?.emailAddress).toBe(email("B"));
+      expectWorksAs(await startRun(PROBE_ALIAS), "B");
+    } finally {
+      process.env.HOME = saved.HOME;
+      process.env.CLAUDEX_TEST_HOME = saved.CLAUDEX_TEST_HOME;
+      delete process.env.FAKE_KEYCHAIN_FILE;
+    }
+    expectWorksAs(plainA, "A");
   });
 
   // ---- 2. A running → refresh B: A unaffected ----
