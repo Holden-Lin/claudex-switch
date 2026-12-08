@@ -1,6 +1,6 @@
 name: diag-tmp
 
-# TEMPORARY (CX-CI-1209): locate why account-flow tests hang on Linux CI.
+# TEMPORARY (CX-CI-1209): minimal repro of the Bun child-env behaviour.
 # Removed before the branch is handed over.
 
 on:
@@ -18,21 +18,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         bun: [1.3.5, 1.4.5]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ matrix.bun }}
       - run: bun install --frozen-lockfile
-      - name: workbuddy alone
-        run: bun test tests/account-flows-workbuddy.test.ts 2>&1 | tail -80
-      - name: account-flows alone
+      - name: child env after a runtime process.env change
+        run: |
+          mkdir -p "$RUNNER_TEMP/rt-bin" && printf '#!/bin/sh\necho fake-tool\n' > "$RUNNER_TEMP/rt-bin/rt-tool" && chmod +x "$RUNNER_TEMP/rt-bin/rt-tool"
+          RT_BIN="$RUNNER_TEMP/rt-bin" bun -e '
+            const cp = require("node:child_process");
+            process.env.PATH = process.env.RT_BIN + ":" + process.env.PATH;
+            process.env.RT_MARK = "set-at-runtime";
+            const show = (label, r) => console.log(label, JSON.stringify({ status: r.status, out: String(r.stdout ?? "").trim(), err: String(r.error ?? "") }));
+            show("spawnSync no env, child sees RT_MARK:", cp.spawnSync("sh", ["-c", "printf %s \"$RT_MARK\""], { encoding: "utf8" }));
+            show("spawnSync no env, command on runtime PATH:", cp.spawnSync("rt-tool", [], { encoding: "utf8" }));
+            show("spawnSync env: process.env, command on runtime PATH:", cp.spawnSync("rt-tool", [], { encoding: "utf8", env: process.env }));
+            show("Bun.spawnSync no env, child sees RT_MARK:", Bun.spawnSync(["sh", "-c", "printf %s \"$RT_MARK\""]));
+          '
+      - name: preload guard on this Bun
         if: always()
-        run: bun test tests/account-flows.test.ts 2>&1 | grep -E '\((pass|fail)\)|error|Error|not found|Ran ' | head -80
-      - name: home-isolation alone
-        if: always()
-        run: bun test tests/home-isolation.test.ts 2>&1 | tail -40
+        run: bun test tests/home-isolation.test.ts 2>&1 | tail -15
