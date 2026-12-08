@@ -59,6 +59,7 @@ bun install -g git+https://github.com/Holden-Lin/claudex-switch.git
 ```bash
 claudex-switch add work      # 添加工作账号
 claudex-switch add personal  # 添加个人账号
+claudex-switch work          # 设为默认账号（只有这一步改变全局默认）
 ```
 > 💡 **已有账号一键迁移**：如果你之前使用过 `claude-switch` 或 `codex-auth`，直接执行 `claudex-switch import` 即可自动导入现有全部 profile。
 
@@ -158,9 +159,9 @@ Antigravity 的 `refresh agy` 打开与 `agy --run` 相同的原生账号目录�
 | `claudex-switch list` | `ls` | 查看所有账号、当前状态、5h/周额度与 30 天用量走势 |
 | `claudex-switch <alias> --run` | - | **【推荐】** 用该账号独立启动会话（凭证隔离、不影响全局） |
 | `claudex-switch <alias>` | `use` | 切换全局生效的默认账号（含本机 CLIProxyAPI 账号） |
-| `claudex-switch add <alias>` | - | 添加新账号（支持 OAuth 登录 / API Key / 中转站） |
+| `claudex-switch add <alias>` | - | 添加新账号（支持 OAuth 登录 / API Key / 中转站）；只保存，不改变当前默认账号，也不影响正在运行的会话 |
 | `claudex-switch import` | - | 从 `claude-switch` / `codex-auth` 一键导入旧账号 |
-| `claudex-switch refresh <alias> [--cliproxy claudecode]` | - | 重新登录；AGY 默认刷新原生登录，带 `--cliproxy claudecode` 刷新代理登录 |
+| `claudex-switch refresh <alias> [--cliproxy claudecode]` | - | 重新登录；Claude / Codex 登录在独立临时空间完成，取消或登错账号不改动任何东西；AGY 默认刷新原生登录，带 `--cliproxy claudecode` 刷新代理登录 |
 | `claudex-switch webconfig` | - | 打开本地可视化配置网页，批量管理账号与模型 |
 | `claudex-switch model <alias> <model>` | - | 修改指定账号的默认模型 |
 | `claudex-switch rename <old> <new>` | - | 重命名账号别名 |

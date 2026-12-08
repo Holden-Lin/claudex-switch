@@ -6,7 +6,7 @@ import {
   findAliasByTarget,
   loadAliases,
 } from "../alias/store";
-import { addApiKeyProfile, saveLocalCLIProxyAPIProfile, removeProfile } from "../providers/claude/profiles";
+import { saveApiKeyProfile, saveLocalCLIProxyAPIProfile, removeProfile } from "../providers/claude/profiles";
 import { cleanupFailedManagedCLIProxyAPI, initializeManagedCLIProxyAPI } from "../providers/cliproxyapi/managed";
 import {
   addAccountToRegistry,
@@ -98,8 +98,9 @@ export async function createClaudeApiKeyAccount(
   };
 
   // An API-key profile is named by its alias: the alias *is* the profile's
-  // storage identity, so `rename` never needs to move it.
-  await addApiKeyProfile(alias, config);
+  // storage identity, so `rename` never needs to move it. Saved only; `use`
+  // makes it the default (AGENTS.md, rule 5).
+  await saveApiKeyProfile(alias, config);
   await addAlias(alias, { provider: "claude", profileName: alias });
 }
 

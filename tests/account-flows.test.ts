@@ -20,6 +20,7 @@ import { add } from "../src/commands/add";
 import { refresh } from "../src/commands/refresh";
 import { use } from "../src/commands/use";
 import { runAliasSession } from "../src/commands/run";
+import { createClaudeApiKeyAccount } from "../src/accounts/create";
 import { TEST_HOME, resetTestHome } from "./helpers";
 
 const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-cli");
@@ -232,6 +233,19 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
     await addAccount("b", "B");
 
     expectWorksAs(plain, "A");
+  });
+
+  test("1d add an API-key account: a plain `claude` session on the default account A stays A", async () => {
+    await addAccount("a", "A");
+    await use("a");
+    const plain = plainSession();
+    const runA = await startRun("a");
+
+    // The creator shared by `add` and the web page.
+    await createClaudeApiKeyAccount({ alias: "relay", apiKey: "sk-relay-test", baseUrl: "https://relay.example.com" });
+
+    expectWorksAs(plain, "A");
+    expectWorksAs(runA, "A");
   });
 
   // ---- 2. A running → refresh B: A unaffected ----

@@ -59,6 +59,7 @@ Run the interactive command to add OAuth subscriptions or API keys:
 ```bash
 claudex-switch add work      # Add work account
 claudex-switch add personal  # Add personal account
+claudex-switch work          # Make it the default (the only step that changes the global default)
 ```
 > 💡 **Migrating from older tools**: If you previously used `claude-switch` or `codex-auth`, simply run `claudex-switch import` to bring over all existing profiles.
 
@@ -153,9 +154,9 @@ claudex-switch refresh <alias>
 | `claudex-switch list` | `ls` | List all accounts, active status, 5h/weekly quota, and 30-day trends |
 | `claudex-switch <alias> --run` | - | **[Recommended]** Launch isolated session (credential sandbox, no global conflict) |
 | `claudex-switch <alias>` | `use` | Switch active global default account (including local CLIProxyAPI) |
-| `claudex-switch add <alias>` | - | Add an account (OAuth, API Key, WorkBuddy, Antigravity, Cursor, or Relay) |
+| `claudex-switch add <alias>` | - | Add an account (OAuth, API Key, WorkBuddy, Antigravity, Cursor, or Relay); saves it without changing the default account or any running session |
 | `claudex-switch import` | - | One-click import from `claude-switch` / `codex-auth` |
-| `claudex-switch refresh <alias>` | - | Re-authenticate and update credentials snapshot |
+| `claudex-switch refresh <alias>` | - | Re-authenticate in a throw-away login space; cancelling or signing in as another account changes nothing |
 | `claudex-switch webconfig` | - | Open local web UI for batch configuration |
 | `claudex-switch model <alias> <model>` | - | Change default model for an account |
 | `claudex-switch rename <old> <new>` | - | Rename an alias |

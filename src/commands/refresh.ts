@@ -9,13 +9,12 @@ import { blank, error, formatPlan, formatProvider, formatType, hint, info, succe
 import { claudeProfileAccountFile } from "../lib/paths";
 import { readOAuthAccount } from "../providers/claude/account";
 import { readCredentials } from "../providers/claude/credentials";
-import { globalClaudeAuthEnv } from "../providers/claude/settings";
+import { loginMatchesAccount, runStagedClaudeLogin } from "../providers/claude/login";
 import {
   getProfileData,
   profileExists,
+  commitRefreshedOAuthLogin,
   readState,
-  releaseGlobalOAuthSession,
-  snapshotActiveOAuthProfile,
   switchProfile,
   updateLocalCLIProxyAPIProfileIdentity,
 } from "../providers/claude/profiles";
@@ -218,63 +217,48 @@ async function refreshClaude(
     null,
   );
 
-  // Put this alias's freshest token into its snapshot, then empty the global
-  // login locally: logging in over a stored login can revoke that grant, which
-  // would kill a running `--run` session of this alias before it is replaced.
-  await switchProfile(profileName);
-  await releaseGlobalOAuthSession();
-
+  // Log in in a throw-away store and commit only a verified login of this
+  // same account: the global login, the default account, other aliases and
+  // a running session's store stay untouched until then, so cancelling or
+  // signing in as someone else changes nothing (AGENTS.md).
   info(`Opening Claude login for ${chalk.bold(alias)}...`);
   blank();
 
-  // Global store env: switchProfile just put this alias there, and a login
-  // inheriting a --run session's private store would overwrite that alias.
-  const exitCode = await runLoginCommand(
-    "claude",
-    ["auth", "login"],
-    globalClaudeAuthEnv(),
-  );
-  if (exitCode !== 0) {
-    await switchProfile(profileName);
+  let result;
+  try {
+    result = await runStagedClaudeLogin();
+  } catch (err) {
+    blank();
+    error(`Failed to start Claude login: ${err instanceof Error ? err.message : String(err)}`);
+    blank();
+    process.exit(1);
+  }
+  if (result.exitCode !== 0 || !result.login) {
     blank();
     error("Claude login failed or was cancelled.");
+    hint(`${alias} was left unchanged.`);
     blank();
     process.exit(1);
   }
-
-  const currentAccount = await readOAuthAccount();
-  if (!matchesClaudeAccount(savedAccount, currentAccount)) {
-    await switchProfile(profileName);
+  if (!loginMatchesAccount(savedAccount, result.login.account)) {
     blank();
     error(
-      `Claude login completed for a different account (${formatClaudeIdentity(currentAccount)}).`,
+      `Claude login completed for a different account (${formatClaudeIdentity(result.login.account)}).`,
     );
     hint(
-      `Retry and sign in as ${chalk.cyan(savedAccount?.emailAddress ?? savedAccount?.accountUuid ?? alias)}.`,
+      `${alias} was left unchanged. Retry and sign in as ${chalk.cyan(savedAccount?.emailAddress ?? savedAccount?.accountUuid ?? alias)}.`,
     );
     blank();
     process.exit(1);
   }
 
-  try {
-    await snapshotActiveOAuthProfile(profileName);
-  } catch (err) {
-    await switchProfile(profileName);
-    blank();
-    error(
-      `Could not save refreshed Claude credentials: ${err instanceof Error ? err.message : String(err)}`,
-    );
-    blank();
-    process.exit(1);
-  }
+  await commitRefreshedOAuthLogin(profileName, result.login);
 
-  const creds = await readCredentials();
-  const account = await readOAuthAccount();
   const label = formatPlan(
-    creds?.claudeAiOauth?.subscriptionType ?? null,
+    result.login.creds.claudeAiOauth?.subscriptionType ?? null,
   );
-  const email = account?.emailAddress
-    ? `  ${chalk.dim(account.emailAddress)}`
+  const email = result.login.account?.emailAddress
+    ? `  ${chalk.dim(result.login.account.emailAddress)}`
     : "";
 
   success(
@@ -471,19 +455,6 @@ async function refreshCodex(
     `Refreshed ${chalk.bold(alias)}  ${formatProvider("codex")}  ${formatPlan(account.plan ?? null)}  ${chalk.dim(account.email || "")}`,
   );
   blank();
-}
-
-function matchesClaudeAccount(
-  expected: OAuthAccount | null,
-  actual: OAuthAccount | null,
-): boolean {
-  if (!expected || !actual) return true;
-
-  const expectedId = expected.accountUuid ?? expected.emailAddress ?? null;
-  const actualId = actual.accountUuid ?? actual.emailAddress ?? null;
-  if (!expectedId || !actualId) return true;
-
-  return expectedId === actualId;
 }
 
 function formatClaudeIdentity(account: OAuthAccount | null): string {
