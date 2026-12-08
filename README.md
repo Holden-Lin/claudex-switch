@@ -139,7 +139,7 @@ claudex-switch workbuddy-ai --run --cliproxy claudecode  # 直接用国际版
 claudex-switch cursor --run --cliproxy claudecode
 ```
 
-Antigravity 首次确认代理使用风险后打开浏览器登录。WorkBuddy / Cursor 首次选择浏览器登录或沿用原应用登录，之后直接启动；在 Claude Code 的 `/model` 菜单选择该订阅可用的模型。WorkBuddy 未选模型时默认用免费（x0.00）模型，不消耗积分。无需安装 magpie。浏览器登录保存独立凭据；沿用原应用登录会跟随该应用的账号切换。详见[订阅接入说明](./docs/local-cliproxyapi.md#antigravity--workbuddy--cursor-订阅)。
+Antigravity 首次确认代理使用风险后打开浏览器登录。WorkBuddy 首次选择浏览器登录或沿用桌面应用登录，Cursor 经代理只用浏览器登录，之后直接启动；在 Claude Code 的 `/model` 菜单选择该订阅可用的模型。WorkBuddy 未选模型时默认用免费（x0.00）模型，不消耗积分。无需安装 magpie。浏览器登录保存独立凭据；WorkBuddy 沿用桌面应用登录时，每次使用核对桌面登录仍是添加时的账号，不一致即拒绝。详见[订阅接入说明](./docs/local-cliproxyapi.md#antigravity--workbuddy--cursor-订阅)。
 
 ### 4. 刷新已过期登录
 当 OAuth 本地登录态过期时，无需重新添加账号，一键刷新：
@@ -158,7 +158,7 @@ Antigravity 的 `refresh agy` 打开与 `agy --run` 相同的原生账号目录�
 | `claudex-switch` | - | 打开交互式账号选择菜单 |
 | `claudex-switch list` | `ls` | 查看所有账号、当前状态、5h/周额度与 30 天用量走势 |
 | `claudex-switch <alias> --run` | - | **【推荐】** 用该账号独立启动会话（凭证隔离、不影响全局） |
-| `claudex-switch <alias>` | `use` | 切换全局生效的默认账号（含本机 CLIProxyAPI 账号） |
+| `claudex-switch <alias>` | `use` | 切换全局生效的默认账号（含本机 CLIProxyAPI 账号）；Codex 默认账号的 `--run` 正在运行时会拒绝并列出这些会话，加 `--force` 强制切换（这些会话随之换号） |
 | `claudex-switch add <alias>` | - | 添加新账号（支持 OAuth 登录 / API Key / 中转站）；只保存，不改变当前默认账号，也不影响正在运行的会话 |
 | `claudex-switch import` | - | 从 `claude-switch` / `codex-auth` 一键导入旧账号 |
 | `claudex-switch refresh <alias> [--cliproxy claudecode]` | - | 重新登录；Claude / Codex 登录在独立临时空间完成，取消或登错账号不改动任何东西；AGY 默认刷新原生登录，带 `--cliproxy claudecode` 刷新代理登录 |

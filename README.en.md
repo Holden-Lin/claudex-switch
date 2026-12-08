@@ -153,7 +153,7 @@ claudex-switch refresh <alias>
 | `claudex-switch` | - | Open interactive account selection menu |
 | `claudex-switch list` | `ls` | List all accounts, active status, 5h/weekly quota, and 30-day trends |
 | `claudex-switch <alias> --run` | - | **[Recommended]** Launch isolated session (credential sandbox, no global conflict) |
-| `claudex-switch <alias>` | `use` | Switch active global default account (including local CLIProxyAPI) |
+| `claudex-switch <alias>` | `use` | Switch active global default account (including local CLIProxyAPI); refused while a Codex default-account `--run` is open (the sessions are listed), `--force` switches anyway and those sessions follow |
 | `claudex-switch add <alias>` | - | Add an account (OAuth, API Key, WorkBuddy, Antigravity, Cursor, or Relay); saves it without changing the default account or any running session |
 | `claudex-switch import` | - | One-click import from `claude-switch` / `codex-auth` |
 | `claudex-switch refresh <alias>` | - | Re-authenticate in a throw-away login space; cancelling or signing in as another account changes nothing |
