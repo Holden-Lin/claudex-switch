@@ -442,6 +442,20 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
     expectWorksAs(plainSession(), "A");
   });
 
+  test("5d rotation inside `A --run` while A is the default: after the run exits, a plain session on A keeps working", async () => {
+    await addAccount("a", "A");
+    await use("a");
+    const plain = plainSession();
+    const runA = await startRun("a");
+
+    advanceClock(2 * 3600_000);
+    expectWorksAs(runA, "A"); // rotates; the global copy's refresh token is now dead
+    await runA.stop();
+
+    advanceClock(2 * 3600_000);
+    expectWorksAs(plain, "A"); // re-reads the global store and must find a live token
+  });
+
   test("5b rotation in a plain session, switch away and back, restart: no dead token comes back", async () => {
     await addAccount("a", "A");
     await addAccount("b", "B");

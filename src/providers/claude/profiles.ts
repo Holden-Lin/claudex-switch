@@ -776,6 +776,15 @@ export async function syncIsolatedOAuthSnapshot(name: string): Promise<void> {
   if (oauthExpiresAt(isolated) > oauthExpiresAt(snapshot)) {
     await writeCredentials(isolated, claudeProfileCredentials(name));
   }
+  // When the global store holds this same account (it is the default), its
+  // copy of the grant was rotated out by this session: hand it the live token
+  // so plain `claude` re-reading the global store keeps working.
+  const saved = await readJson<OAuthAccount | null>(claudeProfileAccountFile(name), null);
+  if (!saved || !sameOAuthSession(saved, await readOAuthAccount())) return;
+  const global = await readCredentials(CREDENTIALS_FILE());
+  if (global && oauthExpiresAt(isolated) > oauthExpiresAt(global)) {
+    await writeCredentials(isolated, CREDENTIALS_FILE());
+  }
 }
 
 async function isProfileApplied(
