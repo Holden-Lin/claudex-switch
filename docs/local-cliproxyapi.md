@@ -23,7 +23,7 @@
 
 旧组合创建的别名保留原有登录，直接使用同一条 `--cliproxy claudecode` 命令即可；`claudex-switch wb2 cc` 仍等价于 `--run --cliproxy claudecode`，包括 `--model hy4free -p "提示词"` 一次性调用。bare `--run` 现在按订阅选择原生前端：AGY 启动 `agy`，Cursor 启动 `cursor agent`；WorkBuddy 暂无已确认的原生命令，会明确报错并提示使用 `--cliproxy claudecode`。原生终端使用它自己的登录，不会导入或切换代理别名的凭据。`list`、`rename`、`remove`、`purge`、`model` 和 `webconfig` 按现有账号流程管理；`claudex-switch wb2` 或 `use wb2` 切为全局默认，之后裸 `claude` 使用它。
 
-`claudex-switch refresh agy` 打开该别名的原生 agy，按提示完成登录后退出；下一次 `claudex-switch agy --run` 读取同一目录中的登录。每个别名独立使用 `~/.claude-profiles/<profile>/agy-native`，并强制使用文件存储，避免共用 macOS Keychain 登录。已登录的原生账号无需退出或清除登录。要重新登录 Claude Code 代理，运行 `claudex-switch refresh agy --cliproxy claudecode`；代理仍核对原账号身份。其他订阅的 `refresh <alias>` 流程保持原样。
+`claudex-switch refresh agy` 在一个空的暂存目录里打开原生 agy，用该别名的 Google 账号登录后退出；只有登录的是同一账号（token 中的 `id_token_email`）时才替换 `agy --run` 使用的登录，取消、未登录或换了账号都保持原登录不变并返回失败；读不出账号时会询问是否保存（默认否）。每个别名独立使用 `~/.claude-profiles/<profile>/agy-native`，并强制使用文件存储，避免共用 macOS Keychain 登录。正在运行的 `agy --run` 不受刷新影响；它运行期间删除该账号会被拒绝。要重新登录 Claude Code 代理，运行 `claudex-switch refresh agy --cliproxy claudecode`；代理仍核对原账号身份。其他订阅的 `refresh <alias>` 流程保持原样。
 
 ```bash
 claudex-switch agy --run --cliproxy claudecode

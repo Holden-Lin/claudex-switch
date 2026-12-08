@@ -11,7 +11,7 @@ import {
 } from "./cliproxy";
 import { blank, error, hint, info } from "../lib/ui";
 import { readJson } from "../lib/fs";
-import { prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
+import { acquireNativeAntigravityLease, prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
 import { prepareNativeCursor } from "../providers/cliproxyapi/native-cursor";
 import { join } from "path";
 import {
@@ -823,7 +823,12 @@ async function runNativeAntigravity(
     if (effort && !tiered) args.push("--effort", effort);
     args.push(...requested.rest);
     info(`Using Antigravity native profile ${chalk.cyan(alias)}. Sign in through agy when prompted.`);
-    return await runNativeSubscription("antigravity", args, spawnCommand, env);
+    const release = await acquireNativeAntigravityLease(profileName);
+    try {
+      return await runNativeSubscription("antigravity", args, spawnCommand, env);
+    } finally {
+      await release();
+    }
   } catch (err) {
     error(`Failed to start agy for ${alias}: ${err instanceof Error ? err.message : String(err)}`);
     return 1;

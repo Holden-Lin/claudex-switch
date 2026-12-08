@@ -1,0 +1,133 @@
+#!/usr/bin/env bun
+// Fake `agy` (Antigravity CLI) plus fake Google authorization server for the
+// Antigravity account flow tests (tests/account-flows-agy.test.ts).
+//
+// It reproduces the behaviour that claudex-switch relies on
+// (src/providers/cliproxyapi/native-antigravity.ts):
+// - token store: with AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 the JSON file
+//   <--gemini_dir>/<--app_data_dir>/antigravity-oauth-token (default
+//   ~/.gemini/antigravity-cli); without it the OS keychain login, which every
+//   --gemini_dir shares (here ~/.fake-agy-keychain.json);
+// - the token JSON names its account in `id_token_email` (the field of the
+//   real binary's StoredToken; no real token file was read);
+// - a sign-in creates a new grant and leaves earlier grants valid;
+// - pessimistic: every refresh rotates the refresh token and the previous one
+//   stops working, so a flow that brings an old copy back is caught.
+//
+// Server state is the JSON file $FAKE_AGY_SERVER:
+//   { clock, seq, grants: {id: {email, refresh, oldRefresh, access, accessTokens}},
+//     logins: [{email, noIdentity?} | "cancel" | "quit"], log: [] }
+// Commands: `__request` (one API call from this store, refreshing first if
+// expired); anything else = interactive agy: sign in with the next queued
+// login if any ("cancel" exits 1, "quit" exits 0 without a login), then, when
+// $FAKE_SESSION_STOP is set, stay a session (one request, wait for the file).
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
+
+const serverFile = process.env.FAKE_AGY_SERVER;
+if (!serverFile) {
+  console.error("fake agy: FAKE_AGY_SERVER unset");
+  process.exit(90);
+}
+const home = process.env.HOME;
+if (!home || !process.env.CLAUDEX_TEST_HOME) {
+  console.error("fake agy: refusing to run outside the test HOME");
+  process.exit(91);
+}
+
+const args = process.argv.slice(2);
+const flag = (name) => {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : undefined;
+};
+const fileStorage = process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === "1";
+const tokenFile = fileStorage
+  ? join(flag("--gemini_dir") ?? join(home, ".gemini"), flag("--app_data_dir") ?? "antigravity-cli", "antigravity-oauth-token")
+  : join(home, ".fake-agy-keychain.json");
+if (!tokenFile.startsWith(home)) {
+  console.error(`fake agy: refusing ${tokenFile} outside the test HOME`);
+  process.exit(92);
+}
+
+const readServer = () => JSON.parse(readFileSync(serverFile, "utf-8"));
+const writeServer = (s) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+const now = (s) => Date.now() + (s.clock ?? 0);
+const readStore = () => (existsSync(tokenFile) ? JSON.parse(readFileSync(tokenFile, "utf-8")) : null);
+function writeStore(token) {
+  mkdirSync(dirname(tokenFile), { recursive: true });
+  writeFileSync(tokenFile, JSON.stringify(token), { mode: 0o600 });
+}
+function log(s, entry) {
+  (s.log ??= []).push({ at: now(s), store: tokenFile, ...entry });
+}
+
+function issue(s, id, previous) {
+  const g = s.grants[id];
+  g.gen = (g.gen ?? 0) + 1;
+  if (g.refresh) (g.oldRefresh ??= []).push(g.refresh);
+  g.refresh = `rt-${id}-${g.gen}`;
+  g.access = `at-${id}-${g.gen}`;
+  const expiry = now(s) + 3600_000;
+  (g.accessTokens ??= {})[g.access] = expiry;
+  return {
+    access_token: g.access,
+    token_type: "Bearer",
+    refresh_token: g.refresh,
+    expiry: new Date(expiry).toISOString(),
+    ...(previous ? (previous.id_token_email ? { id_token_email: previous.id_token_email } : {})
+      : g.noIdentity ? {} : { id_token_email: g.email }),
+  };
+}
+
+// One API call the way a session makes it: refresh when expired, write the
+// rotated token back to this store, then call the API.
+function request(s) {
+  let token = readStore();
+  if (!token?.refresh_token) return { ok: false, reason: "not logged in" };
+  if (Date.parse(token.expiry) <= now(s)) {
+    const found = Object.entries(s.grants).find(([, g]) =>
+      g.refresh === token.refresh_token || (g.oldRefresh ?? []).includes(token.refresh_token));
+    if (!found) return { ok: false, reason: "unknown refresh token" };
+    const [id, g] = found;
+    if (g.refresh !== token.refresh_token) return { ok: false, reason: "refresh: refresh token rotated out" };
+    token = issue(s, id, token);
+    writeStore(token);
+    log(s, { op: "refresh", grant: id });
+  }
+  const grant = Object.values(s.grants).find((g) => (g.accessTokens ?? {})[token.access_token] > now(s));
+  if (!grant) return { ok: false, reason: "access token invalid" };
+  log(s, { op: "request", account: grant.email });
+  return { ok: true, tokenAccount: grant.email, shownAccount: token.id_token_email ?? null };
+}
+
+const s = readServer();
+if (args.includes("__request")) {
+  const result = request(s);
+  writeServer(s);
+  console.log(JSON.stringify(result));
+  process.exit(0);
+}
+
+const login = s.logins.shift();
+if (login === "cancel") {
+  writeServer(s);
+  process.exit(1);
+}
+if (login && login !== "quit") {
+  s.seq = (s.seq ?? 0) + 1;
+  const id = `g${s.seq}`;
+  s.grants[id] = { email: login.email, noIdentity: Boolean(login.noIdentity) };
+  writeStore(issue(s, id));
+  log(s, { op: "login", grant: id, account: login.email });
+}
+const stopFile = process.env.FAKE_SESSION_STOP;
+if (!stopFile) {
+  writeServer(s);
+  process.exit(0);
+}
+log(s, { op: "session-start" });
+const first = request(s);
+log(s, { op: "session-first-request", ...first });
+writeServer(s);
+while (!existsSync(stopFile)) await Bun.sleep(20);
+process.exit(0);
