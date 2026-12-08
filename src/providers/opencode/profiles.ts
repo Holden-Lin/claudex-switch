@@ -12,11 +12,12 @@ import {
   openCodeProfileV2DatabaseFile,
   OPENCODE_LOCKS_DIR,
   openCodeProfileConsoleLock,
+  openCodeProfileV2SessionsDir,
 } from "../../lib/paths";
 import { fileExists, readJson, writeJsonSecure } from "../../lib/fs";
 import type { OpenCodeGoProfileData, OpenCodeProfileState } from "../../types";
 import { readOpenCodeConsoleCredentials } from "./native";
-import { acquireProfileLock } from "./lock";
+import { acquireProfileLock, hasLiveSessionLeases } from "./lock";
 
 export const OPENCODE_GO_PROVIDER_ID = "opencode-go";
 // V2 accounts use a separate, stable provider ID rather than the native
@@ -244,6 +245,12 @@ export async function removeOpenCodeProfile(profileId: string): Promise<void> {
     release = await acquireProfileLock(openCodeProfileConsoleLock(profileId), "subscription account", 100);
   }
   try {
+    // A running V2 Go-key session uses this profile's database and XDG roots
+    // (rule 5). V1 sessions received their key at launch and never read the
+    // profile again.
+    if (await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId))) {
+      throw new Error("This OpenCode account is running in another terminal; exit that session, then retry.");
+    }
     await rm(directory, { recursive: true, force: true });
     const state = await readOpenCodeState();
     if (state.active === profileId) {

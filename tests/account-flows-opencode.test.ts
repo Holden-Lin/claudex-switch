@@ -319,7 +319,6 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     expect(await h.defaultAlias()).toBe("go-a");
   });
 
-
   test("5 a second `A --run`, also after A's key was replaced: the first session keeps working", async () => {
     h.issueKey("key-a", "A");
     h.issueKey("key-a2", "A");
@@ -336,6 +335,24 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     for (const session of [first, second, third]) await session.stop();
     h.revokeKey("key-a");
     expect(h.request(await h.startRun("go-a"))).toMatchObject({ ok: true, key: "key-a2" });
+  });
+
+  test("6 purge A while `A --run` runs: the running session keeps working (V2 refuses until it exits)", async () => {
+    h.issueKey("key-a", "A");
+    await h.addGo("go-a", "key-a");
+    const a = await h.startRun("go-a");
+    if (v2) {
+      await expect(purgeAccount("go-a")).rejects.toThrow("running");
+      expect((await loadAliases()).aliases.map((item) => item.alias)).toEqual(["go-a"]);
+      h.expectWorksAs(a, "A");
+      await a.stop();
+      await purgeAccount("go-a");
+    } else {
+      // V1 hands the key to the session at launch; the profile is not read again.
+      await purgeAccount("go-a");
+      h.expectWorksAs(a, "A");
+    }
+    expect((await loadAliases()).aliases).toEqual([]);
   });
 });
 
