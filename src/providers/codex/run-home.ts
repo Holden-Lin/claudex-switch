@@ -20,7 +20,9 @@ import {
   readActiveAuth,
   saveAccountAuth,
   sameAuthCredentialVersion,
+  switchToAccount,
 } from "./auth";
+import { loadRegistry } from "./registry";
 import { renderCodexRunConfig } from "./config";
 import type {
   CodexAuthFile,
@@ -28,9 +30,9 @@ import type {
   CodexRegistryAccount,
 } from "../../types";
 
-// `<alias> --run` for a Codex account that isn't the global default runs with
-// CODEX_HOME pointed at a private directory, so the default account in
-// ~/.codex stays selected. Only auth.json (and config.toml when the provider
+// `<alias> --run` for a Codex account (default or not) runs with CODEX_HOME
+// pointed at a private directory, so `use` of another account never changes
+// what a running session reads. Only auth.json (and config.toml when the provider
 // routing differs) is private; every other entry links back into ~/.codex, so
 // sessions, history, skills, hooks and AGENTS.md stay shared.
 
@@ -39,7 +41,7 @@ const CONFIG_FILE = "config.toml";
 // `accounts` holds every other account's login snapshot; a run never needs it.
 const PRIVATE_ENTRIES = new Set([AUTH_FILE, CONFIG_FILE, "accounts"]);
 
-/** The default account runs on ~/.codex itself; nothing to isolate. */
+/** Whether ~/.codex currently holds this account (the global default). */
 export async function isDefaultCodexAccount(
   reg: CodexRegistry,
   account: CodexRegistryAccount,
@@ -119,7 +121,25 @@ export async function finishCodexRunHome(
   account: CodexRegistryAccount,
 ): Promise<void> {
   await syncCodexRunAuth(account);
+  await refreshDefaultAuthFromSnapshot(account);
   await linkSharedEntries(codexRunHome(account.account_key));
+}
+
+// The session rotated this account's token in its run home, so if the account
+// is still the default, the copy in ~/.codex/auth.json is now rotated out.
+// Bring the newer one in; never when the default is another account by now.
+async function refreshDefaultAuthFromSnapshot(
+  account: CodexRegistryAccount,
+): Promise<void> {
+  if (account.auth_mode !== "chatgpt") return;
+  const reg = await loadRegistry();
+  if (reg.active_account_key !== account.account_key) return;
+  const active = await readActiveAuth();
+  const snapshot = await readAccountAuth(account.account_key);
+  if (!active || !snapshot || !authMatchesAccount(active, account)) return;
+  if (sameAuthCredentialVersion(active, snapshot)) return;
+  if (!isNotOlderAuth(snapshot, active)) return;
+  await switchToAccount(account.account_key);
 }
 
 async function linkSharedEntries(home: string): Promise<void> {

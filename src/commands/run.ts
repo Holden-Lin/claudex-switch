@@ -471,16 +471,22 @@ export async function runAliasSession(
       blank();
       return 1;
     }
-    if (!(await isDefaultCodexAccount(reg, account))) {
-      try {
-        codexHome = await prepareCodexRunHome(account);
-        codexRunAccount = account;
-      } catch (err) {
-        error(err instanceof Error ? err.message : String(err));
-        hint(`Run ${chalk.cyan(`claudex-switch refresh ${aliasOrName}`)} to log in again.`);
-        blank();
-        return 1;
-      }
+    // Every `--run`, the default account's too, gets its own CODEX_HOME:
+    // running on ~/.codex itself would let a later `use B` rewrite the
+    // auth.json this session reads, turning it into B (AGENTS.md, rule 5).
+    const isDefault = await isDefaultCodexAccount(reg, account);
+    try {
+      // The default account's global copy may be the freshest one.
+      if (isDefault) await syncActiveAuthSnapshot(reg);
+      codexHome = await prepareCodexRunHome(account);
+      codexRunAccount = account;
+    } catch (err) {
+      error(err instanceof Error ? err.message : String(err));
+      hint(`Run ${chalk.cyan(`claudex-switch refresh ${aliasOrName}`)} to log in again.`);
+      blank();
+      return 1;
+    }
+    if (!isDefault) {
       // The shared config keeps the default account's model.
       resolvedModel ??= resolveCodexModel(
         account.default_model,

@@ -1317,7 +1317,7 @@ describe("run alias session", () => {
     expect(await fileExists(join(CODEX_DIR(), "history.jsonl"))).toBe(true);
   });
 
-  test("runs the default Codex account on ~/.codex and saves its token rotation", async () => {
+  test("runs the default Codex account in its own CODEX_HOME and folds its token rotation back into the snapshot and the default auth", async () => {
     const accountKey = "user-1::acct-1";
     await saveAliases({
       version: 1,
@@ -1346,7 +1346,7 @@ describe("run alias session", () => {
       calls.push({ command, args, stdio: options.stdio, env: options.env });
       const proc = new EventEmitter();
       queueMicrotask(async () => {
-        await writeFile(CODEX_AUTH_FILE(), JSON.stringify(refreshedAuth, null, 2));
+        await writeFile(join(options.env!.CODEX_HOME!, "auth.json"), JSON.stringify(refreshedAuth, null, 2));
         proc.emit("close", 0);
       });
       return proc as ChildProcess;
@@ -1355,9 +1355,10 @@ describe("run alias session", () => {
     expect(exitCode).toBe(0);
     expect(calls[0]?.args).toEqual(["--approve-for-me"]);
     expect(calls[0]?.env?.CODEX_COMPLETION_REVIEW_DISABLED).toBe("1");
-    expect(calls[0]?.env?.CODEX_HOME).toBe(process.env.CODEX_HOME);
-    expect(await fileExists(codexRunHome(accountKey))).toBe(false);
+    // A later `use` of another account must not change what this session reads.
+    expect(calls[0]?.env?.CODEX_HOME).toBe(codexRunHome(accountKey));
     expect(await readAccountAuth(accountKey)).toEqual(refreshedAuth);
+    expect(JSON.parse(await readFile(CODEX_AUTH_FILE(), "utf-8"))).toEqual(refreshedAuth);
   });
 
   test.each(["private ChatGPT", "default ChatGPT", "relay"] as const)(

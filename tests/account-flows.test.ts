@@ -589,6 +589,20 @@ describe("account flows (codex)", () => {
     }
   });
 
+  test("codex 3b `A --run` started while A is the default keeps A when the default switches; rotation inside it reaches plain codex after exit", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const runA = await startRun("a"); // A is the default at launch
+    await use("b");
+    expectWorksAs(runA, "A");
+    await use("a");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(runA, "A"); // rotates inside the session
+    await runA.stop();
+    expectWorksAs(plainCodex(), "A"); // the default's global copy is not left rotated out
+  });
+
   test("codex 5 rotation inside `A --run` while A became the default, exit, switch away and back: no dead token comes back", async () => {
     await addCodex("a", "A");
     await addCodex("b", "B");
