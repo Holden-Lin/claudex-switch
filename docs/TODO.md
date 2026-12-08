@@ -42,6 +42,7 @@
 
 ## Next
 
+- [ ] (12-09) **activity trend 测试与日期相关，main 上随日期变红** — 完成信号：tests 里 activity trend 用固定时钟，跨日期稳定通过
 - [x] (12-07) **v1.33.0 Cursor 原生 CLI 按别名切换账号** — 完成信号：两个别名原生启动使用各自凭据；首次登录和刷新经过身份校验；真实 Cursor 读取测试文件成功；完整验证通过 ✅ 12-07 591 项测试、2968 个断言、类型和文档检查及构建通过；31 项针对性检查通过；真实 Cursor 2026.12.04-3564be9 读取测试文件返回 CXS_NATIVE_FILE_OK，未启动代理；证据 docs/receipts/cursor-native-live.json。
 - [ ] (11-26) **测试 RelayRouter GLM selection persists… 在 v1.30.0 起就红** — 完成信号：bun test 全绿
 - [ ] v1.30.0：分别运行 `claudex-switch agylam42 --run` 和 `claudex-switch agy --run`，在各自 OAuth 页面完成一次登录，重开核对邮箱及 `/usage`。
