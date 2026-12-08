@@ -592,6 +592,42 @@ describe("account flows (codex)", () => {
     expectWorksAs(await startRun("b"), "B");
   });
 
+  test("codex 2 refresh B while A runs (default and private), and refresh A while A runs: every session keeps working as itself", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const plain = plainCodex();
+    const runA = await startRun("a");
+    const runB = await startRun("b");
+
+    await refreshCodex("b", "B");
+    expectWorksAs(runA, "A");
+    expectWorksAs(plain, "A");
+    expectWorksAs(runB, "B");
+
+    await refreshCodex("a", "A"); // the running A session keeps its own grant
+    advanceClock(2 * 3600_000);
+    expectWorksAs(runA, "A");
+    expectWorksAs(plain, "A");
+    await runA.stop();
+    expectWorksAs(await startRun("a"), "A");
+    expectWorksAs(await startRun("b"), "B");
+  });
+
+  test("codex 4 refresh B cancelled or signed in as somebody else: B keeps its grant, default unchanged", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const runB = await startRun("b");
+
+    await expect(refreshCodex("b", "cancel")).rejects.toThrow(ExitError);
+    await expect(refreshCodex("b", "A")).rejects.toThrow(ExitError);
+
+    expectWorksAs(runB, "B");
+    expectWorksAs(await startRun("b"), "B");
+    expectWorksAs(plainCodex(), "A");
+  });
+
   test("codex 3 A running privately while the default switches: A keeps its identity", async () => {
     await addCodex("a", "A");
     await addCodex("b", "B");
@@ -629,6 +665,30 @@ describe("account flows (codex)", () => {
     expectWorksAs(await startRun("a2"), "A2");
     expectWorksAs(await startRun("a"), "A");
     expectWorksAs(plainCodex(), "A");
+  });
+
+  test("codex 5b `list` refreshes quota while `B --run` is running on the same token: the session keeps working", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const runB = await startRun("b");
+    advanceClock(2 * 3600_000); // B's access token is due for a refresh
+
+    // The usage refresh `list` runs, with the app-server replaced by the fake
+    // codex on a throw-away CODEX_HOME holding the given copy (as Codex does).
+    const reader = async (auth: unknown) => {
+      const home = mkdtempSync(join(tmpdir(), "codex-usage-"));
+      writeFileSync(join(home, "auth.json"), JSON.stringify(auth));
+      spawnSync("codex", ["__request"], { env: { ...process.env, CODEX_HOME: home } });
+      return { response: {}, refreshedAuth: JSON.parse(readFileSync(join(home, "auth.json"), "utf-8")) };
+    };
+    const { fetchCodexUsage } = await import("../src/providers/codex/usage");
+    const accountKey = `${CODEX.B.userId}::${CODEX.B.accountId}`;
+    await fetchCodexUsage(accountKey, false, reader as never);
+
+    expectWorksAs(runB, "B");
+    await runB.stop();
+    expectWorksAs(await startRun("b"), "B");
   });
 
   test("codex 5 rotation inside `A --run` while A became the default, exit, switch away and back: no dead token comes back", async () => {

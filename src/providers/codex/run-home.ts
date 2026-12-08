@@ -116,6 +116,25 @@ export async function syncCodexRunAuth(
   await saveAccountAuth(account.account_key, runAuth);
 }
 
+/**
+ * Another process (the `list` usage refresh) rotated this account's token on
+ * a copy of `original`. A run home still holding `original` belongs to a
+ * session whose refresh token is now dead: give it the rotated one, which it
+ * picks up when it re-reads auth.json. A run home that has moved on keeps its
+ * own (newer) token.
+ */
+export async function shareRotatedAuthWithRunHome(
+  accountKey: string,
+  original: CodexAuthFile,
+  rotated: CodexAuthFile,
+): Promise<void> {
+  const file = join(codexRunHome(accountKey), AUTH_FILE);
+  const runAuth = await readJson<CodexAuthFile | null>(file, null);
+  if (!runAuth || !sameAuthCredentialVersion(runAuth, original)) return;
+  await writeFile(file, JSON.stringify(normalizeAuthForCodexCli(rotated), null, 2), { mode: 0o600 });
+  await chmod(file, 0o600);
+}
+
 /** Share anything Codex created only in the run home once the run exits. */
 export async function finishCodexRunHome(
   account: CodexRegistryAccount,

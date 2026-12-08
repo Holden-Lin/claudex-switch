@@ -20,6 +20,7 @@ import {
   type CodexRateLimitsResponse,
 } from "./app-server";
 import { findAccountByKey, loadRegistry } from "./registry";
+import { shareRotatedAuthWithRunHome, syncCodexRunAuth } from "./run-home";
 
 function isFreePlan(tokens: CodexAuthTokens): boolean {
   return decodeCodexPlan(tokens) === "free";
@@ -31,6 +32,10 @@ export async function fetchCodexUsage(
   isActive: boolean,
   rateLimitsReader: typeof readCodexRateLimits = readCodexRateLimits,
 ): Promise<UsageFetchResult> {
+  // A running `--run` of this account may already have rotated its token in
+  // its run home; refreshing the older snapshot copy would fail or fork it.
+  const account = findAccountByKey(await loadRegistry(), accountKey);
+  if (account) await syncCodexRunAuth(account);
   const auth = await readAccountAuth(accountKey);
   if (!auth || auth.auth_mode !== "chatgpt" || !auth.tokens?.access_token) {
     return { usage: null, note: null };
@@ -85,6 +90,8 @@ async function persistRefreshedAuth(
   ) {
     return;
   }
+  // The refresh rotated the token every copy of `originalAuth` holds.
+  await shareRotatedAuthWithRunHome(accountKey, originalAuth, refreshedAuth);
 
   if (!isActive) {
     await saveAccountAuth(accountKey, refreshedAuth);
