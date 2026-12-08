@@ -653,18 +653,60 @@ describe("account flows (codex)", () => {
     }
   });
 
-  test("codex 3b `A --run` started while A is the default keeps A when the default switches; rotation inside it reaches plain codex after exit", async () => {
+  test("codex 3b plain `codex` and default `A --run` alive together: rotation on either side keeps both working", async () => {
     await addCodex("a", "A");
     await addCodex("b", "B");
     await use("a");
-    const runA = await startRun("a"); // A is the default at launch
-    await use("b");
+    const plain = plainCodex();
+    const runA = await startRun("a"); // A is the default: one shared login copy
+    expectWorksAs(plain, "A");
     expectWorksAs(runA, "A");
-    await use("a");
+
     advanceClock(2 * 3600_000);
-    expectWorksAs(runA, "A"); // rotates inside the session
+    expectWorksAs(runA, "A"); // the session rotates A
+    expectWorksAs(plain, "A");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(plain, "A"); // plain codex rotates A
+    expectWorksAs(runA, "A");
+
     await runA.stop();
-    expectWorksAs(plainCodex(), "A"); // the default's global copy is not left rotated out
+    expectWorksAs(plain, "A");
+    await use("b"); // folds the latest global copy of A into its snapshot
+    await use("a");
+    expectWorksAs(plain, "A");
+    expectWorksAs(await startRun("a"), "A");
+  });
+
+  test("codex 3c `use B` while default `A --run` is alive is refused; --force switches and the session follows, as warned", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const plain = plainCodex();
+    const runA = await startRun("a");
+
+    await expect(use("b")).rejects.toThrow(ExitError);
+    expectWorksAs(runA, "A");
+    expectWorksAs(plain, "A");
+    expectWorksAs(await startRun("b"), "B"); // a private run of B is unaffected
+    await use("a"); // not a switch: allowed
+
+    await use("b", { force: true });
+    expectWorksAs(plain, "B");
+    expectWorksAs(runA, "B"); // the session reads ~/.codex, as the warning said
+    await runA.stop();
+
+    await use("a"); // no session left on the default: no refusal
+    expectWorksAs(plain, "A");
+    expectWorksAs(await startRun("b"), "B");
+
+    // A launcher that died without releasing its lease does not block `use`.
+    const leases = join(homedir(), ".claudex-switch", "codex-default-sessions");
+    mkdirSync(leases, { recursive: true });
+    const stale = join(leases, "stale.json");
+    writeFileSync(stale, JSON.stringify({ alias: "a", accountKey: "x", pid: 2 ** 22 + 7, startedAt: "", cwd: "" }));
+    await use("b");
+    expect(existsSync(stale)).toBe(false);
+    expectWorksAs(plain, "B");
   });
 
   test("codex 4b refresh A signing in to the organization already saved as A2: both aliases keep their own grants", async () => {

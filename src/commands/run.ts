@@ -57,6 +57,7 @@ import {
   resolveCodexModel,
 } from "../providers/codex/config";
 import {
+  acquireCodexDefaultSessionLease,
   finishCodexRunHome,
   isDefaultCodexAccount,
   prepareCodexRunHome,
@@ -455,6 +456,7 @@ export async function runAliasSession(
   // in another project under this alias.
   let codexHome: string | undefined;
   let codexRunAccount: CodexRegistryAccount | undefined;
+  let releaseCodexDefaultLease: (() => Promise<void>) | undefined;
   if (entry.target.provider === "codex") {
     try {
       if (await repairCodexStringifiedArrays()) {
@@ -471,27 +473,26 @@ export async function runAliasSession(
       blank();
       return 1;
     }
-    // Every `--run`, the default account's too, gets its own CODEX_HOME:
-    // running on ~/.codex itself would let a later `use B` rewrite the
-    // auth.json this session reads, turning it into B (AGENTS.md, rule 5).
-    const isDefault = await isDefaultCodexAccount(reg, account);
-    try {
-      // The default account's global copy may be the freshest one.
-      if (isDefault) await syncActiveAuthSnapshot(reg);
-      codexHome = await prepareCodexRunHome(account);
-      codexRunAccount = account;
-    } catch (err) {
-      error(err instanceof Error ? err.message : String(err));
-      hint(`Run ${chalk.cyan(`claudex-switch refresh ${aliasOrName}`)} to log in again.`);
-      blank();
-      return 1;
-    }
-    if (!isDefault) {
+    if (!(await isDefaultCodexAccount(reg, account))) {
+      try {
+        codexHome = await prepareCodexRunHome(account);
+        codexRunAccount = account;
+      } catch (err) {
+        error(err instanceof Error ? err.message : String(err));
+        hint(`Run ${chalk.cyan(`claudex-switch refresh ${aliasOrName}`)} to log in again.`);
+        blank();
+        return 1;
+      }
       // The shared config keeps the default account's model.
       resolvedModel ??= resolveCodexModel(
         account.default_model,
         account.auth_mode === "apikey" ? account.api_provider?.model : null,
       );
+    } else {
+      // The default account runs on ~/.codex itself, sharing one copy of its
+      // login with plain `codex` (two copies would rotate each other out).
+      // The lease lets `use` see that this session reads the global auth.json.
+      releaseCodexDefaultLease = await acquireCodexDefaultSessionLease(entry.alias, account.account_key);
     }
     await syncCodexSessionVisibility(reg, account);
   } else if (isOpenCode && openCodeProfileId) {
@@ -706,6 +707,7 @@ export async function runAliasSession(
       settled = true;
       removeSignalHandlers();
       try {
+        await releaseCodexDefaultLease?.();
         await localLease?.release();
         await releaseOpenCode?.();
         await relayrouterSession?.close();

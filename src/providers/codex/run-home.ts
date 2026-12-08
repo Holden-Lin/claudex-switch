@@ -10,7 +10,8 @@ import {
   writeFile,
 } from "fs/promises";
 import { join } from "path";
-import { CODEX_DIR, codexRunHome } from "../../lib/paths";
+import { randomUUID } from "crypto";
+import { CLAUDEX_DIR, CODEX_DIR, codexRunHome } from "../../lib/paths";
 import { fileExists, readJson } from "../../lib/fs";
 import {
   authMatchesAccount,
@@ -20,9 +21,7 @@ import {
   readActiveAuth,
   saveAccountAuth,
   sameAuthCredentialVersion,
-  switchToAccount,
 } from "./auth";
-import { loadRegistry } from "./registry";
 import { renderCodexRunConfig } from "./config";
 import type {
   CodexAuthFile,
@@ -30,18 +29,21 @@ import type {
   CodexRegistryAccount,
 } from "../../types";
 
-// `<alias> --run` for a Codex account (default or not) runs with CODEX_HOME
-// pointed at a private directory, so `use` of another account never changes
-// what a running session reads. Only auth.json (and config.toml when the provider
-// routing differs) is private; every other entry links back into ~/.codex, so
-// sessions, history, skills, hooks and AGENTS.md stay shared.
+// `<alias> --run` for a Codex account that isn't the global default runs with
+// CODEX_HOME pointed at a private directory, so the default account in
+// ~/.codex stays selected. The default account runs on ~/.codex itself (one
+// copy of its login, shared with plain `codex`); `use` refuses to switch the
+// default under such a session unless forced (see liveCodexDefaultSessions).
+// Only auth.json (and config.toml when the provider routing differs) is
+// private; every other entry links back into ~/.codex, so sessions, history,
+// skills, hooks and AGENTS.md stay shared.
 
 const AUTH_FILE = "auth.json";
 const CONFIG_FILE = "config.toml";
 // `accounts` holds every other account's login snapshot; a run never needs it.
 const PRIVATE_ENTRIES = new Set([AUTH_FILE, CONFIG_FILE, "accounts"]);
 
-/** Whether ~/.codex currently holds this account (the global default). */
+/** The default account runs on ~/.codex itself; nothing to isolate. */
 export async function isDefaultCodexAccount(
   reg: CodexRegistry,
   account: CodexRegistryAccount,
@@ -140,25 +142,68 @@ export async function finishCodexRunHome(
   account: CodexRegistryAccount,
 ): Promise<void> {
   await syncCodexRunAuth(account);
-  await refreshDefaultAuthFromSnapshot(account);
   await linkSharedEntries(codexRunHome(account.account_key));
 }
 
-// The session rotated this account's token in its run home, so if the account
-// is still the default, the copy in ~/.codex/auth.json is now rotated out.
-// Bring the newer one in; never when the default is another account by now.
-async function refreshDefaultAuthFromSnapshot(
-  account: CodexRegistryAccount,
-): Promise<void> {
-  if (account.auth_mode !== "chatgpt") return;
-  const reg = await loadRegistry();
-  if (reg.active_account_key !== account.account_key) return;
-  const active = await readActiveAuth();
-  const snapshot = await readAccountAuth(account.account_key);
-  if (!active || !snapshot || !authMatchesAccount(active, account)) return;
-  if (sameAuthCredentialVersion(active, snapshot)) return;
-  if (!isNotOlderAuth(snapshot, active)) return;
-  await switchToAccount(account.account_key);
+/** A `--run` of the default account, which reads ~/.codex/auth.json itself. */
+export interface CodexDefaultSession {
+  alias: string;
+  accountKey: string;
+  pid: number;
+  startedAt: string;
+  cwd: string;
+}
+
+const defaultSessionsDir = (): string => join(CLAUDEX_DIR(), "codex-default-sessions");
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+// Held by the launcher for as long as Codex runs on ~/.codex, so `use` can see
+// that switching the default would change this session's account.
+export async function acquireCodexDefaultSessionLease(
+  alias: string,
+  accountKey: string,
+): Promise<() => Promise<void>> {
+  const dir = defaultSessionsDir();
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, `${process.pid}-${randomUUID()}.json`);
+  const lease: CodexDefaultSession = {
+    alias,
+    accountKey,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    cwd: process.cwd(),
+  };
+  await writeFile(file, JSON.stringify(lease, null, 2), { mode: 0o600 });
+  return async () => {
+    await unlink(file).catch(() => {});
+  };
+}
+
+/** Live default-account sessions; leases of exited launchers are removed. */
+export async function liveCodexDefaultSessions(): Promise<CodexDefaultSession[]> {
+  const dir = defaultSessionsDir();
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const live: CodexDefaultSession[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const lease = await readJson<CodexDefaultSession | null>(join(dir, name), null);
+    if (lease && typeof lease.pid === "number" && processAlive(lease.pid)) live.push(lease);
+    else await unlink(join(dir, name)).catch(() => {});
+  }
+  return live;
 }
 
 async function linkSharedEntries(home: string): Promise<void> {

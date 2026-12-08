@@ -19,7 +19,7 @@ import {
   syncActiveAuthSnapshot,
 } from "../providers/codex/auth";
 import { applyCodexApiProvider } from "../providers/codex/config";
-import { syncCodexRunAuth } from "../providers/codex/run-home";
+import { liveCodexDefaultSessions, syncCodexRunAuth } from "../providers/codex/run-home";
 import { syncCodexSessions } from "../providers/codex/sessions";
 import {
   getOpenCodeProfileData,
@@ -37,10 +37,19 @@ import {
   maskKey,
   formatProvider,
   info,
+  warn,
 } from "../lib/ui";
 import type { AliasEntry, CodexRegistry, CodexRegistryAccount } from "../types";
 
-export async function use(aliasOrName: string): Promise<AliasEntry> {
+export interface UseOptions {
+  /** Switch Codex even while default-account `--run` sessions read ~/.codex. */
+  force?: boolean;
+}
+
+export async function use(
+  aliasOrName: string,
+  options: UseOptions = {},
+): Promise<AliasEntry> {
   blank();
 
   const aliasReg = await loadAliases();
@@ -60,7 +69,7 @@ export async function use(aliasOrName: string): Promise<AliasEntry> {
       await switchClaude(entry.alias, entry.target.profileName);
       break;
     case "codex":
-      await switchCodex(entry.alias, entry.target.accountKey);
+      await switchCodex(entry.alias, entry.target.accountKey, options.force === true);
       break;
     case "opencode":
       await switchOpenCode(entry.alias, entry.target.profileId);
@@ -142,6 +151,7 @@ async function switchClaude(
 async function switchCodex(
   alias: string,
   accountKey: string,
+  force: boolean,
 ): Promise<void> {
   const reg = await loadRegistry();
   const account = findAccountByKey(reg, accountKey);
@@ -153,6 +163,34 @@ async function switchCodex(
     hint("The account may have been removed by codex-auth.");
     blank();
     process.exit(1);
+  }
+
+  // A `--run` of the default account reads ~/.codex/auth.json itself, so
+  // switching the default would swap the account under that session.
+  const holders =
+    reg.active_account_key && reg.active_account_key !== accountKey
+      ? await liveCodexDefaultSessions()
+      : [];
+  if (holders.length > 0) {
+    const lines = holders.map(
+      (s) =>
+        `    ${chalk.bold(s.alias)}  pid ${s.pid}  started ${s.startedAt}  ${chalk.dim(s.cwd)}`,
+    );
+    if (!force) {
+      error(
+        `Not switching: ${holders.length === 1 ? "this Codex session runs" : "these Codex sessions run"} on the current default account and would become ${alias}:`,
+      );
+      for (const line of lines) console.log(line);
+      hint(
+        `Exit ${holders.length === 1 ? "it" : "them"} and rerun ${chalk.cyan(`claudex-switch use ${alias}`)}, or switch anyway with ${chalk.cyan(`claudex-switch use ${alias} --force`)}`,
+      );
+      blank();
+      process.exit(1);
+    }
+    warn(
+      `${holders.length === 1 ? "This Codex session" : "These Codex sessions"} will run as ${alias} from now on:`,
+    );
+    for (const line of lines) console.log(line);
   }
 
   try {
