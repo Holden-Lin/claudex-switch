@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "child_process";
 import { mkdir, readFile, writeFile } from "fs/promises";
@@ -18,7 +18,7 @@ import {
 import { ACTIVITY_CACHE_FILE, OPENCODE_GLOBAL_DATA_DIR } from "../src/lib/paths";
 import { resetTestHome, TEST_HOME } from "./helpers";
 
-const NOW = Date.now();
+const NOW = Date.UTC(2026, 10, 15, 12);
 const TODAY = localDay(NOW);
 const YESTERDAY = localDay(NOW - 86_400_000);
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -88,8 +88,19 @@ async function writeFixtures(): Promise<void> {
 }
 
 describe("activity trend", () => {
+  const originalTimezone = process.env.TZ;
+
   beforeEach(async () => {
+    // Bun's test clock uses UTC; git otherwise uses the host's local zone.
+    process.env.TZ = "UTC";
+    setSystemTime(NOW);
     await resetTestHome();
+  });
+
+  afterEach(() => {
+    setSystemTime();
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
   });
 
   test("sums tokens from all three tools and the user's committed source lines per day", async () => {

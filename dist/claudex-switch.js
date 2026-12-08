@@ -1564,17 +1564,17 @@ var require_lib = __commonJS(function(exports, module) {
 
 // src/providers/claude/profiles.ts
 import {
-  chmod as chmod4,
+  chmod as chmod5,
   copyFile,
   lstat,
-  mkdir as mkdir4,
-  readdir as readdir4,
+  mkdir as mkdir6,
+  readdir as readdir6,
   readlink,
-  rm as rm3,
+  rm as rm5,
   symlink,
   unlink as unlink2
 } from "fs/promises";
-import { join as join8 } from "path";
+import { join as join10 } from "path";
 
 // src/lib/paths.ts
 import { homedir } from "os";
@@ -1743,6 +1743,9 @@ function openCodeProfileV2ModelInventoryFile(profileId) {
 function openCodeProfileV2CredentialStateFile(profileId) {
   return join(openCodeProfileV2RuntimeDir(profileId), "credentials.json");
 }
+function openCodeProfileV2SessionsDir(profileId) {
+  return join(openCodeProfileV2RuntimeDir(profileId), "sessions");
+}
 function openCodeProfileAuthFile(profileId) {
   return join(openCodeProfileDataHome(profileId), "opencode", "auth.json");
 }
@@ -1895,12 +1898,6 @@ async function deleteCredentials(path = CREDENTIALS_FILE()) {
     return deleteKeychain();
   }
   await deleteJsonFile(path);
-}
-async function copyCredentials(from, to) {
-  const creds = await readCredentials(from);
-  if (!creds)
-    throw new Error(`No credentials found at ${from}`);
-  await writeCredentials(creds, to);
 }
 async function readIsolatedCredentials(dir) {
   if (keychainEnabled()) {
@@ -2364,19 +2361,19 @@ import { spawn, spawnSync as spawnSync5 } from "child_process";
 import { realpathSync } from "fs";
 import {
   chmod as chmod3,
-  mkdir as mkdir3,
-  readFile as readFile4,
-  readdir as readdir3,
+  mkdir as mkdir4,
+  readFile as readFile5,
+  readdir as readdir4,
   rename as rename2,
-  rm as rm2,
+  rm as rm3,
   rmdir,
-  stat as stat2,
-  writeFile as writeFile3
+  stat as stat3,
+  writeFile as writeFile4
 } from "fs/promises";
 import { createServer as createServer3 } from "net";
 import { platform as platform4 } from "os";
-import { basename as basename2, dirname as dirname3, join as join7, resolve as resolve3 } from "path";
-import { createHash as createHash6, randomBytes as randomBytes4, randomUUID as randomUUID3 } from "crypto";
+import { basename as basename2, dirname as dirname4, join as join8, resolve as resolve3 } from "path";
+import { createHash as createHash6, randomBytes as randomBytes4, randomUUID as randomUUID4 } from "crypto";
 
 // src/lib/browser.ts
 import { spawnSync as spawnSync3 } from "child_process";
@@ -7863,12 +7860,115 @@ var WorkBuddyAuthPlugin = makePlugin(SITES.workbuddy);
 var WorkBuddyAIAuthPlugin = makePlugin(SITES["workbuddy-ai"]);
 
 // src/providers/subscription-plugins/index.ts
-import { createHash as createHash5, randomUUID as randomUUID2, timingSafeEqual } from "node:crypto";
-import { chmod as chmod2, mkdir as mkdir2, readFile as readFile3, rename, unlink, writeFile as writeFile2 } from "node:fs/promises";
+import { createHash as createHash5, randomUUID as randomUUID3, timingSafeEqual } from "node:crypto";
+import { readFileSync as readFileSync2 } from "node:fs";
+import { chmod as chmod2, mkdir as mkdir3, readFile as readFile4, rename, unlink, writeFile as writeFile3 } from "node:fs/promises";
 import { createServer as createServer2 } from "node:http";
-import { join as join6, resolve as resolve2 } from "node:path";
+import { homedir as homedir4 } from "node:os";
+import { dirname as dirname3, join as join7, resolve as resolve2 } from "node:path";
 import { Readable as Readable2 } from "node:stream";
 import { pipeline as pipeline2 } from "node:stream/promises";
+
+// src/providers/opencode/lock.ts
+import { randomUUID as randomUUID2 } from "crypto";
+import { mkdir as mkdir2, open as open2, readdir as readdir3, readFile as readFile3, rm as rm2, stat as stat2, writeFile as writeFile2 } from "fs/promises";
+import { join as join6 } from "path";
+async function acquireProfileLock(lockPath, resourceName, timeoutMs = 1e4, product = "OpenCode") {
+  const timeoutAt = Date.now() + timeoutMs;
+  const token = randomUUID2();
+  while (Date.now() < timeoutAt) {
+    try {
+      const handle = await open2(lockPath, "wx", 384);
+      await handle.writeFile(JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }));
+      await handle.close();
+      return async () => {
+        try {
+          const current = JSON.parse(await readFile3(lockPath, "utf8"));
+          if (current.token === token)
+            await rm2(lockPath, { force: true });
+        } catch {}
+      };
+    } catch (error) {
+      if (error.code !== "EEXIST") {
+        throw new Error(`Could not lock this alias's private ${product} ${resourceName}.`);
+      }
+    }
+    try {
+      const owner = JSON.parse(await readFile3(lockPath, "utf8"));
+      if (typeof owner.pid === "number" && Number.isInteger(owner.pid)) {
+        try {
+          process.kill(owner.pid, 0);
+        } catch (error) {
+          if (error.code === "ESRCH") {
+            await rm2(lockPath, { force: true });
+            continue;
+          }
+        }
+      } else {
+        const age = Date.now() - (await stat2(lockPath)).mtimeMs;
+        if (age > 30000) {
+          await rm2(lockPath, { force: true });
+          continue;
+        }
+      }
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Timed out waiting for this alias's private ${product} ${resourceName} lock.`);
+}
+async function acquireSessionLease(directory) {
+  await mkdir2(directory, { recursive: true, mode: 448 });
+  const leasePath = join6(directory, `${randomUUID2()}.json`);
+  await writeFile2(leasePath, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), {
+    mode: 384,
+    flag: "wx"
+  });
+  return async () => {
+    await rm2(leasePath, { force: true });
+  };
+}
+async function hasLiveSessionLeases(directory) {
+  let names;
+  try {
+    names = await readdir3(directory);
+  } catch {
+    return false;
+  }
+  let live = false;
+  for (const name of names) {
+    if (!name.endsWith(".json"))
+      continue;
+    const leasePath = join6(directory, name);
+    try {
+      const owner = JSON.parse(await readFile3(leasePath, "utf8"));
+      if (typeof owner.pid === "number" && Number.isInteger(owner.pid) && owner.pid > 0) {
+        try {
+          process.kill(owner.pid, 0);
+          live = true;
+          continue;
+        } catch (error) {
+          if (error.code !== "ESRCH") {
+            live = true;
+            continue;
+          }
+        }
+      }
+    } catch {
+      try {
+        if (Date.now() - (await stat2(leasePath)).mtimeMs < 30000) {
+          live = true;
+          continue;
+        }
+      } catch {
+        continue;
+      }
+    }
+    await rm2(leasePath, { force: true });
+  }
+  return live;
+}
+
+// src/providers/subscription-plugins/index.ts
 var FACTORIES = { cursor: CursorAuthPlugin, workbuddy: WorkBuddyAuthPlugin, "workbuddy-ai": WorkBuddyAIAuthPlugin };
 var writes = new Map;
 var contexts = new Map;
@@ -7885,12 +7985,12 @@ function visibleSubscriptionModels(catalog, upstream) {
   return catalog.filter(({ id }) => !id.endsWith("-sg") || !ids.has(id.slice(0, -3)));
 }
 function authPath(directory) {
-  return join6(resolve2(directory), SUBSCRIPTION_AUTH_FILE);
+  return join7(resolve2(directory), SUBSCRIPTION_AUTH_FILE);
 }
 async function readAuthFile(file, upstream) {
   let text;
   try {
-    text = await readFile3(file, "utf8");
+    text = await readFile4(file, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return;
@@ -7912,25 +8012,44 @@ async function readSubscriptionAuth(directory, upstream) {
   await writes.get(file);
   return readAuthFile(file, upstream);
 }
+var AUTH_LOCK_TIMEOUT_MS = 45000;
+var BASIS = Symbol("claudex.basis");
+var basisOf = (auth) => auth[BASIS];
+var renewingHere = new Set;
+async function withAuthLock(file, action) {
+  await mkdir3(dirname3(file), { recursive: true, mode: 448 });
+  const release = await acquireProfileLock(`${file}.lock`, "subscription login", AUTH_LOCK_TIMEOUT_MS, "subscription");
+  try {
+    return await action();
+  } finally {
+    await release();
+  }
+}
+async function writeAuthFile(file, upstream, auth) {
+  await mkdir3(dirname3(file), { recursive: true, mode: 448 });
+  const temporary = `${file}.${process.pid}.${randomUUID3()}.tmp`;
+  try {
+    await writeFile3(temporary, JSON.stringify({ version: 1, upstream, auth: { ...auth, type: "oauth" } }, null, 2) + `
+`, { mode: 384 });
+    await rename(temporary, file);
+    await chmod2(file, 384);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+}
 async function saveAuth(directory, upstream, update, replace = false) {
   const file = authPath(directory);
+  if (!replace && renewingHere.has(file))
+    return;
   const previous = writes.get(file) ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(async () => {
+  const next = previous.catch(() => {}).then(() => withAuthLock(file, async () => {
     const old = replace ? undefined : await readAuthFile(file, upstream);
     if (!replace && old?.source === "desktop")
       return;
-    const auth = { ...old, ...update, type: "oauth" };
-    await mkdir2(resolve2(directory), { recursive: true, mode: 448 });
-    const temporary = `${file}.${process.pid}.${randomUUID2()}.tmp`;
-    try {
-      await writeFile2(temporary, JSON.stringify({ version: 1, upstream, auth }, null, 2) + `
-`, { mode: 384 });
-      await rename(temporary, file);
-      await chmod2(file, 384);
-    } finally {
-      await unlink(temporary).catch(() => {});
-    }
-  });
+    if (!replace && old && typeof basisOf(update) === "string" && basisOf(update) !== old.refresh)
+      return;
+    await writeAuthFile(file, upstream, { ...old, ...update, type: "oauth" });
+  }));
   writes.set(file, next);
   try {
     await next;
@@ -7938,6 +8057,56 @@ async function saveAuth(directory, upstream, update, replace = false) {
     if (writes.get(file) === next)
       writes.delete(file);
   }
+}
+function renewalDue(plugin, auth) {
+  return !!plugin.auth.refresh && auth.source !== "desktop" && !!auth.access && !!auth.refresh && typeof auth.expires === "number" && auth.expires > 0 && Date.now() >= auth.expires - (plugin.auth.refreshLead ?? 0);
+}
+function desktopAccountUid(upstream) {
+  if (upstream !== "workbuddy" && upstream !== "workbuddy-ai")
+    return;
+  const home = homedir4();
+  const base = process.platform === "darwin" ? join7(home, "Library", "Application Support", "CodeBuddyExtension") : process.platform === "win32" ? join7(home, "AppData", "Local", "CodeBuddyExtension") : join7(home, ".local", "share", "CodeBuddyExtension");
+  const file = join7(base, "Data", "Public", "auth", upstream === "workbuddy" ? "workbuddy-desktop.info" : "workbuddy-desktop-ai.info");
+  try {
+    const uid = JSON.parse(readFileSync2(file, "utf8"))?.account?.uid;
+    return typeof uid === "string" || typeof uid === "number" ? String(uid) : undefined;
+  } catch {
+    return;
+  }
+}
+async function currentAuth(directory, upstream, plugin) {
+  const file = authPath(directory);
+  const tagged = (auth) => auth && Object.assign({ ...auth }, { [BASIS]: auth.refresh });
+  const auth = await readSubscriptionAuth(directory, upstream);
+  if (auth && followsCursorAgent(upstream, auth)) {
+    throw new Error("This Cursor alias follows cursor-agent's sign-in, which can switch to another account; run claudex-switch refresh <alias> --cliproxy claudecode and use the browser sign-in.");
+  }
+  if (auth?.source === "desktop") {
+    const uid = desktopAccountUid(upstream);
+    if (uid !== undefined && uid !== String(auth.uid ?? "")) {
+      throw new Error("The desktop app is now signed in to a different account than this alias; sign in to the alias's account there, or refresh the alias.");
+    }
+  }
+  if (!auth || !renewalDue(plugin, auth))
+    return tagged(auth);
+  return withAuthLock(file, async () => {
+    const current = await readAuthFile(file, upstream);
+    if (!current || !renewalDue(plugin, current))
+      return tagged(current);
+    renewingHere.add(file);
+    try {
+      const changed = await plugin.auth.refresh(current);
+      if (!changed)
+        return tagged(current);
+      const renewed = { ...current, ...changed, type: "oauth" };
+      await writeAuthFile(file, upstream, renewed);
+      return tagged(renewed);
+    } catch {
+      return tagged(current);
+    } finally {
+      renewingHere.delete(file);
+    }
+  });
 }
 async function context(directory, upstream, options) {
   const key = `${resolve2(directory)}
@@ -7957,7 +8126,7 @@ ${upstream}`;
     return {
       plugin,
       provider: { ...config.provider[upstream], id: upstream, models: config.provider[upstream]?.models ?? {} },
-      getAuth: () => readSubscriptionAuth(directory, upstream)
+      getAuth: () => currentAuth(directory, upstream, plugin)
     };
   };
   if (options.pluginFactory)
@@ -7973,9 +8142,15 @@ ${upstream}`;
   }
   return pending;
 }
+function followsCursorAgent(upstream, value) {
+  return upstream === "cursor" && (value.refresh === "cursor-agent" || /cursor-agent/i.test(value.label ?? ""));
+}
+function loginMethods(plugin, upstream) {
+  return plugin.auth.methods.filter((method) => method.type === "oauth" && method.authorize && !followsCursorAgent(upstream, method));
+}
 async function subscriptionLoginMethods(directory, upstream, options = {}) {
   const { plugin } = await context(directory, upstream, options);
-  return plugin.auth.methods.filter((method) => method.type === "oauth" && method.authorize).map(({ label }) => ({ label: /desktop|cursor-agent/i.test(label) ? `${label} (follows the app account)` : label }));
+  return loginMethods(plugin, upstream).map(({ label }) => ({ label: /desktop/i.test(label) ? `${label} (follows the app account)` : label }));
 }
 function identity(upstream, auth) {
   let subject;
@@ -7993,11 +8168,13 @@ ${account}`).digest("hex");
 }
 async function loginSubscriptionPlugin(directory, upstream, methodIndex, notify, options = {}) {
   const { plugin } = await context(directory, upstream, options);
-  const methods = plugin.auth.methods.filter((method) => method.type === "oauth" && method.authorize);
+  const methods = loginMethods(plugin, upstream);
   const method = Number.isInteger(methodIndex) ? methods[methodIndex] : undefined;
   if (!method?.authorize)
     throw new Error("Unknown subscription login method.");
-  if (/desktop|cursor-agent/i.test(method.label))
+  if (/desktop/i.test(method.label) && upstream !== "cursor") {
+    notify("This login uses the account currently signed in to the desktop app. If the app later switches to another account, this alias refuses requests until the app is back on this one.");
+  } else if (/desktop/i.test(method.label))
     notify("This login follows the account currently signed in to the native app, including later account switches.");
   const authorization = await method.authorize();
   if (authorization.instructions)
@@ -8015,6 +8192,8 @@ async function loginSubscriptionPlugin(directory, upstream, methodIndex, notify,
     throw new Error(result.error || "Subscription sign-in failed.");
   const { type: _type, error: _error, ...fields } = result;
   const auth = { ...fields, type: "oauth" };
+  if (followsCursorAgent(upstream, auth))
+    throw new Error("Cursor sign-in returned a reference to cursor-agent's account instead of its own login; use the browser sign-in.");
   if (auth.source === "desktop") {
     auth.access = "";
     auth.refresh = "";
@@ -8027,7 +8206,7 @@ async function loginSubscriptionPlugin(directory, upstream, methodIndex, notify,
 async function hasSubscriptionLogin(directory, upstream) {
   try {
     const auth = await readSubscriptionAuth(directory, upstream);
-    return !!auth && (!!auth.access || auth.source === "desktop" || upstream === "cursor" && auth.refresh === "cursor-agent");
+    return !!auth && !followsCursorAgent(upstream, auth) && (!!auth.access || auth.source === "desktop");
   } catch {
     return false;
   }
@@ -8319,7 +8498,7 @@ function collectedChat(sse) {
     }
   }
   return json(200, {
-    id: head.id ?? `chatcmpl-${randomUUID2()}`,
+    id: head.id ?? `chatcmpl-${randomUUID3()}`,
     object: "chat.completion",
     created: head.created ?? Math.floor(Date.now() / 1000),
     model: head.model,
@@ -10535,21 +10714,21 @@ function profilePaths(profileId) {
   };
 }
 async function mkdirPrivate(path) {
-  await mkdir3(path, { recursive: true, mode: 448 });
+  await mkdir4(path, { recursive: true, mode: 448 });
   try {
     await chmod3(path, 448);
   } catch {}
 }
 async function writePrivate(path, data) {
   assertTestWriteTarget(path);
-  await writeFile3(path, data, { mode: 384 });
+  await writeFile4(path, data, { mode: 384 });
   try {
     await chmod3(path, 384);
   } catch {}
 }
 async function writePrivateOnce(path, data) {
   try {
-    await writeFile3(path, data, { mode: 384, flag: "wx" });
+    await writeFile4(path, data, { mode: 384, flag: "wx" });
     try {
       await chmod3(path, 384);
     } catch {}
@@ -10712,7 +10891,7 @@ function renderRuntimeConfig(authDir, managed, port) {
 }
 var GATEWAY_ALIAS_BLOCK = /^oauth-model-alias:\n(?: {2}.*\n)*/m;
 async function configuredAntigravityGatewayAliases(profileId) {
-  const raw = await readFile4(profilePaths(profileId).configFile, "utf-8").catch(() => "");
+  const raw = await readFile5(profilePaths(profileId).configFile, "utf-8").catch(() => "");
   const block = raw.match(GATEWAY_ALIAS_BLOCK)?.[0] ?? "";
   return [...block.matchAll(/^ {6}alias: (.+)$/gm)].map((match) => JSON.parse(match[1]));
 }
@@ -10757,7 +10936,7 @@ function renderOpenCodeGoUpstream(managed) {
   return lines;
 }
 function createManagedCLIProxyAPIProfileId() {
-  return randomUUID3();
+  return randomUUID4();
 }
 async function initializeManagedCLIProxyAPI(profileId, setup = { upstream: "codex" }) {
   const paths = profilePaths(profileId);
@@ -10790,7 +10969,7 @@ async function readManagedCLIProxyAPIUpstream(profileId) {
 }
 async function readManagedEnv(profileId) {
   const paths = profilePaths(profileId);
-  const content = await readFile4(paths.envFile, "utf-8");
+  const content = await readFile5(paths.envFile, "utf-8");
   return parseManagedEnv(content);
 }
 async function readExistingManagedEnv(profileId) {
@@ -10814,7 +10993,7 @@ async function isExpectedRuntimeConfig(paths, state, managed) {
   if (!managed)
     return false;
   try {
-    const raw = await readFile4(paths.configFile, "utf-8");
+    const raw = await readFile5(paths.configFile, "utf-8");
     const configuredPort = raw.match(/^port:\s*(\d+)\s*$/m)?.[1];
     const port = state?.port ?? Number(configuredPort);
     if (!Number.isInteger(port) || port < 1 || port > 65535)
@@ -10833,7 +11012,7 @@ async function refreshAntigravityGatewayAliases(profileId, managed, runtime) {
   const paths = profilePaths(profileId);
   let raw;
   try {
-    raw = await readFile4(paths.configFile, "utf-8");
+    raw = await readFile5(paths.configFile, "utf-8");
   } catch {
     return false;
   }
@@ -11132,7 +11311,7 @@ async function probeManagedCLIProxyAPILive(runtime, model) {
         ...credentialHeaders(runtime.apiKey),
         "content-type": "application/json",
         "anthropic-version": "2023-06-01",
-        "X-Claude-Code-Session-Id": randomUUID3()
+        "X-Claude-Code-Session-Id": randomUUID4()
       },
       body: JSON.stringify({
         model,
@@ -11204,7 +11383,7 @@ function isPidAlive(pid) {
 async function processCommandLine(pid) {
   if (process.platform === "linux") {
     try {
-      return (await readFile4(`/proc/${pid}/cmdline`, "utf-8")).replaceAll("\x00", " ");
+      return (await readFile5(`/proc/${pid}/cmdline`, "utf-8")).replaceAll("\x00", " ");
     } catch {
       return null;
     }
@@ -11243,22 +11422,22 @@ async function writeState(profileId, state) {
 }
 async function withLock(lock, action) {
   const until = Date.now() + LOCK_TIMEOUT_MS;
-  const token = randomUUID3();
+  const token = randomUUID4();
   let createdAt = 0;
-  await mkdirPrivate(dirname3(lock));
+  await mkdirPrivate(dirname4(lock));
   for (;; ) {
     try {
-      await mkdir3(lock, { mode: 448 });
+      await mkdir4(lock, { mode: 448 });
       createdAt = Date.now();
       try {
-        await writePrivateJson(join7(lock, "owner.json"), {
+        await writePrivateJson(join8(lock, "owner.json"), {
           pid: process.pid,
           token,
           createdAt,
           heartbeatAt: createdAt
         });
       } catch (err) {
-        await rm2(lock, { recursive: true, force: true });
+        await rm3(lock, { recursive: true, force: true });
         throw err;
       }
       break;
@@ -11267,7 +11446,7 @@ async function withLock(lock, action) {
       if (code !== "EEXIST")
         throw err;
       if (await canReclaimLock(lock)) {
-        await rm2(lock, { recursive: true, force: true });
+        await rm3(lock, { recursive: true, force: true });
         continue;
       }
       if (Date.now() >= until) {
@@ -11288,10 +11467,10 @@ async function withLock(lock, action) {
 }
 async function refreshOwnedLock(lock, token, createdAt) {
   try {
-    const owner = await readJson(join7(lock, "owner.json"), null);
+    const owner = await readJson(join8(lock, "owner.json"), null);
     if (owner?.token !== token || owner.pid !== process.pid)
       return;
-    await writePrivateJson(join7(lock, "owner.json"), {
+    await writePrivateJson(join8(lock, "owner.json"), {
       pid: process.pid,
       token,
       createdAt,
@@ -11301,19 +11480,19 @@ async function refreshOwnedLock(lock, token, createdAt) {
 }
 async function removeLockIfOwned(lock, token) {
   try {
-    const owner = await readJson(join7(lock, "owner.json"), null);
+    const owner = await readJson(join8(lock, "owner.json"), null);
     if (owner?.token !== token || owner.pid !== process.pid)
       return;
-    await rm2(lock, { recursive: true, force: true });
+    await rm3(lock, { recursive: true, force: true });
   } catch {}
 }
 async function canReclaimLock(lock) {
-  const owner = await readJson(join7(lock, "owner.json"), null);
+  const owner = await readJson(join8(lock, "owner.json"), null);
   if (owner && Number.isInteger(owner.pid) && owner.pid > 0) {
     return !isPidAlive(owner.pid);
   }
   try {
-    const lockStat = await stat2(lock);
+    const lockStat = await stat3(lock);
     return Date.now() - lockStat.mtimeMs > ORPHAN_LOCK_GRACE_MS;
   } catch {
     return false;
@@ -11454,7 +11633,7 @@ async function ensureManagedCLIProxyAPIUnlocked(profile) {
     if (alive) {
       throw new Error("Refusing to replace CLIProxyAPI state because its PID is not a verified managed process.");
     }
-    await rm2(paths.stateFile, { force: true });
+    await rm3(paths.stateFile, { force: true });
   }
   if (isSubscriptionUpstream(managed.upstream)) {
     await refreshManagedSubscriptionModels(profile.profileId);
@@ -11511,7 +11690,7 @@ async function managedCLIProxyAPIHasActiveLeases(profileId) {
   const paths = profilePaths(profileId);
   let entries;
   try {
-    entries = await readdir3(paths.sessionsDir, { withFileTypes: true });
+    entries = await readdir4(paths.sessionsDir, { withFileTypes: true });
   } catch {
     return false;
   }
@@ -11519,13 +11698,13 @@ async function managedCLIProxyAPIHasActiveLeases(profileId) {
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.endsWith(".json"))
       continue;
-    const leasePath = join7(paths.sessionsDir, entry.name);
+    const leasePath = join8(paths.sessionsDir, entry.name);
     const lease = await readJson(leasePath, null);
     if (lease && Number.isInteger(lease.pid) && isPidAlive(lease.pid)) {
       active = true;
       continue;
     }
-    await rm2(leasePath, { force: true });
+    await rm3(leasePath, { force: true });
   }
   return active;
 }
@@ -11538,14 +11717,14 @@ async function acquireManagedCLIProxyAPILease(profile) {
       throw new Error(`No valid ${CLI_PROXY_API_UPSTREAMS[managed.upstream].label} login is available. Run \`claudex-switch refresh <alias>\` before starting Claude Code.`);
     }
     await mkdirPrivate(paths.sessionsDir);
-    const leasePath = join7(paths.sessionsDir, `${randomUUID3()}.json`);
+    const leasePath = join8(paths.sessionsDir, `${randomUUID4()}.json`);
     await writePrivateJson(leasePath, {
       pid: process.pid,
       createdAt: Date.now()
     });
     return {
       async release() {
-        await rm2(leasePath, { force: true });
+        await rm3(leasePath, { force: true });
       }
     };
   });
@@ -11553,13 +11732,13 @@ async function acquireManagedCLIProxyAPILease(profile) {
 async function authFiles(path) {
   let entries;
   try {
-    entries = await readdir3(path, { withFileTypes: true });
+    entries = await readdir4(path, { withFileTypes: true });
   } catch {
     return [];
   }
   const result = [];
   for (const entry of entries) {
-    const child = join7(path, entry.name);
+    const child = join8(path, entry.name);
     if (entry.isDirectory()) {
       result.push(...await authFiles(child));
       continue;
@@ -11567,7 +11746,7 @@ async function authFiles(path) {
     if (!entry.isFile() || !entry.name.endsWith(".json"))
       continue;
     try {
-      if ((await stat2(child)).size > 0)
+      if ((await stat3(child)).size > 0)
         result.push(child);
     } catch {}
   }
@@ -11604,7 +11783,7 @@ async function readSingleAuthFile(authDir, authType) {
   if (files.length !== 1)
     return null;
   try {
-    const parsed = JSON.parse(await readFile4(files[0], "utf-8"));
+    const parsed = JSON.parse(await readFile5(files[0], "utf-8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
       return null;
     const auth = parsed;
@@ -11673,7 +11852,7 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
         throw new Error("End this account's Claude Code sessions before refreshing its login.");
       }
       await stopManagedCLIProxyAPIUnlocked(profile);
-      const staging = join7(paths.dir, `.login-${randomUUID3()}`);
+      const staging = join8(paths.dir, `.login-${randomUUID4()}`);
       await mkdirPrivate(staging);
       try {
         const methods = (await subscriptionLoginMethods(staging, upstream)).map(({ label }, value) => ({ name: label, value })).filter(({ name }) => !options.browserOnly || /browser/i.test(name));
@@ -11684,10 +11863,10 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
         if (expectedIdentity && identity !== expectedIdentity) {
           return { success: false, identity: null, identityMismatch: true };
         }
-        await rename2(join7(staging, SUBSCRIPTION_AUTH_FILE), join7(paths.dir, SUBSCRIPTION_AUTH_FILE));
+        await rename2(join8(staging, SUBSCRIPTION_AUTH_FILE), join8(paths.dir, SUBSCRIPTION_AUTH_FILE));
         return { success: true, identity, identityMismatch: false };
       } finally {
-        await rm2(staging, { recursive: true, force: true });
+        await rm3(staging, { recursive: true, force: true });
       }
     });
   }
@@ -11699,8 +11878,8 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
     if (await managedCLIProxyAPIHasActiveLeases(profile.profileId)) {
       throw new Error("A Claude Code session launched by claudex-switch is still using this local provider proxy account. End it before refreshing the login.");
     }
-    const stagingAuthDir = join7(paths.dir, `.login-${randomUUID3()}`);
-    const loginConfig = join7(paths.dir, "login-runtime.yaml");
+    const stagingAuthDir = join8(paths.dir, `.login-${randomUUID4()}`);
+    const loginConfig = join8(paths.dir, "login-runtime.yaml");
     const apiPort = await findAvailablePort();
     if (callbackPort && !await portIsAvailable(callbackPort)) {
       throw new Error(`${spec.label} OAuth needs localhost:${callbackPort}, but that callback port is already in use. Stop the process using it and retry.`);
@@ -11735,7 +11914,7 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
         };
       }
       await stopManagedCLIProxyAPIUnlocked(profile);
-      const backup = join7(paths.dir, `.auth-backup-${randomUUID3()}`);
+      const backup = join8(paths.dir, `.auth-backup-${randomUUID4()}`);
       let movedCurrent = false;
       try {
         if (await fileExists(paths.authDir)) {
@@ -11744,7 +11923,7 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
         }
         await rename2(stagingAuthDir, paths.authDir);
         if (movedCurrent)
-          await rm2(backup, { recursive: true, force: true });
+          await rm3(backup, { recursive: true, force: true });
       } catch (err) {
         if (movedCurrent && !await fileExists(paths.authDir)) {
           try {
@@ -11756,8 +11935,8 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
       return { success: true, identity: staged.identity, identityMismatch: false };
     } finally {
       cleanupOpenShimDir(shimDir);
-      await rm2(stagingAuthDir, { recursive: true, force: true });
-      await rm2(loginConfig, { force: true });
+      await rm3(stagingAuthDir, { recursive: true, force: true });
+      await rm3(loginConfig, { force: true });
     }
   }));
 }
@@ -11818,7 +11997,7 @@ async function stopManagedCLIProxyAPIUnlocked(profile) {
   if (!state)
     return false;
   if (!isPidAlive(state.pid)) {
-    await rm2(paths.stateFile, { force: true });
+    await rm3(paths.stateFile, { force: true });
     return false;
   }
   if (state.binaryPath !== profile.binaryPath || state.configPath !== paths.configFile || !await isOwnedProcess(state)) {
@@ -11832,7 +12011,7 @@ async function stopManagedCLIProxyAPIUnlocked(profile) {
   if (!await waitForProcessExit(state.pid)) {
     throw new Error("Managed CLIProxyAPI did not stop in time; it was left intact and the profile was not removed.");
   }
-  await rm2(paths.stateFile, { force: true });
+  await rm3(paths.stateFile, { force: true });
   return true;
 }
 async function stopManagedCLIProxyAPI(profile) {
@@ -11870,15 +12049,15 @@ async function purgeManagedCLIProxyAPI(profile) {
     return;
   await withStartupLock(profile.profileId, async () => {
     await stopManagedCLIProxyAPIUnlocked(profile);
-    await rm2(paths.dir, { recursive: true, force: true });
+    await rm3(paths.dir, { recursive: true, force: true });
   });
 }
 async function cleanupFailedManagedCLIProxyAPI(profileId) {
   assertProfileId(profileId);
   const paths = profilePaths(profileId);
-  await rm2(paths.dir, { recursive: true, force: true });
+  await rm3(paths.dir, { recursive: true, force: true });
   try {
-    await rmdir(dirname3(paths.lock));
+    await rmdir(dirname4(paths.lock));
   } catch {}
 }
 function commandWorks(command) {
@@ -11926,6 +12105,77 @@ async function installCLIProxyAPIWithHomebrew(spawnCommand = spawn) {
   return exitCode === 0;
 }
 
+// src/providers/cliproxyapi/native-antigravity.ts
+import { randomUUID as randomUUID5 } from "node:crypto";
+import { chmod as chmod4, mkdir as mkdir5, readdir as readdir5, readFile as readFile6, rename as rename3, rm as rm4 } from "node:fs/promises";
+import { dirname as dirname5, join as join9 } from "node:path";
+var NATIVE_AGY_TOKEN_FILE = "antigravity-oauth-token";
+async function prepareNativeAntigravity(profileName, directory = join9(claudeProfileDir(profileName), "agy-native")) {
+  await mkdir5(directory, { recursive: true, mode: 448 });
+  if (process.platform !== "win32")
+    await chmod4(directory, 448);
+  const env = {
+    ...process.env,
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1"
+  };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("AGY_LLM_GATEWAY_"))
+      delete env[key];
+  }
+  delete env.AGY_ADC_AUTH;
+  return {
+    args: ["--gemini_dir", directory, "--app_data_dir", "antigravity-cli"],
+    env,
+    tokenFile: join9(directory, "antigravity-cli", NATIVE_AGY_TOKEN_FILE)
+  };
+}
+async function readNativeAntigravityAccount(tokenFile) {
+  try {
+    const email = JSON.parse(await readFile6(tokenFile, "utf8")).id_token_email;
+    return typeof email === "string" && email.trim() ? email.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+async function commitNativeAntigravityToken(stagedTokenFile, liveTokenFile) {
+  await mkdir5(dirname5(liveTokenFile), { recursive: true, mode: 448 });
+  if (process.platform !== "win32")
+    await chmod4(stagedTokenFile, 384);
+  await rename3(stagedTokenFile, liveTokenFile);
+}
+var nativeSessionsDir = (profileName) => join9(claudeProfileDir(profileName), "agy-native-sessions");
+async function acquireNativeAntigravityLease(profileName) {
+  const directory = nativeSessionsDir(profileName);
+  await mkdir5(directory, { recursive: true, mode: 448 });
+  const leasePath = join9(directory, `${randomUUID5()}.json`);
+  await writeJsonSecure(leasePath, { pid: process.pid, createdAt: Date.now() });
+  return () => rm4(leasePath, { force: true });
+}
+async function nativeAntigravitySessionRunning(profileName) {
+  const directory = nativeSessionsDir(profileName);
+  const entries = await readdir5(directory).catch(() => []);
+  let active = false;
+  for (const name of entries.filter((entry) => entry.endsWith(".json"))) {
+    const lease = await readJson(join9(directory, name), null);
+    if (lease?.pid && isPidAlive2(lease.pid)) {
+      active = true;
+      continue;
+    }
+    await rm4(join9(directory, name), { force: true });
+  }
+  return active;
+}
+function isPidAlive2(pid) {
+  if (!Number.isInteger(pid) || pid <= 0)
+    return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // src/providers/claude/profiles.ts
 var PROFILE_CONFIG_LINK_EXCLUDES = new Set([
   "settings.json",
@@ -11934,12 +12184,12 @@ var PROFILE_CONFIG_LINK_EXCLUDES = new Set([
   "backups"
 ]);
 async function ensureDir(path) {
-  await mkdir4(path, { recursive: true });
+  await mkdir6(path, { recursive: true });
 }
 async function ensurePrivateDir(path) {
-  await mkdir4(path, { recursive: true, mode: 448 });
+  await mkdir6(path, { recursive: true, mode: 448 });
   try {
-    await chmod4(path, 448);
+    await chmod5(path, 448);
   } catch {}
 }
 async function readState2() {
@@ -11958,7 +12208,7 @@ async function writeProfileData(name, data) {
 async function listProfiles() {
   await ensureDir(CLAUDE_PROFILES_DIR());
   const state = await readState2();
-  const entries = await readdir4(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
+  const entries = await readdir6(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
   const profiles = [];
   for (const entry of entries) {
     if (!entry.isDirectory())
@@ -12054,31 +12304,33 @@ async function updateClaudeProfileConfig(name, patch) {
   }
   return { data: next, reapplied };
 }
-async function addOAuthProfile(name, fromCredentials = CREDENTIALS_FILE(), config = {}) {
-  const data = normalizeOAuthProfileData(config);
+async function saveApiKeyProfile(name, config) {
   await ensureDir(claudeProfileDir(name));
-  await copyCredentials(fromCredentials, claudeProfileCredentials(name));
-  await writeProfileData(name, data);
-  const account = await readOAuthAccount();
-  if (account) {
-    await writeJson(claudeProfileAccountFile(name), account);
-  }
-  await activateProfile(name, data);
-  await writeState2({ active: name });
+  await writeProfileData(name, normalizeApiKeyProfileData(config));
 }
-async function addApiKeyProfile(name, config) {
-  const state = await readState2();
-  if (state.active && state.active !== name && await profileExists(state.active)) {
-    const oldData = await readProfileData(state.active);
-    if (oldData.type === "oauth") {
-      await snapshotCurrentOAuthProfileIfLiveMatches(state.active);
-    }
-  }
+async function saveOAuthLogin(name, login, config = {}) {
   await ensureDir(claudeProfileDir(name));
-  const data = normalizeApiKeyProfileData(config);
-  await writeProfileData(name, data);
-  await activateProfile(name, data);
-  await writeState2({ active: name });
+  await writeCredentials(login.creds, claudeProfileCredentials(name));
+  await writeProfileData(name, normalizeOAuthProfileData(config));
+  if (login.account) {
+    await writeJson(claudeProfileAccountFile(name), login.account);
+  }
+}
+async function commitRefreshedOAuthLogin(name, login) {
+  const saved = await readJson(claudeProfileAccountFile(name), null);
+  const globalIsThisAccount = Boolean(saved && sameOAuthSession(saved, await readOAuthAccount()));
+  const dir = claudeProfileDir(name);
+  await ensureDir(dir);
+  await writeCredentials(login.creds, claudeProfileCredentials(name));
+  await writeIsolatedCredentials(login.creds, dir);
+  if (login.account) {
+    await writeJson(claudeProfileAccountFile(name), login.account);
+  }
+  if (globalIsThisAccount) {
+    await writeCredentials(login.creds, CREDENTIALS_FILE());
+    if (login.account)
+      await writeOAuthAccount(login.account);
+  }
 }
 async function saveLocalCLIProxyAPIProfile(name, config) {
   await ensureDir(claudeProfileDir(name));
@@ -12111,13 +12363,21 @@ async function switchProfile(name) {
   const targetData = await readProfileData(name);
   const state = await readState2();
   if (state.active === name && await isProfileApplied(name, targetData)) {
+    if (targetData.type === "oauth")
+      await restoreOAuthCredentials(name);
     return targetData;
   }
-  if (state.active && state.active !== name) {
+  let folded = false;
+  if (state.active && state.active !== name && await profileExists(state.active)) {
     const oldData = await readProfileData(state.active);
     if (oldData.type === "oauth") {
-      await snapshotCurrentOAuthProfileIfLiveMatches(state.active);
+      folded = await snapshotCurrentOAuthProfileIfLiveMatches(state.active);
     }
+  }
+  if (!folded) {
+    const owner = await findOAuthProfileForLiveSession();
+    if (owner && owner !== name)
+      await snapshotCurrentOAuthProfile(owner);
   }
   await activateProfile(name, targetData);
   await writeState2({ active: name });
@@ -12125,9 +12385,10 @@ async function switchProfile(name) {
 }
 async function snapshotCurrentOAuthProfile(name) {
   const currentCreds = await readCredentials(CREDENTIALS_FILE());
-  if (currentCreds) {
+  const snapshot = await readCredentials(claudeProfileCredentials(name));
+  if (currentCreds && oauthExpiresAt(currentCreds) >= oauthExpiresAt(snapshot)) {
     await ensureDir(claudeProfileDir(name));
-    await copyCredentials(CREDENTIALS_FILE(), claudeProfileCredentials(name));
+    await writeCredentials(currentCreds, claudeProfileCredentials(name));
   }
   const currentAccount = await readOAuthAccount();
   if (currentAccount) {
@@ -12165,20 +12426,26 @@ async function activateProfile(name, targetData) {
 }
 async function restoreOAuthCredentials(name) {
   const savedAccount = await readJson(claudeProfileAccountFile(name), null);
-  if (savedAccount) {
-    const liveCreds = await readCredentials(CREDENTIALS_FILE());
-    const liveAccount = await readOAuthAccount();
-    if (liveCreds && sameOAuthSession(savedAccount, liveAccount)) {
-      await snapshotCurrentOAuthProfile(name);
-      return;
-    }
-  }
-  const creds = await readFreshestOAuthCredentials(name, false);
-  if (!creds) {
+  const liveAccount = await readOAuthAccount();
+  const liveIsThisAccount = Boolean(savedAccount && sameOAuthSession(savedAccount, liveAccount));
+  const stores = await readOAuthCredentialStores(name, liveIsThisAccount);
+  const freshest = freshestOAuthCredentials(stores);
+  if (!freshest) {
     throw new Error(`No credentials found at ${claudeProfileCredentials(name)}`);
   }
-  await writeCredentials(creds, CREDENTIALS_FILE());
-  await writeOAuthAccount(savedAccount);
+  if (oauthExpiresAt(freshest) > oauthExpiresAt(stores.snapshot)) {
+    await ensureDir(claudeProfileDir(name));
+    await writeCredentials(freshest, claudeProfileCredentials(name));
+  }
+  if (liveIsThisAccount && liveAccount) {
+    await writeJson(claudeProfileAccountFile(name), liveAccount);
+  }
+  if (stores.global && oauthExpiresAt(stores.global) >= oauthExpiresAt(freshest)) {
+    return;
+  }
+  await writeCredentials(freshest, CREDENTIALS_FILE());
+  if (!liveIsThisAccount)
+    await writeOAuthAccount(savedAccount);
 }
 function oauthExpiresAt(creds) {
   return creds?.claudeAiOauth?.expiresAt ?? 0;
@@ -12264,28 +12531,28 @@ async function prepareIsolatedApiRun(name) {
   return configDir;
 }
 async function preparePrivateClaudeUserSettings(configDir) {
-  const destination = join8(configDir, "settings.json");
+  const destination = join10(configDir, "settings.json");
   try {
     const stat = await lstat(destination);
     if (stat.isSymbolicLink())
       await unlink2(destination);
   } catch {}
-  const settings = await readJson(join8(CLAUDE_DIR(), "settings.json"), {});
+  const settings = await readJson(join10(CLAUDE_DIR(), "settings.json"), {});
   await writeJson(destination, settings);
-  await chmod4(destination, 384).catch(() => {});
+  await chmod5(destination, 384).catch(() => {});
 }
 async function linkSharedClaudeConfigEntries(configDir) {
   let entries;
   try {
-    entries = await readdir4(CLAUDE_DIR(), { withFileTypes: true });
+    entries = await readdir6(CLAUDE_DIR(), { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (PROFILE_CONFIG_LINK_EXCLUDES.has(entry.name))
       continue;
-    const source = join8(CLAUDE_DIR(), entry.name);
-    const destination = join8(configDir, entry.name);
+    const source = join10(CLAUDE_DIR(), entry.name);
+    const destination = join10(configDir, entry.name);
     const type = entry.isDirectory() ? process.platform === "win32" ? "junction" : "dir" : "file";
     await ensureSymlinkOrCopy(source, destination, type);
   }
@@ -12332,6 +12599,13 @@ async function syncIsolatedOAuthSnapshot(name) {
   const snapshot = await readCredentials(claudeProfileCredentials(name));
   if (oauthExpiresAt(isolated) > oauthExpiresAt(snapshot)) {
     await writeCredentials(isolated, claudeProfileCredentials(name));
+  }
+  const saved = await readJson(claudeProfileAccountFile(name), null);
+  if (!saved || !sameOAuthSession(saved, await readOAuthAccount()))
+    return;
+  const global = await readCredentials(CREDENTIALS_FILE());
+  if (global && oauthExpiresAt(isolated) > oauthExpiresAt(global)) {
+    await writeCredentials(isolated, CREDENTIALS_FILE());
   }
 }
 async function isProfileApplied(name, targetData) {
@@ -12380,39 +12654,6 @@ async function findOAuthProfileForLiveSession() {
   }
   return null;
 }
-async function releaseGlobalOAuthSession() {
-  const owner = await findOAuthProfileForLiveSession();
-  const live = await readCredentials(CREDENTIALS_FILE());
-  if (owner && live) {
-    const snapshot = await readCredentials(claudeProfileCredentials(owner));
-    if (oauthExpiresAt(live) >= oauthExpiresAt(snapshot)) {
-      await ensureDir(claudeProfileDir(owner));
-      await writeCredentials(live, claudeProfileCredentials(owner));
-    }
-  }
-  await deleteCredentials(CREDENTIALS_FILE());
-  await writeOAuthAccount(null);
-  return owner;
-}
-async function snapshotActiveOAuthProfile(name) {
-  if (!await profileExists(name)) {
-    throw new Error(`Profile "${name}" does not exist`);
-  }
-  const data = await readProfileData(name);
-  if (data.type !== "oauth") {
-    throw new Error(`Profile "${name}" is not an OAuth profile`);
-  }
-  const currentCreds = await readCredentials(CREDENTIALS_FILE());
-  if (!currentCreds) {
-    throw new Error("No active Claude credentials found");
-  }
-  await ensureDir(claudeProfileDir(name));
-  await copyCredentials(CREDENTIALS_FILE(), claudeProfileCredentials(name));
-  const currentAccount = await readOAuthAccount();
-  if (currentAccount) {
-    await writeJson(claudeProfileAccountFile(name), currentAccount);
-  }
-}
 async function removeProfile(name) {
   if (!await profileExists(name)) {
     throw new Error(`Profile "${name}" does not exist`);
@@ -12423,6 +12664,9 @@ async function removeProfile(name) {
     await deleteIsolatedCredentials(claudeProfileDir(name));
   }
   if (data.type === "local-cliproxyapi") {
+    if (await nativeAntigravitySessionRunning(name)) {
+      throw new Error("agy started by claudex-switch --run is still using this account. Exit it before removing the account.");
+    }
     await purgeManagedCLIProxyAPI({
       profileId: data.profileId,
       binaryPath: data.binaryPath
@@ -12431,7 +12675,7 @@ async function removeProfile(name) {
   if (state.active === name && (data.type === "api-key" || data.type === "local-cliproxyapi")) {
     await clearApiConfig();
   }
-  await rm3(claudeProfileDir(name), { recursive: true });
+  await rm5(claudeProfileDir(name), { recursive: true });
   if (state.active === name) {
     await writeState2({ active: null });
   }
@@ -12497,15 +12741,15 @@ async function aliasSection(entry) {
 }
 
 // src/index.ts
-import { existsSync, readFileSync as readFileSync2 } from "fs";
-import { basename as basename4, dirname as dirname8, join as join23, resolve as resolve4 } from "path";
+import { existsSync, readFileSync as readFileSync3 } from "fs";
+import { basename as basename4, dirname as dirname10, join as join26, resolve as resolve4 } from "path";
 
 // src/alias/store.ts
-import { mkdir as mkdir6 } from "fs/promises";
+import { mkdir as mkdir8 } from "fs/promises";
 
 // src/lib/backup.ts
-import { mkdir as mkdir5, readFile as readFile5, readdir as readdir5, unlink as unlink3, writeFile as writeFile4 } from "fs/promises";
-import { join as join9 } from "path";
+import { mkdir as mkdir7, readFile as readFile7, readdir as readdir7, unlink as unlink3, writeFile as writeFile5 } from "fs/promises";
+import { join as join11 } from "path";
 var BACKUP_KEEP = 20;
 var BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 function stamp(date) {
@@ -12517,7 +12761,7 @@ function stampTime(name) {
 }
 async function listBackups(dir) {
   try {
-    return (await readdir5(dir)).filter((name) => !Number.isNaN(stampTime(name))).sort();
+    return (await readdir7(dir)).filter((name) => !Number.isNaN(stampTime(name))).sort();
   } catch {
     return [];
   }
@@ -12526,7 +12770,7 @@ async function backupBeforeWrite(file, next, dir, identity) {
   try {
     let current;
     try {
-      current = await readFile5(file, "utf-8");
+      current = await readFile7(file, "utf-8");
     } catch {
       return;
     }
@@ -12542,13 +12786,13 @@ async function backupBeforeWrite(file, next, dir, identity) {
     let at = Date.now();
     while (backups.includes(`${stamp(new Date(at))}.json`))
       at++;
-    const target = join9(dir, `${stamp(new Date(at))}.json`);
+    const target = join11(dir, `${stamp(new Date(at))}.json`);
     assertTestWriteTarget(target);
-    await mkdir5(dir, { recursive: true, mode: 448 });
-    await writeFile4(target, current, { mode: 384 });
+    await mkdir7(dir, { recursive: true, mode: 448 });
+    await writeFile5(target, current, { mode: 384 });
     const kept = [...backups, target.slice(dir.length + 1)].sort();
     for (const name of kept.slice(0, Math.max(0, kept.length - BACKUP_KEEP))) {
-      await unlink3(join9(dir, name)).catch(() => {});
+      await unlink3(join11(dir, name)).catch(() => {});
     }
   } catch (err) {
     console.error(`claudex-switch: could not back up ${file} before writing: ${err.message}`);
@@ -12582,7 +12826,7 @@ var RESERVED = new Set([
   "-v"
 ]);
 async function ensureDir2() {
-  await mkdir6(CLAUDEX_DIR(), { recursive: true });
+  await mkdir8(CLAUDEX_DIR(), { recursive: true });
 }
 async function loadAliases() {
   const reg = await readJson(ALIAS_REGISTRY_FILE(), emptyRegistry());
@@ -12723,11 +12967,11 @@ async function renameAlias(currentAlias, nextAlias) {
 }
 
 // src/providers/codex/registry.ts
-import { mkdir as mkdir8 } from "fs/promises";
+import { mkdir as mkdir10 } from "fs/promises";
 
 // src/providers/codex/config.ts
-import { chmod as chmod5, mkdir as mkdir7, readFile as readFile6, writeFile as writeFile5 } from "fs/promises";
-import { dirname as dirname4 } from "path";
+import { chmod as chmod6, mkdir as mkdir9, readFile as readFile8, writeFile as writeFile6 } from "fs/promises";
+import { dirname as dirname6 } from "path";
 
 // src/lib/toml.ts
 function parseKeyPath(path) {
@@ -12930,7 +13174,7 @@ async function readCodexConfig() {
   if (!await fileExists(CODEX_CONFIG_FILE()))
     return {};
   try {
-    const content = await readFile6(CODEX_CONFIG_FILE(), "utf-8");
+    const content = await readFile8(CODEX_CONFIG_FILE(), "utf-8");
     return cloneConfig(parseToml(content));
   } catch {
     return {};
@@ -13077,7 +13321,7 @@ async function renderCodexRunConfig(provider, apiKey) {
 async function repairCodexStringifiedArrays() {
   if (!await fileExists(CODEX_CONFIG_FILE()))
     return false;
-  const content = await readFile6(CODEX_CONFIG_FILE(), "utf-8");
+  const content = await readFile8(CODEX_CONFIG_FILE(), "utf-8");
   const lines = content.split(/\r?\n/);
   let changed = false;
   for (let i = 0;i < lines.length; i++) {
@@ -13100,7 +13344,7 @@ async function repairCodexStringifiedArrays() {
     changed = true;
   }
   if (changed) {
-    await writeFile5(CODEX_CONFIG_FILE(), lines.join(`
+    await writeFile6(CODEX_CONFIG_FILE(), lines.join(`
 `), { mode: 384 });
   }
   return changed;
@@ -13109,14 +13353,14 @@ async function writeCodexConfig(config) {
   assertTestWriteTarget(CODEX_CONFIG_FILE());
   const content = renderCodexConfig(config);
   try {
-    if (await readFile6(CODEX_CONFIG_FILE(), "utf-8") === content) {
-      await chmod5(CODEX_CONFIG_FILE(), 384);
+    if (await readFile8(CODEX_CONFIG_FILE(), "utf-8") === content) {
+      await chmod6(CODEX_CONFIG_FILE(), 384);
       return;
     }
   } catch {}
-  await mkdir7(dirname4(CODEX_CONFIG_FILE()), { recursive: true });
-  await writeFile5(CODEX_CONFIG_FILE(), content, { mode: 384 });
-  await chmod5(CODEX_CONFIG_FILE(), 384);
+  await mkdir9(dirname6(CODEX_CONFIG_FILE()), { recursive: true });
+  await writeFile6(CODEX_CONFIG_FILE(), content, { mode: 384 });
+  await chmod6(CODEX_CONFIG_FILE(), 384);
 }
 
 // src/providers/codex/registry.ts
@@ -13133,7 +13377,7 @@ var DEFAULT_REGISTRY = {
   accounts: []
 };
 async function ensureAccountsDir() {
-  await mkdir8(CODEX_ACCOUNTS_DIR(), { recursive: true });
+  await mkdir10(CODEX_ACCOUNTS_DIR(), { recursive: true });
 }
 async function loadRegistry(options = {}) {
   if (!await fileExists(CODEX_REGISTRY_FILE())) {
@@ -13256,14 +13500,14 @@ function managedSessionCreators(reg) {
 }
 
 // src/providers/opencode/profiles.ts
-import { chmod as chmod6, mkdir as mkdir9, rename as rename3, rm as rm5, writeFile as writeFile6 } from "fs/promises";
-import { randomUUID as randomUUID5 } from "crypto";
-import { dirname as dirname5 } from "path";
+import { chmod as chmod7, mkdir as mkdir11, rename as rename4, rm as rm6, writeFile as writeFile7 } from "fs/promises";
+import { randomUUID as randomUUID6 } from "crypto";
+import { dirname as dirname7 } from "path";
 
 // src/providers/opencode/native.ts
 import { execFile as execFile2 } from "child_process";
 import { promisify } from "util";
-import { join as join10 } from "path";
+import { join as join12 } from "path";
 var execFileAsync = promisify(execFile2);
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -13272,7 +13516,7 @@ function nativeOpenCodeDatabaseFile() {
   const override = process.env.OPENCODE_DB?.trim();
   if (override)
     return override;
-  return join10(OPENCODE_GLOBAL_DATA_DIR(), "opencode.db");
+  return join12(OPENCODE_GLOBAL_DATA_DIR(), "opencode.db");
 }
 async function queryRows(dbPath, sql) {
   try {
@@ -13365,53 +13609,6 @@ async function readNativeOpenCodeGoCredentials() {
   return { status: "ok", credentials: parseCredentialRows(rows) };
 }
 
-// src/providers/opencode/lock.ts
-import { randomUUID as randomUUID4 } from "crypto";
-import { open as open2, readFile as readFile7, rm as rm4, stat as stat3 } from "fs/promises";
-async function acquireProfileLock(lockPath, resourceName, timeoutMs = 1e4) {
-  const timeoutAt = Date.now() + timeoutMs;
-  const token = randomUUID4();
-  while (Date.now() < timeoutAt) {
-    try {
-      const handle = await open2(lockPath, "wx", 384);
-      await handle.writeFile(JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }));
-      await handle.close();
-      return async () => {
-        try {
-          const current = JSON.parse(await readFile7(lockPath, "utf8"));
-          if (current.token === token)
-            await rm4(lockPath, { force: true });
-        } catch {}
-      };
-    } catch (error) {
-      if (error.code !== "EEXIST") {
-        throw new Error(`Could not lock this alias's private OpenCode ${resourceName}.`);
-      }
-    }
-    try {
-      const owner = JSON.parse(await readFile7(lockPath, "utf8"));
-      if (typeof owner.pid === "number" && Number.isInteger(owner.pid)) {
-        try {
-          process.kill(owner.pid, 0);
-        } catch (error) {
-          if (error.code === "ESRCH") {
-            await rm4(lockPath, { force: true });
-            continue;
-          }
-        }
-      } else {
-        const age = Date.now() - (await stat3(lockPath)).mtimeMs;
-        if (age > 30000) {
-          await rm4(lockPath, { force: true });
-          continue;
-        }
-      }
-    } catch {}
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`Timed out waiting for this alias's private OpenCode ${resourceName} lock.`);
-}
-
 // src/providers/opencode/profiles.ts
 var OPENCODE_GO_PROVIDER_ID = "opencode-go";
 var OPENCODE_V2_MANAGED_PROVIDER_ID = "claudex-switch-opencode-go";
@@ -13426,15 +13623,15 @@ function isOpenCodeAuthInfo(value) {
 }
 async function ensureProfileDir(profileId) {
   const directory = openCodeProfileDir(profileId);
-  await mkdir9(directory, { recursive: true, mode: 448 });
-  await chmod6(directory, 448);
+  await mkdir11(directory, { recursive: true, mode: 448 });
+  await chmod7(directory, 448);
 }
 async function writeProfileData2(profileId, data) {
   await ensureProfileDir(profileId);
   await writeJsonSecure(openCodeProfileDataFile(profileId), data);
 }
 function createOpenCodeProfileId() {
-  return `go-${randomUUID5()}`;
+  return `go-${randomUUID6()}`;
 }
 function normalizeOpenCodeGoModel(input) {
   const model = input.trim();
@@ -13447,7 +13644,7 @@ async function readOpenCodeState() {
   return readJson(OPENCODE_STATE_FILE(), emptyState());
 }
 async function writeOpenCodeState(state) {
-  await mkdir9(OPENCODE_PROFILES_DIR(), { recursive: true, mode: 448 });
+  await mkdir11(OPENCODE_PROFILES_DIR(), { recursive: true, mode: 448 });
   await writeJsonSecure(OPENCODE_STATE_FILE(), state);
 }
 async function setActiveOpenCodeProfile(profileId) {
@@ -13504,10 +13701,13 @@ async function saveOpenCodeConsoleProfile(profileId, profile) {
     throw new Error("Subscription identity is missing.");
   await writeProfileData2(profileId, profile);
 }
-async function readOpenCodeGoApiKey(profileId) {
+async function readOpenCodeGoCredential(profileId) {
   const auth = await readJson(openCodeProfileAuthFile(profileId), {});
   const credential = auth[OPENCODE_GO_PROVIDER_ID];
-  return isOpenCodeAuthInfo(credential) ? credential.key : null;
+  return isOpenCodeAuthInfo(credential) ? credential : null;
+}
+async function readOpenCodeGoApiKey(profileId) {
+  return (await readOpenCodeGoCredential(profileId))?.key ?? null;
 }
 async function createOpenCodeGoProfile(profileId, credential) {
   await writeProfileData2(profileId, { type: "go" });
@@ -13520,21 +13720,21 @@ async function saveOpenCodeGoCredential(profileId, credential) {
     throw new Error("The saved OpenCode Go credential is invalid.");
   }
   const authFile = openCodeProfileAuthFile(profileId);
-  await mkdir9(openCodeProfileDataHome(profileId), {
+  await mkdir11(openCodeProfileDataHome(profileId), {
     recursive: true,
     mode: 448
   });
-  await mkdir9(dirname5(authFile), {
+  await mkdir11(dirname7(authFile), {
     recursive: true,
     mode: 448
   });
-  const temporaryFile = `${authFile}.${randomUUID5()}.tmp`;
+  const temporaryFile = `${authFile}.${randomUUID6()}.tmp`;
   try {
-    await writeFile6(temporaryFile, JSON.stringify({ [OPENCODE_GO_PROVIDER_ID]: credential }, null, 2), { mode: 384, flag: "wx" });
-    await chmod6(temporaryFile, 384);
-    await rename3(temporaryFile, authFile);
+    await writeFile7(temporaryFile, JSON.stringify({ [OPENCODE_GO_PROVIDER_ID]: credential }, null, 2), { mode: 384, flag: "wx" });
+    await chmod7(temporaryFile, 384);
+    await rename4(temporaryFile, authFile);
   } finally {
-    await rm5(temporaryFile, { force: true });
+    await rm6(temporaryFile, { force: true });
   }
 }
 async function readGlobalOpenCodeGoCredential() {
@@ -13550,11 +13750,14 @@ async function removeOpenCodeProfile(profileId) {
   const profile = await readJson(openCodeProfileDataFile(profileId), null);
   let release;
   if (profile?.console) {
-    await mkdir9(OPENCODE_LOCKS_DIR(), { recursive: true, mode: 448 });
+    await mkdir11(OPENCODE_LOCKS_DIR(), { recursive: true, mode: 448 });
     release = await acquireProfileLock(openCodeProfileConsoleLock(profileId), "subscription account", 100);
   }
   try {
-    await rm5(directory, { recursive: true, force: true });
+    if (await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId))) {
+      throw new Error("This OpenCode account is running in another terminal; exit that session, then retry.");
+    }
+    await rm6(directory, { recursive: true, force: true });
     const state = await readOpenCodeState();
     if (state.active === profileId) {
       state.active = null;
@@ -13566,18 +13769,18 @@ async function removeOpenCodeProfile(profileId) {
 }
 
 // src/commands/add.ts
-import { spawn as spawn6, spawnSync as spawnSync8 } from "child_process";
+import { spawnSync as spawnSync8 } from "child_process";
 import { platform as platform5 } from "os";
 
 // src/accounts/create.ts
-import { createHash as createHash7, randomUUID as randomUUID7 } from "crypto";
+import { createHash as createHash7, randomUUID as randomUUID8 } from "crypto";
 
 // src/providers/codex/auth.ts
-import { chmod as chmod7, copyFile as copyFile2, mkdir as mkdir10, readFile as readFile8, rename as rename4, unlink as unlink4, writeFile as writeFile7 } from "fs/promises";
-import { randomUUID as randomUUID6 } from "crypto";
-import { dirname as dirname6 } from "path";
+import { chmod as chmod8, copyFile as copyFile2, mkdir as mkdir12, readFile as readFile9, rename as rename5, unlink as unlink4, writeFile as writeFile8 } from "fs/promises";
+import { randomUUID as randomUUID7 } from "crypto";
+import { dirname as dirname8 } from "path";
 async function ensureAccountsDir2() {
-  await mkdir10(CODEX_ACCOUNTS_DIR(), { recursive: true });
+  await mkdir12(CODEX_ACCOUNTS_DIR(), { recursive: true });
 }
 async function readActiveAuth() {
   if (!await fileExists(CODEX_AUTH_FILE()))
@@ -13595,7 +13798,7 @@ async function switchToAccount(accountKey) {
   if (!await fileExists(srcPath)) {
     throw new Error(`Auth file not found for account: ${accountKey}`);
   }
-  const srcContent = await readFile8(srcPath, "utf-8");
+  const srcContent = await readFile9(srcPath, "utf-8");
   const auth = parseAuthContent(srcContent);
   if (auth?.auth_mode === "apikey") {
     const normalized = normalizeAuthForCodexCli(auth);
@@ -13608,9 +13811,9 @@ async function switchToAccount(accountKey) {
 async function saveAccountAuth(accountKey, authData) {
   await ensureAccountsDir2();
   const destPath = codexAccountAuthFile(accountKey);
-  await writeAuthFile(destPath, normalizeAuthForCodexCli(authData));
+  await writeAuthFile2(destPath, normalizeAuthForCodexCli(authData));
 }
-async function writeAuthFile(path, authData) {
+async function writeAuthFile2(path, authData) {
   await writeRawAuthFile(path, JSON.stringify(authData, null, 2));
 }
 async function writeAuthFileIfChanged(path, authData) {
@@ -13618,8 +13821,8 @@ async function writeAuthFileIfChanged(path, authData) {
 }
 async function writeRawAuthFileIfChanged(path, content) {
   try {
-    if (await readFile8(path, "utf-8") === content) {
-      await chmod7(path, 384);
+    if (await readFile9(path, "utf-8") === content) {
+      await chmod8(path, 384);
       return;
     }
   } catch {}
@@ -13627,12 +13830,12 @@ async function writeRawAuthFileIfChanged(path, content) {
 }
 async function writeRawAuthFile(path, content) {
   assertTestWriteTarget(path);
-  await mkdir10(dirname6(path), { recursive: true });
-  const tempPath = `${path}.${process.pid}.${randomUUID6()}.tmp`;
+  await mkdir12(dirname8(path), { recursive: true });
+  const tempPath = `${path}.${process.pid}.${randomUUID7()}.tmp`;
   try {
-    await writeFile7(tempPath, content, { mode: 384 });
-    await rename4(tempPath, path);
-    await chmod7(path, 384);
+    await writeFile8(tempPath, content, { mode: 384 });
+    await rename5(tempPath, path);
+    await chmod8(path, 384);
   } catch (err) {
     try {
       await unlink4(tempPath);
@@ -13733,8 +13936,16 @@ async function syncActiveAuthSnapshot(reg) {
   const activeAuth = await readActiveAuth();
   if (!activeAuth || !authMatchesAccount(activeAuth, account))
     return false;
+  if (!isNotOlderAuth(activeAuth, await readAccountAuth(account.account_key))) {
+    return false;
+  }
   await saveAccountAuth(account.account_key, activeAuth);
   return true;
+}
+function isNotOlderAuth(candidate, snapshot) {
+  if (!snapshot?.last_refresh)
+    return true;
+  return Boolean(candidate.last_refresh && candidate.last_refresh >= snapshot.last_refresh);
 }
 async function removeAccountAuthFile(accountKey) {
   const path = codexAccountAuthFile(accountKey);
@@ -13748,7 +13959,7 @@ async function createCursorSubscriptionAccount(alias) {
   const rejection = checkAlias(await loadAliases(), alias);
   if (rejection)
     throw new Error(describeAliasRejection(rejection, alias));
-  const profileId = randomUUID7();
+  const profileId = randomUUID8();
   const profileName = `cliproxy-${profileId}`;
   try {
     await initializeManagedCLIProxyAPI(profileId, {
@@ -13788,7 +13999,7 @@ async function createClaudeApiKeyAccount(input) {
     subagentModel: input.subagentModel,
     env: input.env
   };
-  await addApiKeyProfile(alias, config);
+  await saveApiKeyProfile(alias, config);
   await addAlias(alias, { provider: "claude", profileName: alias });
 }
 async function createCodexApiKeyAccount(input) {
@@ -13832,10 +14043,7 @@ async function createCodexApiKeyAccount(input) {
     last_local_rollout: null
   };
   addAccountToRegistry(registry, account);
-  setActiveAccount(registry, accountKey);
   await saveRegistry(registry);
-  await switchToAccount(accountKey);
-  await applyCodexApiProvider(input.provider, key, defaultModel);
   await addAlias(alias, { provider: "codex", accountKey });
 }
 function codexApiAccountKey(apiKey) {
@@ -13851,34 +14059,82 @@ async function assertAliasUsable(alias) {
     throw new Error(describeAliasRejection(rejection, alias));
 }
 
-// src/providers/codex/login.ts
+// src/providers/claude/login.ts
 import { spawn as spawn2 } from "child_process";
+import { mkdir as mkdir13, mkdtemp, rm as rm7 } from "fs/promises";
+import { join as join13 } from "path";
+async function runStagedClaudeLogin() {
+  const parent = join13(CLAUDEX_DIR(), "claude-login");
+  await mkdir13(parent, { recursive: true, mode: 448 });
+  const staging = await mkdtemp(join13(parent, "login-"));
+  const configDir = join13(staging, "config");
+  await mkdir13(configDir, { recursive: true, mode: 448 });
+  const browserScript = createPrivateBrowserScript();
+  const env = globalClaudeAuthEnv();
+  env.CLAUDE_SECURESTORAGE_CONFIG_DIR = staging;
+  env.CLAUDE_CONFIG_DIR = configDir;
+  if (browserScript)
+    env.BROWSER = browserScript;
+  try {
+    const proc = spawn2("claude", ["auth", "login"], { stdio: "inherit", env });
+    const exitCode = await new Promise((resolve, reject) => {
+      proc.on("close", resolve);
+      proc.on("error", reject);
+    });
+    const creds = exitCode === 0 ? await readIsolatedCredentials(staging) : null;
+    const account = creds ? (await readJson(join13(configDir, ".claude.json"), {})).oauthAccount ?? null : null;
+    const identified = Boolean(account?.accountUuid || account?.emailAddress);
+    return {
+      exitCode,
+      login: creds?.claudeAiOauth && account && identified ? { creds, account } : null,
+      unidentified: Boolean(creds?.claudeAiOauth) && !identified
+    };
+  } finally {
+    cleanupBrowserScript(browserScript);
+    await deleteIsolatedCredentials(staging).catch(() => {});
+    await rm7(staging, { recursive: true, force: true });
+  }
+}
+function loginMatchesAccount(expected, actual) {
+  if (!expected || !(expected.accountUuid || expected.emailAddress))
+    return "unknown";
+  const sameId = expected.accountUuid && actual.accountUuid ? expected.accountUuid === actual.accountUuid : Boolean(expected.emailAddress && actual.emailAddress && expected.emailAddress.toLowerCase() === actual.emailAddress.toLowerCase());
+  if (!sameId)
+    return "different";
+  if (expected.organizationUuid && expected.organizationUuid !== actual.organizationUuid) {
+    return "different";
+  }
+  return "same";
+}
+
+// src/providers/codex/login.ts
+import { spawn as spawn3 } from "child_process";
 
 // src/providers/codex/isolated-home.ts
-import { chmod as chmod8, copyFile as copyFile3, mkdtemp, readFile as readFile9, rm as rm6, writeFile as writeFile8 } from "fs/promises";
+import { chmod as chmod9, copyFile as copyFile3, mkdtemp as mkdtemp2, readFile as readFile10, rm as rm8, writeFile as writeFile9 } from "fs/promises";
 import { tmpdir as tmpdir4 } from "os";
-import { join as join11 } from "path";
+import { join as join14 } from "path";
 var AUTH_FILE_NAME = "auth.json";
 async function prepareIsolatedCodexHome(auth = null) {
-  const home = await mkdtemp(join11(tmpdir4(), "claudex-codex-"));
-  await chmod8(home, 448);
+  const home = await mkdtemp2(join14(tmpdir4(), "claudex-codex-"));
+  await chmod9(home, 448);
   if (await fileExists(CODEX_CONFIG_FILE())) {
-    await copyFile3(CODEX_CONFIG_FILE(), join11(home, "config.toml"));
+    await copyFile3(CODEX_CONFIG_FILE(), join14(home, "config.toml"));
   }
   if (auth) {
-    await writeFile8(join11(home, AUTH_FILE_NAME), JSON.stringify(auth, null, 2), { mode: 384 });
+    await writeFile9(join14(home, AUTH_FILE_NAME), JSON.stringify(auth, null, 2), { mode: 384 });
   }
   return home;
 }
 async function readIsolatedCodexAuth(home) {
   try {
-    return JSON.parse(await readFile9(join11(home, AUTH_FILE_NAME), "utf-8"));
+    return JSON.parse(await readFile10(join14(home, AUTH_FILE_NAME), "utf-8"));
   } catch {
     return null;
   }
 }
 async function cleanupIsolatedCodexHome(home) {
-  await rm6(home, { recursive: true, force: true });
+  await rm8(home, { recursive: true, force: true });
 }
 
 // src/providers/codex/login.ts
@@ -13892,7 +14148,7 @@ async function runIsolatedCodexLogin() {
   delete env.CODEX_API_KEY;
   delete env.CODEX_ACCESS_TOKEN;
   try {
-    const proc = spawn2("codex", ["login", "-c", 'cli_auth_credentials_store="file"'], { stdio: "inherit", env });
+    const proc = spawn3("codex", ["login", "-c", 'cli_auth_credentials_store="file"'], { stdio: "inherit", env });
     const exitCode = await new Promise((resolve, reject) => {
       proc.on("close", resolve);
       proc.on("error", reject);
@@ -13906,8 +14162,8 @@ async function runIsolatedCodexLogin() {
 }
 
 // src/lib/oneapi.ts
-import { mkdir as mkdir11 } from "fs/promises";
-import { dirname as dirname7 } from "path";
+import { mkdir as mkdir14 } from "fs/promises";
+import { dirname as dirname9 } from "path";
 var FETCH_TIMEOUT_MS = 4000;
 var UNLIMITED_THRESHOLD_USD = 1e7;
 var DEFAULT_QUOTA_PER_UNIT = 500000;
@@ -13958,7 +14214,7 @@ async function getRelayConfig(origin) {
 async function saveRelayConfig(origin, config) {
   const relays = await readJson(RELAYS_FILE(), {});
   relays[origin] = config;
-  await mkdir11(dirname7(RELAYS_FILE()), { recursive: true });
+  await mkdir14(dirname9(RELAYS_FILE()), { recursive: true });
   await writeJsonSecure(RELAYS_FILE(), relays);
 }
 async function detectRelay(origin) {
@@ -14032,8 +14288,8 @@ async function getJson(url, headers) {
 }
 
 // src/providers/opencode/tui.ts
-import { spawn as spawn3, spawnSync as spawnSync6 } from "child_process";
-async function runOpenCodeTui(profileId, spawnCommand = spawn3) {
+import { spawn as spawn4, spawnSync as spawnSync6 } from "child_process";
+async function runOpenCodeTui(profileId, spawnCommand = spawn4) {
   const proc = spawnCommand("opencode", [], {
     stdio: "inherit",
     env: openCodeSetupEnvironment(profileId)
@@ -14078,21 +14334,21 @@ ${result.stderr ?? ""}`);
 }
 
 // src/providers/opencode/console.ts
-import { spawn as spawn5 } from "child_process";
-import { chmod as chmod10, mkdir as mkdir13 } from "fs/promises";
-import { join as join14 } from "path";
+import { spawn as spawn6 } from "child_process";
+import { chmod as chmod11, mkdir as mkdir16 } from "fs/promises";
+import { join as join17 } from "path";
 
 // src/providers/opencode/catalog.ts
-import { createHash as createHash8, randomUUID as randomUUID8 } from "crypto";
-import { link, readFile as readFile10, rename as rename5, rm as rm7, stat as stat4, writeFile as writeFile9 } from "fs/promises";
-import { join as join12 } from "path";
+import { createHash as createHash8, randomUUID as randomUUID9 } from "crypto";
+import { link, readFile as readFile11, rename as rename6, rm as rm9, stat as stat4, writeFile as writeFile10 } from "fs/promises";
+import { join as join15 } from "path";
 var OPENCODE_GO_CATALOG_URL = "https://opencode.ai/zen/go/v1/models";
 async function prepareOpenCodeModelCatalog(env) {
   const offline = env.OPENCODE_DISABLE_MODELS_FETCH;
   env.OPENCODE_DISABLE_MODELS_FETCH = "1";
   if (env.OPENCODE_MODELS_PATH || !env.XDG_CACHE_HOME)
     return;
-  const path = join12(env.XDG_CACHE_HOME, "claudex-models.json");
+  const path = join15(env.XDG_CACHE_HOME, "claudex-models.json");
   let cached;
   let fresh = false;
   const valid = (data) => {
@@ -14102,13 +14358,13 @@ async function prepareOpenCodeModelCatalog(env) {
     return !!provider && typeof provider === "object" && !Array.isArray(provider) && !!provider.models && typeof provider.models === "object" && !Array.isArray(provider.models) && Object.keys(provider.models).length > 0;
   };
   try {
-    const text = await readFile10(path, "utf8");
+    const text = await readFile11(path, "utf8");
     if (valid(JSON.parse(text)))
       cached = text;
     fresh = cached !== undefined && Date.now() - (await stat4(path)).mtimeMs < 5 * 60000;
   } catch {}
   if (!fresh && offline !== "1" && offline !== "true") {
-    const temporary = `${path}.${randomUUID8()}.tmp`;
+    const temporary = `${path}.${randomUUID9()}.tmp`;
     try {
       const base = env.OPENCODE_MODELS_URL || "https://models.opencode.ai";
       const response = await fetch(`${base.replace(/\/$/, "")}/api.json`, {
@@ -14118,21 +14374,21 @@ async function prepareOpenCodeModelCatalog(env) {
       if (response.ok) {
         const text = await response.text();
         if (valid(JSON.parse(text))) {
-          await writeFile9(temporary, text, { mode: 384 });
-          await rename5(temporary, path);
+          await writeFile10(temporary, text, { mode: 384 });
+          await rename6(temporary, path);
           cached = text;
         }
       }
     } catch {} finally {
-      await rm7(temporary, { force: true });
+      await rm9(temporary, { force: true });
     }
   }
   if (cached) {
     const digest = createHash8("sha256").update(cached).digest("hex");
-    const snapshot = join12(env.XDG_CACHE_HOME, `claudex-models-${digest}.json`);
-    const temporary = `${path}.${randomUUID8()}.tmp`;
+    const snapshot = join15(env.XDG_CACHE_HOME, `claudex-models-${digest}.json`);
+    const temporary = `${path}.${randomUUID9()}.tmp`;
     try {
-      await writeFile9(temporary, cached, { mode: 384 });
+      await writeFile10(temporary, cached, { mode: 384 });
       try {
         await link(temporary, snapshot);
       } catch (error) {
@@ -14141,7 +14397,7 @@ async function prepareOpenCodeModelCatalog(env) {
       }
       env.OPENCODE_MODELS_PATH = snapshot;
     } finally {
-      await rm7(temporary, { force: true });
+      await rm9(temporary, { force: true });
     }
   }
 }
@@ -14175,10 +14431,10 @@ async function resolveOpenCodeGoModel(input) {
 }
 
 // src/providers/opencode/runtime.ts
-import { randomBytes as randomBytes5, randomUUID as randomUUID9 } from "crypto";
-import { spawn as spawn4 } from "child_process";
-import { join as join13 } from "path";
-import { chmod as chmod9, mkdir as mkdir12, readFile as readFile11, rename as rename6, rm as rm8, writeFile as writeFile10 } from "fs/promises";
+import { randomBytes as randomBytes5, randomUUID as randomUUID10 } from "crypto";
+import { spawn as spawn5 } from "child_process";
+import { join as join16 } from "path";
+import { chmod as chmod10, mkdir as mkdir15, readFile as readFile12, rename as rename7, rm as rm10, writeFile as writeFile11 } from "fs/promises";
 var OPENCODE_NATIVE_GO_KEY_ENV = "OPENCODE_API_KEY";
 var OPENCODE_FREE_PROVIDER_ID = "opencode";
 function isOpenCodeFreeModel(model) {
@@ -14310,7 +14566,7 @@ function restrictOpenCodeProviders(config, providerId) {
 async function readModelInventory(file) {
   let contents;
   try {
-    contents = await readFile11(file, "utf8");
+    contents = await readFile12(file, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return [];
@@ -14332,15 +14588,15 @@ async function readModelInventory(file) {
   }
 }
 async function writeModelInventory(file, models) {
-  const temporaryFile = `${file}.${randomUUID9()}.tmp`;
+  const temporaryFile = `${file}.${randomUUID10()}.tmp`;
   try {
-    await writeFile10(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
-    await chmod9(temporaryFile, 384);
-    await rename6(temporaryFile, file);
+    await writeFile11(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
+    await chmod10(temporaryFile, 384);
+    await rename7(temporaryFile, file);
   } catch {
     throw new Error("Could not save this alias's private OpenCode model history.");
   } finally {
-    await rm8(temporaryFile, { force: true });
+    await rm10(temporaryFile, { force: true });
   }
 }
 async function rememberOpenCodeV2Model(profileId, source, selectedModel) {
@@ -14351,8 +14607,8 @@ async function rememberOpenCodeV2Model(profileId, source, selectedModel) {
   }
   const selectedGoModel = `${OPENCODE_GO_PROVIDER_ID}/${managedModel.slice(OPENCODE_V2_MANAGED_PROVIDER_ID.length + 1)}`;
   const runtimeRoot = openCodeProfileV2RuntimeDir(profileId);
-  await mkdir12(runtimeRoot, { recursive: true, mode: 448 });
-  await chmod9(runtimeRoot, 448);
+  await mkdir15(runtimeRoot, { recursive: true, mode: 448 });
+  await chmod10(runtimeRoot, 448);
   const inventoryFile = openCodeProfileV2ModelInventoryFile(profileId);
   const release = await acquireProfileLock(`${inventoryFile}.lock`, "model history");
   try {
@@ -14368,7 +14624,7 @@ async function rememberOpenCodeV2Model(profileId, source, selectedModel) {
 async function readOwnedCredentialIds(file) {
   let contents;
   try {
-    contents = await readFile11(file, "utf8");
+    contents = await readFile12(file, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return [];
@@ -14386,18 +14642,18 @@ async function readOwnedCredentialIds(file) {
   return [...new Set(value.credentialIds)];
 }
 async function writeOwnedCredentialIds(file, credentialIds) {
-  const temporaryFile = `${file}.${randomUUID9()}.tmp`;
+  const temporaryFile = `${file}.${randomUUID10()}.tmp`;
   try {
-    await writeFile10(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
+    await writeFile11(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
       flag: "wx",
       mode: 384
     });
-    await chmod9(temporaryFile, 384);
-    await rename6(temporaryFile, file);
+    await chmod10(temporaryFile, 384);
+    await rename7(temporaryFile, file);
   } catch {
     throw new Error("Could not update this alias's private OpenCode credential index.");
   } finally {
-    await rm8(temporaryFile, { force: true });
+    await rm10(temporaryFile, { force: true });
   }
 }
 function serverUrlFromLine(line) {
@@ -14506,7 +14762,7 @@ async function fetchOpenCodeApi(fetcher, baseUrl, path, password, init = {}) {
     throw new Error("Could not sync the selected OpenCode Go key to this alias's private database.");
   }
 }
-async function withOpenCodePrivateServer(env, callback, spawnCommand = spawn4) {
+async function withOpenCodePrivateServer(env, callback, spawnCommand = spawn5) {
   const password = randomBytes5(32).toString("base64url");
   const serverEnv = { ...env };
   delete serverEnv.OPENCODE_AUTH_CONTENT;
@@ -14770,10 +15026,10 @@ async function waitForManagedIntegrationKeyMethod(fetcher, baseUrl, password) {
   }
   throw new Error("OpenCode V2's managed Go key method did not become ready; refusing to launch.");
 }
-async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, spawnCommand = spawn4, fetcher = fetch) {
+async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, spawnCommand = spawn5, fetcher = fetch) {
   const runtimeRoot = openCodeProfileV2RuntimeDir(profileId);
-  await mkdir12(runtimeRoot, { recursive: true, mode: 448 });
-  await chmod9(runtimeRoot, 448);
+  await mkdir15(runtimeRoot, { recursive: true, mode: 448 });
+  await chmod10(runtimeRoot, 448);
   const credentialStateFile = openCodeProfileV2CredentialStateFile(profileId);
   const release = await acquireProfileLock(`${credentialStateFile}.lock`, "credential sync");
   try {
@@ -14783,7 +15039,7 @@ async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, sp
   }
   async function syncLocked() {
     const ownedIds = await readOwnedCredentialIds(credentialStateFile);
-    const label = `claudex-switch-${profileId}-${randomUUID9()}`;
+    const label = `claudex-switch-${profileId}-${randomUUID10()}`;
     return await withOpenCodePrivateServer(env, async (baseUrl, password) => {
       await waitForManagedIntegrationKeyMethod(fetcher, baseUrl, password);
       const config = parseConfigContent(env.OPENCODE_CONFIG_CONTENT);
@@ -14819,6 +15075,9 @@ async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, sp
       }
       let tracked = [...new Set([...ownedIds, active.id])];
       await writeOwnedCredentialIds(credentialStateFile, tracked);
+      if (await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId))) {
+        return routing;
+      }
       const currentIds = new Set(connections.flatMap((connection) => isRecord2(connection) && connection.type === "credential" && typeof connection.id === "string" ? [connection.id] : []));
       for (const id of ownedIds) {
         if (id === active.id)
@@ -14856,15 +15115,15 @@ async function prepareOpenCodeV2RunEnvironment(profileId, selectedModel, credent
   const selectedManagedModelId = typeof managedConfig.model === "string" && managedConfig.model.startsWith(`${OPENCODE_V2_MANAGED_PROVIDER_ID}/`) ? managedConfig.model.slice(OPENCODE_V2_MANAGED_PROVIDER_ID.length + 1) : undefined;
   const privateRoot = openCodeProfileV2RuntimeDir(profileId);
   const dataHome = openCodeProfileV2DataHome(profileId);
-  const stateHome = join13(privateRoot, "state");
-  const cacheHome = join13(privateRoot, "cache");
-  const legacyAuthFile = join13(dataHome, "opencode", "auth.json");
+  const stateHome = join16(privateRoot, "state");
+  const cacheHome = join16(privateRoot, "cache");
+  const legacyAuthFile = join16(dataHome, "opencode", "auth.json");
   if (await fileExists(legacyAuthFile)) {
     throw new Error("OpenCode V2 found a legacy auth.json in this alias's private runtime data. It will not import that file into this alias's SQLite database; preserve or remove it before retrying.");
   }
-  await mkdir12(privateRoot, { recursive: true, mode: 448 });
-  await chmod9(privateRoot, 448);
-  await Promise.all([dataHome, join13(dataHome, "opencode"), stateHome, cacheHome].map((path) => mkdir12(path, { recursive: true, mode: 448 })));
+  await mkdir15(privateRoot, { recursive: true, mode: 448 });
+  await chmod10(privateRoot, 448);
+  await Promise.all([dataHome, join16(dataHome, "opencode"), stateHome, cacheHome].map((path) => mkdir15(path, { recursive: true, mode: 448 })));
   const env = { ...process.env };
   delete env.OPENCODE_AUTH_CONTENT;
   delete env[OPENCODE_NATIVE_GO_KEY_ENV];
@@ -14876,11 +15135,11 @@ async function prepareOpenCodeV2RunEnvironment(profileId, selectedModel, credent
   env.OPENCODE_CONFIG_CONTENT = serializedConfig;
   await prepareOpenCodeModelCatalog(env);
   const routing = await credentialSync(profileId, key, env);
-  if (!routing)
-    return { env };
-  const applied = applyManagedCompactionPolicy(serializedConfig, routing, selectedManagedModelId);
-  env.OPENCODE_CONFIG_CONTENT = applied.configContent;
-  return { env, compactionGuard: applied.guard };
+  const applied = routing ? applyManagedCompactionPolicy(serializedConfig, routing, selectedManagedModelId) : undefined;
+  if (applied)
+    env.OPENCODE_CONFIG_CONTENT = applied.configContent;
+  const release = await acquireSessionLease(openCodeProfileV2SessionsDir(profileId));
+  return { env, release, compactionGuard: applied?.guard };
 }
 
 // src/providers/opencode/console.ts
@@ -14892,9 +15151,9 @@ function record(value) {
 async function openCodeConsoleEnvironment(profileId) {
   const root = openCodeProfileV2RuntimeDir(profileId);
   const data = openCodeProfileV2DataHome(profileId);
-  for (const path of [root, data, join14(data, "opencode"), join14(root, "state"), join14(root, "cache"), OPENCODE_LOCKS_DIR()]) {
-    await mkdir13(path, { recursive: true, mode: 448 });
-    await chmod10(path, 448);
+  for (const path of [root, data, join17(data, "opencode"), join17(root, "state"), join17(root, "cache"), OPENCODE_LOCKS_DIR()]) {
+    await mkdir16(path, { recursive: true, mode: 448 });
+    await chmod11(path, 448);
   }
   const env = { ...process.env };
   delete env.OPENCODE_AUTH_CONTENT;
@@ -14902,8 +15161,8 @@ async function openCodeConsoleEnvironment(profileId) {
   delete env.OPENCODE_PASSWORD;
   env.OPENCODE_DB = openCodeProfileV2DatabaseFile(profileId);
   env.XDG_DATA_HOME = data;
-  env.XDG_STATE_HOME = join14(root, "state");
-  env.XDG_CACHE_HOME = join14(root, "cache");
+  env.XDG_STATE_HOME = join17(root, "state");
+  env.XDG_CACHE_HOME = join17(root, "cache");
   env.OPENCODE_DISABLE_AUTOUPDATE = "1";
   await prepareOpenCodeModelCatalog(env);
   return env;
@@ -15097,7 +15356,7 @@ async function loginOpenCodeConsole(profileId, previous) {
   const stagedId = createOpenCodeProfileId();
   const stagedEnv = await openCodeConsoleEnvironment(stagedId);
   stagedEnv.OPENCODE_CONFIG_CONTENT = "{}";
-  stagedEnv.XDG_CONFIG_HOME = join14(openCodeProfileV2RuntimeDir(stagedId), "config");
+  stagedEnv.XDG_CONFIG_HOME = join17(openCodeProfileV2RuntimeDir(stagedId), "config");
   stagedEnv.OPENCODE_CONFIG_PROJECT_DISABLE = "1";
   delete stagedEnv.OPENCODE_CONFIG;
   delete stagedEnv.OPENCODE_CONFIG_DIR;
@@ -15105,7 +15364,7 @@ async function loginOpenCodeConsole(profileId, previous) {
   if (shimDir)
     stagedEnv.PATH = `${shimDir}:${stagedEnv.PATH}`;
   try {
-    const child = spawn5("opencode", ["auth", "login", "opencode", "--method", "device", "--standalone"], { stdio: "inherit", env: stagedEnv });
+    const child = spawn6("opencode", ["auth", "login", "opencode", "--method", "device", "--standalone"], { stdio: "inherit", env: stagedEnv });
     const code = await new Promise((resolve, reject) => {
       child.once("close", resolve);
       child.once("error", () => reject(new Error("Could not start OpenCode subscription login.")));
@@ -15409,7 +15668,7 @@ async function promptForKey(message) {
 }
 
 // src/providers/cliproxyapi/links.ts
-import { mkdir as mkdir14 } from "fs/promises";
+import { mkdir as mkdir17 } from "fs/promises";
 function linkKey(target) {
   return target.provider === "codex" ? `codex:${target.accountKey}` : `opencode:${target.profileId}`;
 }
@@ -15421,7 +15680,7 @@ async function readLinks() {
   return file;
 }
 async function writeLinks(file) {
-  await mkdir14(CLAUDEX_DIR(), { recursive: true });
+  await mkdir17(CLAUDEX_DIR(), { recursive: true });
   await writeJsonSecure(CLI_PROXY_API_LINKS_FILE(), file);
 }
 async function getLinkedClaudeProfile(target) {
@@ -15818,7 +16077,6 @@ async function addOpenCodeSubscription(alias) {
     hint("Sign in to the account to add, select the workspace that owns Go, and authorize. No API key is needed.");
     const profile = await loginOpenCodeConsole(profileId);
     await addAlias(alias, { provider: "opencode", profileId });
-    await setActiveOpenCodeProfile(profileId);
     success2(`${source_default.bold(alias)} created  ${profile.console.email} · ${profile.console.orgName}  Go subscription verified`);
     hint(`Run ${source_default.cyan(`claudex-switch ${alias} --run`)} to use this subscription (${profile.defaultModel}).`);
     blank();
@@ -15883,7 +16141,6 @@ async function addOpenCodeGo(alias) {
       }
     }
     await addAlias(alias, { provider: "opencode", profileId });
-    await setActiveOpenCodeProfile(profileId);
     blank();
     success2(`${source_default.bold(alias)} created  ${source_default.dim("OpenCode Go subscription")}`);
     const historyHint = openCodeVersion.major === 2 ? "OpenCode V2 keeps /resume history private to this alias." : "OpenCode V1 Go aliases share /resume history.";
@@ -15906,53 +16163,48 @@ async function addOpenCodeGo(alias) {
 }
 async function addClaudeOAuth(alias) {
   const creds = await readCredentials(CREDENTIALS_FILE());
-  let releasedFrom = null;
-  if (creds) {
-    const owner = await findOAuthProfileForLiveSession();
-    if (owner) {
-      info(`Current Claude session belongs to ${source_default.bold(owner)}; keeping it there.`);
-    } else {
-      const sub = creds.claudeAiOauth?.subscriptionType ?? readClaudeAuthStatus()?.subscriptionType ?? null;
-      info(`Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`);
-      const importCurrent = await esm_default2({
-        message: "Save this session as the new account?",
-        default: true
-      });
-      if (importCurrent) {
-        const defaultModel = await promptClaudeDefaultModel();
-        await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
-        await addAlias(alias, { provider: "claude", profileName: alias });
-        blank();
-        success2(`${source_default.bold(alias)} created from current Claude session`);
-        blank();
-        return;
-      }
+  const liveAccount = await readOAuthAccount();
+  if (creds?.claudeAiOauth && (liveAccount?.accountUuid || liveAccount?.emailAddress) && !await findOAuthProfileForLiveSession()) {
+    const sub = creds.claudeAiOauth?.subscriptionType ?? readClaudeAuthStatus()?.subscriptionType ?? null;
+    info(`Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`);
+    const importCurrent = await esm_default2({
+      message: "Save this session as the new account?",
+      default: true
+    });
+    if (importCurrent) {
+      const defaultModel = await promptClaudeDefaultModel();
+      await saveOAuthLogin(alias, { creds, account: liveAccount }, { defaultModel });
+      await addAlias(alias, { provider: "claude", profileName: alias });
+      blank();
+      success2(`${source_default.bold(alias)} created from current Claude session`);
+      blank();
+      return;
     }
-    releasedFrom = await releaseGlobalOAuthSession();
   }
   info("Opening Claude login...");
   blank();
-  const browserScript = createPrivateBrowserScript();
-  const env = globalClaudeAuthEnv();
-  if (browserScript)
-    env.BROWSER = browserScript;
-  const proc = spawn6("claude", ["auth", "login"], { stdio: "inherit", env });
-  const exitCode = await new Promise((resolve) => proc.on("close", resolve));
-  cleanupBrowserScript(browserScript);
-  const newCreds = await readCredentials(CREDENTIALS_FILE());
-  if (exitCode !== 0 || !newCreds) {
-    if (releasedFrom && !newCreds)
-      await switchProfile(releasedFrom);
+  let result;
+  try {
+    result = await runStagedClaudeLogin();
+  } catch (err) {
     blank();
-    error("Login failed or was cancelled.");
+    error(`Failed to start Claude login: ${err instanceof Error ? err.message : String(err)}`);
+    blank();
+    process.exit(1);
+  }
+  if (result.exitCode !== 0 || !result.login) {
+    blank();
+    error(result.unidentified ? "Claude login finished, but its account could not be read." : "Login failed or was cancelled.");
+    hint(`Nothing was changed. Retry ${source_default.cyan(`claudex-switch add ${alias}`)}.`);
     blank();
     process.exit(1);
   }
   const defaultModel = await promptClaudeDefaultModel();
-  await addOAuthProfile(alias, CREDENTIALS_FILE(), { defaultModel });
+  await saveOAuthLogin(alias, result.login, { defaultModel });
   await addAlias(alias, { provider: "claude", profileName: alias });
   blank();
-  success2(`${source_default.bold(alias)} created`);
+  success2(`${source_default.bold(alias)} created${result.login.account.emailAddress ? `  ${source_default.dim(result.login.account.emailAddress)}` : ""}`);
+  hintUseOrRun(alias);
   blank();
 }
 async function addClaudeApiKey(alias) {
@@ -15960,6 +16212,7 @@ async function addClaudeApiKey(alias) {
   await createClaudeApiKeyAccount({ alias, ...config });
   blank();
   success2(`${source_default.bold(alias)} created  ${source_default.dim(maskKey(config.apiKey))}`);
+  hintUseOrRun(alias);
   await maybeSetupRelayBalance(config.baseUrl);
   blank();
 }
@@ -16169,14 +16422,15 @@ async function addCodexChatGPT(alias) {
     last_local_rollout: null
   };
   addAccountToRegistry(reg, accountRecord);
-  setActiveAccount(reg, accountKey);
   await saveRegistry(reg);
-  await switchToAccount(accountKey);
-  await applyCodexApiProvider(null, undefined, defaultModel);
   await addAlias(alias, { provider: "codex", accountKey });
   blank();
   success2(`${source_default.bold(alias)} created  ${source_default.dim(email)}`);
+  hintUseOrRun(alias);
   blank();
+}
+function hintUseOrRun(alias) {
+  hint(`Run ${source_default.cyan(`claudex-switch ${alias} --run`)} to open it, or ${source_default.cyan(`claudex-switch ${alias}`)} to make it the default account.`);
 }
 async function addCodexApiKey(alias) {
   const { provider: apiProvider, defaultModel } = await promptCodexApiProvider();
@@ -16298,31 +16552,218 @@ async function promptCodexApiProvider() {
   };
 }
 
+// src/providers/codex/run-home.ts
+import {
+  chmod as chmod12,
+  lstat as lstat2,
+  mkdir as mkdir18,
+  readdir as readdir8,
+  readlink as readlink2,
+  rename as rename8,
+  symlink as symlink2,
+  unlink as unlink5,
+  writeFile as writeFile12
+} from "fs/promises";
+import { join as join18 } from "path";
+import { randomUUID as randomUUID11 } from "crypto";
+var AUTH_FILE = "auth.json";
+var CONFIG_FILE = "config.toml";
+var PRIVATE_ENTRIES = new Set([AUTH_FILE, CONFIG_FILE, "accounts"]);
+async function isDefaultCodexAccount(reg, account) {
+  if (reg.active_account_key !== account.account_key)
+    return false;
+  const active = await readActiveAuth();
+  if (!active)
+    return false;
+  if (account.auth_mode === "chatgpt") {
+    return authMatchesAccount(active, account);
+  }
+  const snapshot = await readAccountAuth(account.account_key);
+  return active.auth_mode === "apikey" && Boolean(active.OPENAI_API_KEY) && active.OPENAI_API_KEY === snapshot?.OPENAI_API_KEY;
+}
+async function prepareCodexRunHome(account) {
+  const home = codexRunHome(account.account_key);
+  await mkdir18(home, { recursive: true, mode: 448 });
+  await chmod12(home, 448);
+  await mkdir18(CODEX_DIR(), { recursive: true });
+  await syncCodexRunAuth(account);
+  const auth = await readAccountAuth(account.account_key);
+  if (!auth) {
+    throw new Error(`Auth file not found for account: ${account.account_key}`);
+  }
+  await writeFile12(join18(home, AUTH_FILE), JSON.stringify(normalizeAuthForCodexCli(auth), null, 2), { mode: 384 });
+  await chmod12(join18(home, AUTH_FILE), 384);
+  const privateConfig = await renderCodexRunConfig(account.auth_mode === "apikey" ? account.api_provider : null, auth.auth_mode === "apikey" ? auth.OPENAI_API_KEY ?? undefined : undefined);
+  const configPath = join18(home, CONFIG_FILE);
+  await removeEntry(configPath);
+  if (privateConfig === null) {
+    if (await fileExists(join18(CODEX_DIR(), CONFIG_FILE))) {
+      await linkEntry(join18(CODEX_DIR(), CONFIG_FILE), configPath);
+    }
+  } else {
+    await writeFile12(configPath, privateConfig, { mode: 384 });
+    await chmod12(configPath, 384);
+  }
+  await linkSharedEntries(home);
+  return home;
+}
+async function syncCodexRunAuth(account) {
+  if (account.auth_mode !== "chatgpt")
+    return;
+  const runAuth = await readJson(join18(codexRunHome(account.account_key), AUTH_FILE), null);
+  if (!runAuth || !authMatchesAccount(runAuth, account))
+    return;
+  const snapshot = await readAccountAuth(account.account_key);
+  if (snapshot && sameAuthCredentialVersion(runAuth, snapshot))
+    return;
+  if (!isNotOlderAuth(runAuth, snapshot))
+    return;
+  await saveAccountAuth(account.account_key, runAuth);
+}
+async function shareRotatedAuthWithRunHome(accountKey, original, rotated) {
+  const file = join18(codexRunHome(accountKey), AUTH_FILE);
+  const runAuth = await readJson(file, null);
+  if (!runAuth || !sameAuthCredentialVersion(runAuth, original))
+    return;
+  await writeFile12(file, JSON.stringify(normalizeAuthForCodexCli(rotated), null, 2), { mode: 384 });
+  await chmod12(file, 384);
+}
+async function finishCodexRunHome(account) {
+  await syncCodexRunAuth(account);
+  await handRotatedAuthToDefault(account);
+  await linkSharedEntries(codexRunHome(account.account_key));
+}
+async function handRotatedAuthToDefault(account) {
+  if (account.auth_mode !== "chatgpt")
+    return;
+  if ((await loadRegistry()).active_account_key !== account.account_key)
+    return;
+  const active = await readActiveAuth();
+  const snapshot = await readAccountAuth(account.account_key);
+  if (!active || !snapshot || !authMatchesAccount(active, account))
+    return;
+  if (sameAuthCredentialVersion(active, snapshot))
+    return;
+  if (isNotOlderAuth(active, snapshot))
+    return;
+  await switchToAccount(account.account_key);
+}
+var defaultSessionsDir = () => join18(CLAUDEX_DIR(), "codex-default-sessions");
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+}
+async function acquireCodexDefaultSessionLease(alias, accountKey) {
+  const dir = defaultSessionsDir();
+  await mkdir18(dir, { recursive: true, mode: 448 });
+  const file = join18(dir, `${process.pid}-${randomUUID11()}.json`);
+  const lease = {
+    alias,
+    accountKey,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    cwd: process.cwd()
+  };
+  await writeFile12(file, JSON.stringify(lease, null, 2), { mode: 384 });
+  return async () => {
+    await unlink5(file).catch(() => {});
+  };
+}
+async function liveCodexDefaultSessions() {
+  const dir = defaultSessionsDir();
+  let names;
+  try {
+    names = await readdir8(dir);
+  } catch {
+    return [];
+  }
+  const live = [];
+  for (const name of names) {
+    if (!name.endsWith(".json"))
+      continue;
+    const lease = await readJson(join18(dir, name), null);
+    if (lease && typeof lease.pid === "number" && processAlive(lease.pid))
+      live.push(lease);
+    else
+      await unlink5(join18(dir, name)).catch(() => {});
+  }
+  return live;
+}
+async function linkSharedEntries(home) {
+  for (const entry of await readdir8(home, { withFileTypes: true })) {
+    if (PRIVATE_ENTRIES.has(entry.name) || entry.isSymbolicLink())
+      continue;
+    const shared = join18(CODEX_DIR(), entry.name);
+    if (await exists2(shared))
+      continue;
+    try {
+      await rename8(join18(home, entry.name), shared);
+    } catch {}
+  }
+  for (const entry of await readdir8(CODEX_DIR(), { withFileTypes: true })) {
+    if (PRIVATE_ENTRIES.has(entry.name))
+      continue;
+    await linkEntry(join18(CODEX_DIR(), entry.name), join18(home, entry.name));
+  }
+}
+async function linkEntry(source, destination) {
+  try {
+    const stat = await lstat2(destination);
+    if (!stat.isSymbolicLink())
+      return;
+    if (await readlink2(destination) === source)
+      return;
+    await unlink5(destination);
+  } catch {}
+  const sourceStat = await lstat2(source);
+  const type = sourceStat.isDirectory() ? process.platform === "win32" ? "junction" : "dir" : "file";
+  try {
+    await symlink2(source, destination, type);
+  } catch {}
+}
+async function removeEntry(path) {
+  try {
+    await unlink5(path);
+  } catch {}
+}
+async function exists2(path) {
+  try {
+    await lstat2(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // src/providers/codex/sessions.ts
 import { execFile as execFile3 } from "child_process";
 import { createReadStream, createWriteStream } from "fs";
 import {
   open as open3,
-  readdir as readdir6,
-  readFile as readFile12,
+  readdir as readdir9,
+  readFile as readFile13,
   realpath as realpath2,
-  rename as rename7,
-  rm as rm9,
+  rename as rename9,
+  rm as rm11,
   stat as stat5,
   utimes,
-  writeFile as writeFile11
+  writeFile as writeFile13
 } from "fs/promises";
-import { basename as basename3, join as join15 } from "path";
+import { basename as basename3, join as join19 } from "path";
 import { pipeline as pipeline3 } from "stream/promises";
 import { promisify as promisify2 } from "util";
 import zlib from "zlib";
 var SESSION_DIRS = ["sessions", "archived_sessions"];
 var STATE_DB_CANDIDATES = [
-  join15("sqlite", "state_5.sqlite"),
+  join19("sqlite", "state_5.sqlite"),
   "state_5.sqlite"
 ];
 var HISTORY_DB_CANDIDATES = [
-  join15("sqlite", "thread_history_1.sqlite"),
+  join19("sqlite", "thread_history_1.sqlite"),
   "thread_history_1.sqlite"
 ];
 var PLAIN_SUFFIX = ".jsonl";
@@ -16337,12 +16778,12 @@ async function listRolloutFiles(root) {
     const dir = stack.pop();
     let entries;
     try {
-      entries = await readdir6(dir, { withFileTypes: true });
+      entries = await readdir9(dir, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const entry of entries) {
-      const fullPath = join15(dir, entry.name);
+      const fullPath = join19(dir, entry.name);
       if (entry.isDirectory()) {
         stack.push(fullPath);
       } else if (!entry.isFile() || entry.name.startsWith(".")) {
@@ -16590,10 +17031,10 @@ async function replaceFile(filePath, write) {
   const tmpPath = `${filePath}.claudex-sync.${process.pid}.tmp`;
   try {
     await write(tmpPath, mode);
-    await rename7(tmpPath, filePath);
+    await rename9(tmpPath, filePath);
     await utimes(filePath, atime, mtime).catch(() => {});
   } catch (err) {
-    await rm9(tmpPath, { force: true }).catch(() => {});
+    await rm11(tmpPath, { force: true }).catch(() => {});
     throw err;
   }
 }
@@ -16621,7 +17062,7 @@ async function rewritePlainRollout(filePath, options, growBy) {
   return edit;
 }
 async function rewriteCompressedRollout(filePath, options, growBy) {
-  const decoded = zlib.zstdDecompressSync(await readFile12(filePath));
+  const decoded = zlib.zstdDecompressSync(await readFile13(filePath));
   const newline = decoded.indexOf(10);
   if (newline === -1 || newline >= FIRST_LINE_MAX_BYTES)
     return null;
@@ -16634,7 +17075,7 @@ async function rewriteCompressedRollout(filePath, options, growBy) {
     decoded.subarray(first.restOffset)
   ]);
   await replaceFile(filePath, async (tmpPath, mode) => {
-    await writeFile11(tmpPath, zlib.zstdCompressSync(updated), { mode });
+    await writeFile13(tmpPath, zlib.zstdCompressSync(updated), { mode });
   });
   return edit;
 }
@@ -16668,7 +17109,7 @@ function sqlQuote(value) {
 }
 async function findCodexFile(candidates) {
   for (const candidate of candidates) {
-    const fullPath = join15(CODEX_DIR(), candidate);
+    const fullPath = join19(CODEX_DIR(), candidate);
     if (await fileExists(fullPath))
       return fullPath;
   }
@@ -16790,7 +17231,7 @@ async function syncCodexSessions(options) {
   const keepIds = [];
   const candidates = [];
   for (const dirName of SESSION_DIRS) {
-    for (const file of await listRolloutFiles(join15(CODEX_DIR(), dirName))) {
+    for (const file of await listRolloutFiles(join19(CODEX_DIR(), dirName))) {
       if (file.compressed && !canDecompress)
         continue;
       try {
@@ -16854,7 +17295,7 @@ async function syncCodexSessions(options) {
 }
 
 // src/commands/use.ts
-async function use(aliasOrName) {
+async function use(aliasOrName, options = {}) {
   blank();
   const aliasReg = await loadAliases();
   const entry = findAlias(aliasReg, aliasOrName);
@@ -16869,7 +17310,7 @@ async function use(aliasOrName) {
       await switchClaude(entry.alias, entry.target.profileName);
       break;
     case "codex":
-      await switchCodex(entry.alias, entry.target.accountKey);
+      await switchCodex(entry.alias, entry.target.accountKey, options.force === true);
       break;
     case "opencode":
       await switchOpenCode(entry.alias, entry.target.profileId);
@@ -16919,7 +17360,7 @@ async function switchClaude(alias, profileName) {
   success2(`Switched to ${source_default.bold(alias)}  ${formatProvider("claude")}  ${formatType(data.type)}  ${label}`);
   blank();
 }
-async function switchCodex(alias, accountKey) {
+async function switchCodex(alias, accountKey, force) {
   const reg = await loadRegistry();
   const account = findAccountByKey(reg, accountKey);
   if (!account) {
@@ -16928,8 +17369,24 @@ async function switchCodex(alias, accountKey) {
     blank();
     process.exit(1);
   }
+  const holders = reg.active_account_key && reg.active_account_key !== accountKey ? await liveCodexDefaultSessions() : [];
+  if (holders.length > 0) {
+    const lines = holders.map((s) => `    ${source_default.bold(s.alias)}  pid ${s.pid}  started ${s.startedAt}  ${source_default.dim(s.cwd)}`);
+    if (!force) {
+      error(`Not switching: ${holders.length === 1 ? "this Codex session runs" : "these Codex sessions run"} on the current default account and would become ${alias}:`);
+      for (const line of lines)
+        console.log(line);
+      hint(`Exit ${holders.length === 1 ? "it" : "them"} and rerun ${source_default.cyan(`claudex-switch use ${alias}`)}, or switch anyway with ${source_default.cyan(`claudex-switch use ${alias} --force`)}`);
+      blank();
+      process.exit(1);
+    }
+    warn(`${holders.length === 1 ? "This Codex session" : "These Codex sessions"} will run as ${alias} from now on:`);
+    for (const line of lines)
+      console.log(line);
+  }
   try {
     await syncActiveAuthSnapshot(reg);
+    await syncCodexRunAuth(account);
     const auth = account.auth_mode === "apikey" ? await readAccountAuth(accountKey) : null;
     await switchToAccount(accountKey);
     await applyCodexApiProvider(account.auth_mode === "apikey" ? account.api_provider : null, auth?.auth_mode === "apikey" ? auth.OPENAI_API_KEY : undefined, account.default_model);
@@ -17136,34 +17593,9 @@ async function model(aliasOrName, defaultModel) {
   blank();
 }
 
-// src/providers/cliproxyapi/native-antigravity.ts
-import { chmod as chmod11, mkdir as mkdir15 } from "node:fs/promises";
-import { join as join16 } from "node:path";
-var NATIVE_AGY_TOKEN_FILE = "antigravity-oauth-token";
-async function prepareNativeAntigravity(profileName) {
-  const directory = join16(claudeProfileDir(profileName), "agy-native");
-  await mkdir15(directory, { recursive: true, mode: 448 });
-  if (process.platform !== "win32")
-    await chmod11(directory, 448);
-  const env = {
-    ...process.env,
-    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1"
-  };
-  for (const key of Object.keys(env)) {
-    if (key.startsWith("AGY_LLM_GATEWAY_"))
-      delete env[key];
-  }
-  delete env.AGY_ADC_AUTH;
-  return {
-    args: ["--gemini_dir", directory, "--app_data_dir", "antigravity-cli"],
-    env,
-    tokenFile: join16(directory, "antigravity-cli", NATIVE_AGY_TOKEN_FILE)
-  };
-}
-
 // src/providers/cliproxyapi/native-cursor.ts
-import { chmod as chmod12, mkdir as mkdir16 } from "node:fs/promises";
-import { join as join17 } from "node:path";
+import { chmod as chmod13, mkdir as mkdir19 } from "node:fs/promises";
+import { join as join20 } from "node:path";
 async function prepareNativeCursor(alias, profileName, profile, refresh = false) {
   const directory = cliProxyAPIProfileDir(profile.profileId);
   let token = cursorAccessToken(await readSubscriptionAuth(directory, "cursor"));
@@ -17178,10 +17610,10 @@ async function prepareNativeCursor(alias, profileName, profile, refresh = false)
   }
   if (!token)
     throw new Error(`Cursor has no independent login. Retry claudex-switch refresh ${alias}.`);
-  const config = join17(directory, "cursor-native");
-  await mkdir16(config, { recursive: true, mode: 448 });
+  const config = join20(directory, "cursor-native");
+  await mkdir19(config, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
-    await chmod12(config, 448);
+    await chmod13(config, 448);
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
     if (/^(?:CURSOR|GROK_BUILD)_(?:API_KEY|AUTH_TOKEN|REFRESH_TOKEN|SERVICE_ACCOUNT_KEY)(?:_FILE)?$/.test(key) || key === "CURSOR_TOKEN_COMMAND")
@@ -17206,127 +17638,7 @@ function cursorAccessToken(auth) {
 }
 
 // src/commands/run.ts
-import { join as join19 } from "path";
-
-// src/providers/codex/run-home.ts
-import {
-  chmod as chmod13,
-  lstat as lstat2,
-  mkdir as mkdir17,
-  readdir as readdir7,
-  readlink as readlink2,
-  rename as rename8,
-  symlink as symlink2,
-  unlink as unlink5,
-  writeFile as writeFile12
-} from "fs/promises";
-import { join as join18 } from "path";
-var AUTH_FILE = "auth.json";
-var CONFIG_FILE = "config.toml";
-var PRIVATE_ENTRIES = new Set([AUTH_FILE, CONFIG_FILE, "accounts"]);
-async function isDefaultCodexAccount(reg, account) {
-  if (reg.active_account_key !== account.account_key)
-    return false;
-  const active = await readActiveAuth();
-  if (!active)
-    return false;
-  if (account.auth_mode === "chatgpt") {
-    return authMatchesAccount(active, account);
-  }
-  const snapshot = await readAccountAuth(account.account_key);
-  return active.auth_mode === "apikey" && Boolean(active.OPENAI_API_KEY) && active.OPENAI_API_KEY === snapshot?.OPENAI_API_KEY;
-}
-async function prepareCodexRunHome(account) {
-  const home = codexRunHome(account.account_key);
-  await mkdir17(home, { recursive: true, mode: 448 });
-  await chmod13(home, 448);
-  await mkdir17(CODEX_DIR(), { recursive: true });
-  await syncCodexRunAuth(account);
-  const auth = await readAccountAuth(account.account_key);
-  if (!auth) {
-    throw new Error(`Auth file not found for account: ${account.account_key}`);
-  }
-  await writeFile12(join18(home, AUTH_FILE), JSON.stringify(normalizeAuthForCodexCli(auth), null, 2), { mode: 384 });
-  await chmod13(join18(home, AUTH_FILE), 384);
-  const privateConfig = await renderCodexRunConfig(account.auth_mode === "apikey" ? account.api_provider : null, auth.auth_mode === "apikey" ? auth.OPENAI_API_KEY ?? undefined : undefined);
-  const configPath = join18(home, CONFIG_FILE);
-  await removeEntry(configPath);
-  if (privateConfig === null) {
-    if (await fileExists(join18(CODEX_DIR(), CONFIG_FILE))) {
-      await linkEntry(join18(CODEX_DIR(), CONFIG_FILE), configPath);
-    }
-  } else {
-    await writeFile12(configPath, privateConfig, { mode: 384 });
-    await chmod13(configPath, 384);
-  }
-  await linkSharedEntries(home);
-  return home;
-}
-async function syncCodexRunAuth(account) {
-  if (account.auth_mode !== "chatgpt")
-    return;
-  const runAuth = await readJson(join18(codexRunHome(account.account_key), AUTH_FILE), null);
-  if (!runAuth || !authMatchesAccount(runAuth, account))
-    return;
-  const snapshot = await readAccountAuth(account.account_key);
-  if (snapshot && sameAuthCredentialVersion(runAuth, snapshot))
-    return;
-  if (snapshot?.last_refresh && (!runAuth.last_refresh || runAuth.last_refresh < snapshot.last_refresh)) {
-    return;
-  }
-  await saveAccountAuth(account.account_key, runAuth);
-}
-async function finishCodexRunHome(account) {
-  await syncCodexRunAuth(account);
-  await linkSharedEntries(codexRunHome(account.account_key));
-}
-async function linkSharedEntries(home) {
-  for (const entry of await readdir7(home, { withFileTypes: true })) {
-    if (PRIVATE_ENTRIES.has(entry.name) || entry.isSymbolicLink())
-      continue;
-    const shared = join18(CODEX_DIR(), entry.name);
-    if (await exists2(shared))
-      continue;
-    try {
-      await rename8(join18(home, entry.name), shared);
-    } catch {}
-  }
-  for (const entry of await readdir7(CODEX_DIR(), { withFileTypes: true })) {
-    if (PRIVATE_ENTRIES.has(entry.name))
-      continue;
-    await linkEntry(join18(CODEX_DIR(), entry.name), join18(home, entry.name));
-  }
-}
-async function linkEntry(source, destination) {
-  try {
-    const stat = await lstat2(destination);
-    if (!stat.isSymbolicLink())
-      return;
-    if (await readlink2(destination) === source)
-      return;
-    await unlink5(destination);
-  } catch {}
-  const sourceStat = await lstat2(source);
-  const type = sourceStat.isDirectory() ? process.platform === "win32" ? "junction" : "dir" : "file";
-  try {
-    await symlink2(source, destination, type);
-  } catch {}
-}
-async function removeEntry(path) {
-  try {
-    await unlink5(path);
-  } catch {}
-}
-async function exists2(path) {
-  try {
-    await lstat2(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// src/commands/run.ts
+import { join as join21 } from "path";
 var HEADER_FLAGS = new Set(["--attribution-header"]);
 var MODEL_FLAGS = new Set(["-model", "--model"]);
 var CLAUDE_ATTRIBUTION_HEADER_ENV = "CLAUDE_CODE_ATTRIBUTION_HEADER";
@@ -17558,7 +17870,9 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
   const isolatedClaudeOAuth = isClaude && profile?.type === "oauth";
   const isolatedLocalCLIProxyAPI = isClaude && profile?.type === "local-cliproxyapi";
   let codexHome;
+  let defaultCodexHome;
   let codexRunAccount;
+  let releaseCodexDefaultLease;
   if (entry.target.provider === "codex") {
     try {
       if (await repairCodexStringifiedArrays()) {
@@ -17584,6 +17898,9 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
         return 1;
       }
       resolvedModel ??= resolveCodexModel(account.default_model, account.auth_mode === "apikey" ? account.api_provider?.model : null);
+    } else {
+      releaseCodexDefaultLease = await acquireCodexDefaultSessionLease(entry.alias, account.account_key);
+      defaultCodexHome = CODEX_DIR();
     }
     await syncCodexSessionVisibility(reg, account);
   } else if (isOpenCode && openCodeProfileId) {
@@ -17637,7 +17954,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
       localSettingsFile = await prepareLocalCLIProxyAPIClaudeSettings(profile, runtime, {
         inheritModel: inheritProxyModel,
         modelOverride: runOptions.modelOverride ? resolvedModel : undefined,
-        savedModel: (await readJson(join19(configDir, "settings.json"), {})).model
+        savedModel: (await readJson(join21(configDir, "settings.json"), {})).model
       });
     } catch (err) {
       try {
@@ -17679,6 +17996,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
     } else if (isOpenCodeV2 && openCodeProfileId) {
       const prepared = await prepareOpenCodeV2RunEnvironment(openCodeProfileId, resolvedModel, openCodeCredentialSync);
       baseEnv = prepared.env;
+      releaseOpenCode = prepared.release;
       openCodeCompactionGuard = prepared.compactionGuard;
     } else {
       baseEnv = await getRunEnvironment(entry, profile, runOptions.headerEnabled, secureStorageDir, configDir);
@@ -17699,7 +18017,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
     return 1;
   }
   const autoreviewEnabled = supportsAutoreview ? runOptions.autoreviewOverride ?? false : undefined;
-  const env = applyAutoreview(codexHome ? { ...baseEnv ?? process.env, CODEX_HOME: codexHome } : baseEnv, autoreviewEnabled);
+  const env = applyAutoreview(codexHome || defaultCodexHome ? { ...baseEnv ?? process.env, CODEX_HOME: codexHome ?? defaultCodexHome } : baseEnv, autoreviewEnabled);
   if (codexHome) {
     info(`Default Codex account unchanged; this session uses ${source_default.dim(codexHome)}`);
   }
@@ -17722,6 +18040,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
       settled = true;
       removeSignalHandlers();
       try {
+        await releaseCodexDefaultLease?.();
         await localLease?.release();
         await releaseOpenCode?.();
         await relayrouterSession?.close();
@@ -17808,7 +18127,12 @@ async function runNativeAntigravity(alias, profileName, forwardedArgs, spawnComm
       args.push("--effort", effort);
     args.push(...requested.rest);
     info(`Using Antigravity native profile ${source_default.cyan(alias)}. Sign in through agy when prompted.`);
-    return await runNativeSubscription("antigravity", args, spawnCommand, env);
+    const release = await acquireNativeAntigravityLease(profileName);
+    try {
+      return await runNativeSubscription("antigravity", args, spawnCommand, env);
+    } finally {
+      await release();
+    }
   } catch (err) {
     error(`Failed to start agy for ${alias}: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
@@ -18249,7 +18573,7 @@ async function refreshOAuthToken(creds) {
 
 // src/lib/usage-cache.ts
 import { spawn as spawn8 } from "child_process";
-import { mkdir as mkdir18, open as open4, readFile as readFile13, rename as rename9, stat as stat6, unlink as unlink6, writeFile as writeFile13 } from "fs/promises";
+import { mkdir as mkdir20, open as open4, readFile as readFile14, rename as rename10, stat as stat6, unlink as unlink6, writeFile as writeFile14 } from "fs/promises";
 var LOCK_STALE_MS = 2 * 60000;
 var TRANSIENT_NOTES = new Set(["usage n/a", "quota unavailable"]);
 function emptyUsageCache() {
@@ -18257,7 +18581,7 @@ function emptyUsageCache() {
 }
 async function readUsageCache() {
   try {
-    const parsed = JSON.parse(await readFile13(USAGE_CACHE_FILE(), "utf-8"));
+    const parsed = JSON.parse(await readFile14(USAGE_CACHE_FILE(), "utf-8"));
     if (parsed?.version !== 1 || !parsed.entries || typeof parsed.entries !== "object") {
       return emptyUsageCache();
     }
@@ -18267,10 +18591,10 @@ async function readUsageCache() {
   }
 }
 async function writeUsageCache(cache) {
-  await mkdir18(CLAUDEX_DIR(), { recursive: true });
+  await mkdir20(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${USAGE_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile13(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
-  await rename9(tmp, USAGE_CACHE_FILE());
+  await writeFile14(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
+  await rename10(tmp, USAGE_CACHE_FILE());
 }
 async function usageCacheMtime() {
   try {
@@ -18325,7 +18649,7 @@ function formatAge(ms) {
   return `${Math.floor(hours / 24)}d ago`;
 }
 async function acquireRefreshLock() {
-  await mkdir18(CLAUDEX_DIR(), { recursive: true });
+  await mkdir20(CLAUDEX_DIR(), { recursive: true });
   for (let attempt = 0;attempt < 2; attempt++) {
     try {
       const handle = await open4(USAGE_REFRESH_LOCK(), "wx", 384);
@@ -18375,8 +18699,8 @@ function spawnBackgroundRefresh() {
 
 // src/lib/activity.ts
 import { execFile as execFile4 } from "child_process";
-import { mkdir as mkdir19, readdir as readdir8, readFile as readFile14, realpath as realpath3, rename as rename10, stat as stat7, writeFile as writeFile14 } from "fs/promises";
-import { join as join20 } from "path";
+import { mkdir as mkdir21, readdir as readdir10, readFile as readFile15, realpath as realpath3, rename as rename11, stat as stat7, writeFile as writeFile15 } from "fs/promises";
+import { join as join22 } from "path";
 import { promisify as promisify3 } from "util";
 var ACTIVITY_DAYS = 30;
 var REFRESH_INTERVAL_MS = 10 * 60000;
@@ -18420,7 +18744,7 @@ function emptyActivityCache() {
 }
 async function readActivityCache() {
   try {
-    const parsed = JSON.parse(await readFile14(ACTIVITY_CACHE_FILE(), "utf-8"));
+    const parsed = JSON.parse(await readFile15(ACTIVITY_CACHE_FILE(), "utf-8"));
     if (parsed?.version !== 1 || !parsed.days || typeof parsed.days !== "object") {
       return emptyActivityCache();
     }
@@ -18430,10 +18754,10 @@ async function readActivityCache() {
   }
 }
 async function writeActivityCache(cache) {
-  await mkdir19(CLAUDEX_DIR(), { recursive: true });
+  await mkdir21(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${ACTIVITY_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile14(tmp, JSON.stringify(cache), { mode: 384 });
-  await rename10(tmp, ACTIVITY_CACHE_FILE());
+  await writeFile15(tmp, JSON.stringify(cache), { mode: 384 });
+  await rename11(tmp, ACTIVITY_CACHE_FILE());
 }
 function localDay(ms) {
   const d = new Date(ms);
@@ -18489,9 +18813,9 @@ async function recentJsonlFiles(roots, since) {
     if (seenDirs.has(real))
       return;
     seenDirs.add(real);
-    const entries = await readdir8(real, { withFileTypes: true }).catch(() => []);
+    const entries = await readdir10(real, { withFileTypes: true }).catch(() => []);
     await Promise.all(entries.map(async (entry) => {
-      const path = join20(real, entry.name);
+      const path = join22(real, entry.name);
       if (entry.isDirectory() || entry.isSymbolicLink()) {
         const info = await stat7(path).catch(() => null);
         if (info?.isDirectory())
@@ -18511,13 +18835,13 @@ async function recentJsonlFiles(roots, since) {
   return [...files];
 }
 async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join20(CLAUDE_DIR(), "projects")];
-  for (const profile of await readdir8(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join20(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+  const roots = [join22(CLAUDE_DIR(), "projects")];
+  for (const profile of await readdir10(CLAUDE_PROFILES_DIR()).catch(() => [])) {
+    roots.push(join22(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
   const seen = new Set;
   for (const file of await recentJsonlFiles(roots, since)) {
-    const text = await readFile14(file, "utf-8").catch(() => "");
+    const text = await readFile15(file, "utf-8").catch(() => "");
     for (const line of text.split(`
 `)) {
       if (!line.includes('"usage"'))
@@ -18543,9 +18867,9 @@ async function collectClaudeTokens(since, addTokens, cwds) {
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join20(CODEX_DIR(), "sessions"), join20(CODEX_DIR(), "archived_sessions")], since);
+  const files = await recentJsonlFiles([join22(CODEX_DIR(), "sessions"), join22(CODEX_DIR(), "archived_sessions")], since);
   for (const file of files) {
-    const text = await readFile14(file, "utf-8").catch(() => "");
+    const text = await readFile15(file, "utf-8").catch(() => "");
     let previous = 0;
     for (const line of text.split(`
 `)) {
@@ -18575,7 +18899,7 @@ async function collectCodexTokens(since, addTokens, cwds) {
 }
 async function collectOpenCodeTokens(since, addTokens, cwds) {
   const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir8(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+  for (const profileId of await readdir10(OPENCODE_PROFILES_DIR()).catch(() => [])) {
     dbs.push(openCodeProfileV2DatabaseFile(profileId));
   }
   const seen = new Set;
@@ -18856,6 +19180,9 @@ function isFreePlan(tokens) {
   return decodeCodexPlan(tokens) === "free";
 }
 async function fetchCodexUsage(accountKey, isActive, rateLimitsReader = readCodexRateLimits) {
+  const account = findAccountByKey(await loadRegistry(), accountKey);
+  if (account)
+    await syncCodexRunAuth(account);
   const auth = await readAccountAuth(accountKey);
   if (!auth || auth.auth_mode !== "chatgpt" || !auth.tokens?.access_token) {
     return { usage: null, note: null };
@@ -18885,6 +19212,7 @@ async function persistRefreshedAuth(accountKey, isActive, originalAuth, refreshe
   if (!currentSnapshot || !sameAuthCredentialVersion(currentSnapshot, originalAuth)) {
     return;
   }
+  await shareRotatedAuthWithRunHome(accountKey, originalAuth, refreshedAuth);
   if (!isActive) {
     await saveAccountAuth(accountKey, refreshedAuth);
     return;
@@ -18898,7 +19226,7 @@ async function persistRefreshedAuth(accountKey, isActive, originalAuth, refreshe
   const activeAuth = await readActiveAuth();
   if (!activeAuth || !authMatchesAccount(activeAuth, account))
     return;
-  if (!sameAuthCredentialVersion(activeAuth, originalAuth)) {
+  if (!sameAuthCredentialVersion(activeAuth, originalAuth) && isNotOlderAuth(activeAuth, originalAuth)) {
     await saveAccountAuth(accountKey, activeAuth);
     return;
   }
@@ -18944,8 +19272,8 @@ function parseSnapshot(snapshot) {
 }
 
 // src/providers/cliproxyapi/usage.ts
-import { readFile as readFile15, readdir as readdir9 } from "node:fs/promises";
-import { join as join21 } from "node:path";
+import { readFile as readFile16, readdir as readdir11 } from "node:fs/promises";
+import { join as join23 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
   if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
@@ -18954,10 +19282,10 @@ async function fetchCLIProxyAPIUsage(profile) {
     return { usage: null, note: null };
   try {
     const directory = cliProxyAPIAuthDir(profile.profileId);
-    const files = (await readdir9(directory)).filter((name) => name.endsWith(".json"));
+    const files = (await readdir11(directory)).filter((name) => name.endsWith(".json"));
     if (files.length !== 1)
       return { usage: null, note: "usage n/a" };
-    const auth = JSON.parse(await readFile15(join21(directory, files[0]), "utf8"));
+    const auth = JSON.parse(await readFile16(join23(directory, files[0]), "utf8"));
     if (auth.type !== "antigravity" || typeof auth.access_token !== "string" || !auth.access_token) {
       return { usage: null, note: "usage n/a" };
     }
@@ -19644,7 +19972,7 @@ async function remove(aliasName) {
 }
 
 // src/commands/rename.ts
-async function rename11(currentAlias, nextAlias) {
+async function rename12(currentAlias, nextAlias) {
   blank();
   const reg = await loadAliases();
   const entry = findAlias(reg, currentAlias);
@@ -19675,7 +20003,7 @@ async function rename11(currentAlias, nextAlias) {
 }
 
 // src/accounts/purge.ts
-import { rm as rm10, unlink as unlink7 } from "fs/promises";
+import { rm as rm12, unlink as unlink7 } from "fs/promises";
 async function planPurge(aliasName) {
   const reg = await loadAliases();
   const entry = findAlias(reg, aliasName);
@@ -19710,7 +20038,7 @@ async function purgeAccount(aliasName) {
       if (await fileExists(authFile)) {
         await unlink7(authFile);
       }
-      await rm10(codexRunHome(entry.target.accountKey), {
+      await rm12(codexRunHome(entry.target.accountKey), {
         recursive: true,
         force: true
       });
@@ -19797,7 +20125,7 @@ async function current2() {
 }
 
 // src/commands/import.ts
-import { readdir as readdir10 } from "fs/promises";
+import { readdir as readdir12 } from "fs/promises";
 async function importAccounts() {
   blank();
   info("Scanning for existing accounts...");
@@ -19828,7 +20156,7 @@ async function importClaudeProfiles(reg) {
     return { imported: 0, skipped: 0 };
   let imported = 0;
   let skipped = 0;
-  const entries = await readdir10(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
+  const entries = await readdir12(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
   const linked = await linkedClaudeProfileNames();
   for (const entry of entries) {
     if (!entry.isDirectory())
@@ -19914,7 +20242,9 @@ async function importCodexAccounts(reg) {
 
 // src/commands/refresh.ts
 import { spawn as spawn10 } from "child_process";
-import { stat as stat8 } from "node:fs/promises";
+import { randomUUID as randomUUID12 } from "node:crypto";
+import { rm as rm13, stat as stat8 } from "node:fs/promises";
+import { join as join24 } from "node:path";
 async function refresh(aliasOrName, options = {}) {
   blank();
   const aliasReg = await loadAliases();
@@ -19969,7 +20299,6 @@ async function refreshOpenCode(alias, profileId) {
       try {
         info(`Sign in again as ${profile.console.email} and authorize ${profile.console.orgName}.`);
         await loginOpenCodeConsole(profileId, profile);
-        await setActiveOpenCodeProfile(profileId);
         success2(`${source_default.bold(alias)} OpenCode subscription reconnected`);
       } catch (err) {
         error(err instanceof Error ? err.message : String(err));
@@ -20001,7 +20330,6 @@ async function refreshOpenCode(alias, profileId) {
       process.exit(1);
       return;
     }
-    await setActiveOpenCodeProfile(profileId);
     success2(`${source_default.bold(alias)} OpenCode Go key replaced`);
     blank();
     return;
@@ -20009,16 +20337,31 @@ async function refreshOpenCode(alias, profileId) {
   info(`Opening OpenCode TUI for ${source_default.bold(alias)}...`);
   hint("Use /connect → OpenCode Go to replace or repair this account's credential, then exit the TUI.");
   blank();
-  const previousKey = await readOpenCodeGoApiKey(profileId);
-  const exitCode = await runOpenCodeTui(profileId);
-  const refreshedKey = await readOpenCodeGoApiKey(profileId);
-  if (exitCode !== 0 || !refreshedKey || refreshedKey === previousKey) {
-    error(refreshedKey === previousKey ? "OpenCode Go setup finished without changing the saved key; the profile was not refreshed." : "OpenCode Go login failed, was cancelled, or did not save a new credential.");
+  const previous = await readOpenCodeGoCredential(profileId);
+  const stagedId = createOpenCodeProfileId();
+  let exitCode;
+  let refreshed;
+  try {
+    await createOpenCodeGoProfile(stagedId, previous ?? undefined);
+    exitCode = await runOpenCodeTui(stagedId);
+    refreshed = await readOpenCodeGoCredential(stagedId);
+  } finally {
+    await removeOpenCodeProfile(stagedId);
+  }
+  if (exitCode !== 0 || !refreshed || refreshed.key === previous?.key) {
+    error(exitCode === 0 && refreshed && refreshed.key === previous?.key ? "OpenCode Go setup finished without changing the saved key; the profile was not refreshed." : "OpenCode Go login failed, was cancelled, or did not save a new credential; the saved key was kept.");
     blank();
     process.exit(1);
     return;
   }
-  await setActiveOpenCodeProfile(profileId);
+  try {
+    await saveOpenCodeGoCredential(profileId, refreshed);
+  } catch (err) {
+    error(`Could not save the refreshed OpenCode Go credential: ${err instanceof Error ? err.message : String(err)}`);
+    blank();
+    process.exit(1);
+    return;
+  }
   success2(`${source_default.bold(alias)} OpenCode Go credential refreshed`);
   blank();
 }
@@ -20052,59 +20395,104 @@ async function refreshClaude(alias, profileName, cliproxy = false) {
     process.exit(1);
   }
   const savedAccount = await readJson(claudeProfileAccountFile(profileName), null);
-  await switchProfile(profileName);
-  await releaseGlobalOAuthSession();
   info(`Opening Claude login for ${source_default.bold(alias)}...`);
   blank();
-  const exitCode = await runLoginCommand("claude", ["auth", "login"], globalClaudeAuthEnv());
-  if (exitCode !== 0) {
-    await switchProfile(profileName);
-    blank();
-    error("Claude login failed or was cancelled.");
-    blank();
-    process.exit(1);
-  }
-  const currentAccount = await readOAuthAccount();
-  if (!matchesClaudeAccount(savedAccount, currentAccount)) {
-    await switchProfile(profileName);
-    blank();
-    error(`Claude login completed for a different account (${formatClaudeIdentity(currentAccount)}).`);
-    hint(`Retry and sign in as ${source_default.cyan(savedAccount?.emailAddress ?? savedAccount?.accountUuid ?? alias)}.`);
-    blank();
-    process.exit(1);
-  }
+  let result;
   try {
-    await snapshotActiveOAuthProfile(profileName);
+    result = await runStagedClaudeLogin();
   } catch (err) {
-    await switchProfile(profileName);
     blank();
-    error(`Could not save refreshed Claude credentials: ${err instanceof Error ? err.message : String(err)}`);
+    error(`Failed to start Claude login: ${err instanceof Error ? err.message : String(err)}`);
     blank();
     process.exit(1);
   }
-  const creds = await readCredentials();
-  const account = await readOAuthAccount();
-  const label = formatPlan(creds?.claudeAiOauth?.subscriptionType ?? null);
-  const email = account?.emailAddress ? `  ${source_default.dim(account.emailAddress)}` : "";
+  if (result.exitCode !== 0 || !result.login) {
+    blank();
+    error(result.unidentified ? "Claude login finished, but its account could not be read, so it cannot be checked against this alias." : "Claude login failed or was cancelled.");
+    hint(`${alias} was left unchanged. Retry ${source_default.cyan(`claudex-switch refresh ${alias}`)}.`);
+    blank();
+    process.exit(1);
+  }
+  const match = loginMatchesAccount(savedAccount, result.login.account);
+  if (match === "different") {
+    blank();
+    error(`Claude login completed for a different account or organization (${formatClaudeIdentity(result.login.account)}).`);
+    hint(`${alias} was left unchanged. Retry and sign in as ${source_default.cyan(savedAccount?.emailAddress ?? savedAccount?.accountUuid ?? alias)}.`);
+    blank();
+    process.exit(1);
+  }
+  if (match === "unknown") {
+    const confirmed = await esm_default2({
+      message: `${alias} has no recorded account. Save this login (${formatClaudeIdentity(result.login.account)}) as ${alias}?`,
+      default: false
+    });
+    if (!confirmed) {
+      blank();
+      hint(`${alias} was left unchanged.`);
+      blank();
+      process.exit(1);
+    }
+  }
+  await commitRefreshedOAuthLogin(profileName, result.login);
+  const label = formatPlan(result.login.creds.claudeAiOauth?.subscriptionType ?? null);
+  const email = result.login.account?.emailAddress ? `  ${source_default.dim(result.login.account.emailAddress)}` : "";
   success2(`Refreshed ${source_default.bold(alias)}  ${formatProvider("claude")}  ${formatType("oauth")}  ${label}${email}`);
   blank();
 }
 async function refreshNativeAntigravity(alias, profileName) {
-  const { args, env, tokenFile } = await prepareNativeAntigravity(profileName);
   info(`Opening Antigravity native login for ${source_default.bold(alias)}...`);
-  hint("Complete sign-in if prompted, then exit agy. This is the same profile used by --run.");
+  hint(`Sign in with ${alias}'s Google account, then exit agy. The login --run uses is replaced only after that.`);
   hint(`To renew the Claude Code proxy login instead, run claudex-switch refresh ${alias} --cliproxy claudecode.`);
-  const exitCode = await runLoginCommand("agy", args, env);
-  const saved = await stat8(tokenFile).catch(() => null);
-  if (exitCode !== 0 || !saved?.isFile() || saved.size === 0) {
-    error(exitCode !== 0 ? "Antigravity login failed or was cancelled." : "Antigravity exited without saving a native login.");
-    hint(`Retry claudex-switch refresh ${alias} and complete sign-in before exiting agy.`);
+  let outcome;
+  try {
+    outcome = await stagedNativeAntigravityLogin(alias, profileName);
+  } catch (err) {
+    outcome = { failed: `Failed to start agy: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  if ("failed" in outcome) {
+    blank();
+    error(outcome.failed);
+    hint(`${alias} was left unchanged. Retry claudex-switch refresh ${alias}${outcome.expected ? ` and sign in as ${outcome.expected}` : ""}.`);
     blank();
     process.exit(1);
     return;
   }
-  success2(`${source_default.bold(alias)} Antigravity native login is ready. Run claudex-switch ${alias} --run.`);
+  const account = outcome.account ? `  ${source_default.dim(outcome.account)}` : "";
+  success2(`${source_default.bold(alias)} Antigravity native login is ready${account}. Run claudex-switch ${alias} --run.`);
   blank();
+}
+async function stagedNativeAntigravityLogin(alias, profileName) {
+  const live = await prepareNativeAntigravity(profileName);
+  const staging = join24(claudeProfileDir(profileName), `.agy-native-login-${randomUUID12()}`);
+  try {
+    const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
+    const exitCode = await runLoginCommand("agy", args, env);
+    const staged = await stat8(tokenFile).catch(() => null);
+    if (exitCode !== 0)
+      return { failed: "Antigravity login failed or was cancelled." };
+    if (!staged?.isFile() || staged.size === 0)
+      return { failed: "agy exited without a new sign-in." };
+    const account = await readNativeAntigravityAccount(tokenFile);
+    const current = await stat8(live.tokenFile).catch(() => null);
+    if (current?.isFile() && current.size > 0) {
+      const expected = await readNativeAntigravityAccount(live.tokenFile);
+      if (expected && account && expected !== account) {
+        return { failed: `Antigravity login completed for a different Google account (${account}).`, expected };
+      }
+      if (!expected || !account) {
+        const confirmed = await esm_default2({
+          message: `The Google account of this login cannot be compared with ${alias}'s saved login. Save it as ${alias}?`,
+          default: false
+        });
+        if (!confirmed)
+          return { failed: "The new login was not saved." };
+      }
+    }
+    await commitNativeAntigravityToken(tokenFile, live.tokenFile);
+    return { account };
+  } finally {
+    await rm13(staging, { recursive: true, force: true });
+  }
 }
 async function refreshLocalCLIProxyAPI(alias, profileName, profile) {
   if (!profile.authIdentity) {
@@ -20196,6 +20584,14 @@ async function refreshCodex(alias, accountKey) {
       blank();
       process.exit(1);
     }
+    const owner = findAliasByTarget(await loadAliases(), { provider: "codex", accountKey: refreshedKey })?.alias ?? (findAccountByKey(reg, refreshedKey) ? findAccountByKey(reg, refreshedKey)?.alias ?? refreshedKey : null);
+    if (owner) {
+      blank();
+      error(`This login is ${email} in the organization already saved as ${source_default.bold(owner)}; ${alias} was left unchanged.`);
+      hint(`Retry ${source_default.cyan(`claudex-switch refresh ${alias}`)} and pick ${alias}'s organization, or refresh ${owner} instead.`);
+      blank();
+      process.exit(1);
+    }
     info(`Account key changed for ${source_default.bold(email)} (org/team change detected). Migrating...`);
     oldKey = accountKey;
     accountKey = refreshedKey;
@@ -20222,15 +20618,6 @@ async function refreshCodex(alias, accountKey) {
   success2(`Refreshed ${source_default.bold(alias)}  ${formatProvider("codex")}  ${formatPlan(account.plan ?? null)}  ${source_default.dim(account.email || "")}`);
   blank();
 }
-function matchesClaudeAccount(expected, actual) {
-  if (!expected || !actual)
-    return true;
-  const expectedId = expected.accountUuid ?? expected.emailAddress ?? null;
-  const actualId = actual.accountUuid ?? actual.emailAddress ?? null;
-  if (!expectedId || !actualId)
-    return true;
-  return expectedId === actualId;
-}
 function formatClaudeIdentity(account) {
   return account?.emailAddress ?? account?.accountUuid ?? "unknown";
 }
@@ -20254,12 +20641,12 @@ async function runLoginCommand(command, args, extraEnv) {
 
 // src/lib/update.ts
 import { realpathSync as realpathSync2 } from "fs";
-import { join as join22 } from "path";
+import { join as join25 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.33.2",
+  version: "1.33.3",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -20388,7 +20775,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join22(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join25(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -22608,6 +22995,7 @@ var HELP = `
     claudex-switch <alias> cc [args...]  Same as '<alias> --run --cliproxy claudecode'
     claudex-switch add <alias>         Add a new account
     claudex-switch use <alias>         Switch to an account
+    claudex-switch use <alias> --force  Switch Codex even while a default-account --run session is open (that session follows the switch)
     claudex-switch list [--json] [--no-usage] [--cached]  List accounts with remaining quota (--cached: instant, for shell startup)
     claudex-switch rename <from> <to>  Rename an alias
     claudex-switch model <alias> <model>  Update an account's default model (Claude: 5.5, sonnet5, fable; Codex: astra → gpt-6.2-astra, sol → gpt-6.2-sol, terra → gpt-6.1-terra, luna; OpenCode: provider/model)
@@ -22641,20 +23029,20 @@ function isRepoLocalEntrypoint(scriptPath) {
     return false;
   const entry = resolve4(scriptPath);
   const entryName = basename4(entry);
-  const parentName = basename4(dirname8(entry));
+  const parentName = basename4(dirname10(entry));
   let root = null;
   if (parentName === "src" && entryName === "index.ts") {
-    root = dirname8(dirname8(entry));
+    root = dirname10(dirname10(entry));
   } else if (parentName === "dist" && (entryName === "claudex-switch.js" || entryName === "claudex-switch")) {
-    root = dirname8(dirname8(entry));
+    root = dirname10(dirname10(entry));
   }
   if (!root)
     return false;
-  const packageFile = join23(root, "package.json");
+  const packageFile = join26(root, "package.json");
   if (!existsSync(packageFile))
     return false;
   try {
-    const pkg = JSON.parse(readFileSync2(packageFile, "utf-8"));
+    const pkg = JSON.parse(readFileSync3(packageFile, "utf-8"));
     return pkg.name === "claudex-switch";
   } catch {
     return false;
@@ -22817,13 +23205,14 @@ async function main() {
           const exitCode = await runAliasSession(args[0], args.slice(2));
           process.exit(exitCode);
         }
-        if (args.length > 1) {
+        const useForce = args.length === 2 && args[1] === "--force";
+        if (args.length > 1 && !useForce) {
           console.error(source_default.red(`
-  Usage: claudex-switch use <alias> [--run [args...] | cc [args...]]
+  Usage: claudex-switch use <alias> [--force | --run [args...] | cc [args...]]
 `));
           process.exit(1);
         }
-        await use(args[0]);
+        await use(args[0], { force: useForce });
         break;
       case "list":
       case "ls":
@@ -22871,7 +23260,7 @@ async function main() {
 `));
           process.exit(1);
         }
-        await rename11(args[0], args[1]);
+        await rename12(args[0], args[1]);
         break;
       case "purge":
         if (!args[0]) {
@@ -22945,13 +23334,14 @@ async function main() {
             const exitCode = await runAliasSession(command, args.slice(1));
             process.exit(exitCode);
           }
-          if (args.length > 0) {
+          const useForce = args.length === 1 && args[0] === "--force";
+          if (args.length > 0 && !useForce) {
             console.error(source_default.red(`
-  Usage: claudex-switch <alias> [--run [args...] | cc [args...]]
+  Usage: claudex-switch <alias> [--force | --run [args...] | cc [args...]]
 `));
             process.exit(1);
           }
-          await use(command);
+          await use(command, { force: useForce });
         } else if (isCliproxyRunInvocation(args)) {
           const exitCode = await runAliasSession(command, args.slice(1));
           process.exit(exitCode);
