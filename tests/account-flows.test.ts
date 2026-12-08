@@ -318,6 +318,23 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
     expectWorksAs(plainSession(), "A");
   });
 
+  test("5c rotation inside `A --run`, exit, switch the default away: A restarts with the rotated token", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await use("a");
+    const runA = await startRun("a");
+
+    advanceClock(2 * 3600_000);
+    expectWorksAs(runA, "A");
+    await runA.stop();
+    await use("b"); // folds the global copy of A (older than the run's) back
+
+    advanceClock(2 * 3600_000);
+    expectWorksAs(await startRun("a"), "A");
+    await use("a");
+    expectWorksAs(plainSession(), "A");
+  });
+
   test("5b rotation in a plain session, switch away and back, restart: no dead token comes back", async () => {
     await addAccount("a", "A");
     await addAccount("b", "B");

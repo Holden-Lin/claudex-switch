@@ -367,6 +367,9 @@ export async function switchProfile(name: string): Promise<ProfileData> {
   const targetData = await readProfileData(name);
   const state = await readState();
   if (state.active === name && (await isProfileApplied(name, targetData))) {
+    // Applied, but the global copy may be one a `--run` session or `list`
+    // has since rotated out; bring the freshest copy in (never an older one).
+    if (targetData.type === "oauth") await restoreOAuthCredentials(name);
     return targetData;
   }
 
@@ -384,13 +387,13 @@ export async function switchProfile(name: string): Promise<ProfileData> {
 }
 
 async function snapshotCurrentOAuthProfile(name: string): Promise<void> {
+  // Never let the global copy overwrite a newer snapshot (e.g. one a `--run`
+  // exit or `list` already advanced): its refresh token may be rotated out.
   const currentCreds = await readCredentials(CREDENTIALS_FILE());
-  if (currentCreds) {
+  const snapshot = await readCredentials(claudeProfileCredentials(name));
+  if (currentCreds && oauthExpiresAt(currentCreds) >= oauthExpiresAt(snapshot)) {
     await ensureDir(claudeProfileDir(name));
-    await copyCredentials(
-      CREDENTIALS_FILE(),
-      claudeProfileCredentials(name),
-    );
+    await writeCredentials(currentCreds, claudeProfileCredentials(name));
   }
 
   const currentAccount = await readOAuthAccount();
@@ -446,31 +449,35 @@ async function restoreOAuthCredentials(name: string): Promise<void> {
     claudeProfileAccountFile(name),
     null,
   );
+  const liveAccount = await readOAuthAccount();
+  const liveIsThisAccount = Boolean(
+    savedAccount && sameOAuthSession(savedAccount, liveAccount),
+  );
 
-  // A running session for this same account keeps refreshing its OAuth token in
-  // the live store, and Anthropic rotates the refresh token on every refresh so
-  // the previous one is invalidated. The on-disk snapshot only updates when we
-  // switch away, so it can hold a rotated-out (dead) refresh token. If the live
-  // credentials already belong to this profile's account, they are the fresher
-  // copy: keep them and refresh the snapshot instead of clobbering the live
-  // token, which would otherwise force the running session to log in again.
-  if (savedAccount) {
-    const liveCreds = await readCredentials(CREDENTIALS_FILE());
-    const liveAccount = await readOAuthAccount();
-    if (liveCreds && sameOAuthSession(savedAccount, liveAccount)) {
-      await snapshotCurrentOAuthProfile(name);
-      return;
-    }
-  }
-
-  const creds = await readFreshestOAuthCredentials(name, false);
-  if (!creds) {
+  // Every refresh rotates the refresh token and kills the previous one, so of
+  // the copies this account has (snapshot, its `--run` store, and the global
+  // store when that already holds this account) only the most recently
+  // refreshed one is safe to use. Put that one in the global store and the
+  // snapshot; never replace a copy with an older one.
+  const stores = await readOAuthCredentialStores(name, liveIsThisAccount);
+  const freshest = freshestOAuthCredentials(stores);
+  if (!freshest) {
     throw new Error(
       `No credentials found at ${claudeProfileCredentials(name)}`,
     );
   }
-  await writeCredentials(creds, CREDENTIALS_FILE());
-  await writeOAuthAccount(savedAccount);
+  if (oauthExpiresAt(freshest) > oauthExpiresAt(stores.snapshot)) {
+    await ensureDir(claudeProfileDir(name));
+    await writeCredentials(freshest, claudeProfileCredentials(name));
+  }
+  if (liveIsThisAccount && liveAccount) {
+    await writeJson(claudeProfileAccountFile(name), liveAccount);
+  }
+  if (stores.global && oauthExpiresAt(stores.global) >= oauthExpiresAt(freshest)) {
+    return;
+  }
+  await writeCredentials(freshest, CREDENTIALS_FILE());
+  if (!liveIsThisAccount) await writeOAuthAccount(savedAccount);
 }
 
 function oauthExpiresAt(creds: CredentialsFile | null): number {
