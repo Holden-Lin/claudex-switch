@@ -801,6 +801,34 @@ describe("account flows (codex)", () => {
     expectWorksAs(plainCodex(), "A");
   });
 
+  test("codex 5d private `A --run` outlives `use a`, rotates, exits: plain `codex` works as A with no further use / list", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("b");
+    const runA = await startRun("a"); // not the default: private run home
+    await use("a");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(runA, "A"); // rotates in the run home; ~/.codex keeps the old copy
+    await runA.stop();
+    expectWorksAs(plainCodex(), "A");
+  });
+
+  test("codex 5e private `A --run` exits after plain `codex` refreshed the default copy itself: the global copy is kept", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("b");
+    const runA = await startRun("a");
+    await use("a"); // global and run home now hold the same version
+    advanceClock(2 * 3600_000);
+    const plain = plainCodex();
+    expectWorksAs(plain, "A"); // plain codex rotates ~/.codex; the run home's copy is now dead
+    const { readActiveAuth } = await import("../src/providers/codex/auth");
+    const global = await readActiveAuth();
+    await runA.stop(); // the run never refreshed: nothing newer to hand over
+    expect((await readActiveAuth())?.last_refresh).toBe(global?.last_refresh);
+    expectWorksAs(plain, "A");
+  });
+
   test("codex 5 rotation inside `A --run` while A became the default, exit, switch away and back: no dead token comes back", async () => {
     await addCodex("a", "A");
     await addCodex("b", "B");

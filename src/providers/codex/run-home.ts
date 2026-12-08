@@ -21,7 +21,9 @@ import {
   readActiveAuth,
   saveAccountAuth,
   sameAuthCredentialVersion,
+  switchToAccount,
 } from "./auth";
+import { loadRegistry } from "./registry";
 import { renderCodexRunConfig } from "./config";
 import type {
   CodexAuthFile,
@@ -142,7 +144,26 @@ export async function finishCodexRunHome(
   account: CodexRegistryAccount,
 ): Promise<void> {
   await syncCodexRunAuth(account);
+  await handRotatedAuthToDefault(account);
   await linkSharedEntries(codexRunHome(account.account_key));
+}
+
+// A private run can outlive the switch that made its account the default
+// (`use a` while `a --run` runs). Tokens it rotated since then leave the copy
+// in ~/.codex/auth.json rotated out, so hand the newer snapshot over: only
+// while the account is still the default, the global copy is the same login,
+// and that copy has not moved on itself (plain `codex` refreshing it).
+async function handRotatedAuthToDefault(
+  account: CodexRegistryAccount,
+): Promise<void> {
+  if (account.auth_mode !== "chatgpt") return;
+  if ((await loadRegistry()).active_account_key !== account.account_key) return;
+  const active = await readActiveAuth();
+  const snapshot = await readAccountAuth(account.account_key);
+  if (!active || !snapshot || !authMatchesAccount(active, account)) return;
+  if (sameAuthCredentialVersion(active, snapshot)) return;
+  if (isNotOlderAuth(active, snapshot)) return;
+  await switchToAccount(account.account_key);
 }
 
 /** A `--run` of the default account, which reads ~/.codex/auth.json itself. */
