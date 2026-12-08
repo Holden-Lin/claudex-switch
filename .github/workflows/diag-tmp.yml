@@ -1,0 +1,38 @@
+name: diag-tmp
+
+# TEMPORARY (CX-CI-1209): locate why account-flow tests hang on Linux CI.
+# Removed before the branch is handed over.
+
+on:
+  pull_request:
+
+concurrency:
+  group: diag-tmp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        bun: [1.3.5, 1.4.5]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ matrix.bun }}
+      - run: bun install --frozen-lockfile
+      - name: workbuddy alone
+        run: bun test tests/account-flows-workbuddy.test.ts 2>&1 | tail -80
+      - name: account-flows alone
+        if: always()
+        run: bun test tests/account-flows.test.ts 2>&1 | grep -E '\((pass|fail)\)|error|Error|not found|Ran ' | head -80
+      - name: home-isolation alone
+        if: always()
+        run: bun test tests/home-isolation.test.ts 2>&1 | tail -40
