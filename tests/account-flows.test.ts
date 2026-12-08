@@ -1,0 +1,334 @@
+// Business-level account flows (AGENTS.md "Account invariants").
+//
+// These tests drive the real entry points (add / refresh / use / --run) against
+// a fake `claude` CLI and a fake authorization server
+// (tests/fixtures/fake-claude/claude) and assert only what a user would see:
+// which account each running session actually sends requests as, and whether
+// it still can. They must not assert how the code gets there (which commands
+// it runs, which files it touches); keep them unchanged across refactors.
+//
+// Each test runs once with the macOS Keychain layout (test keychain shim, the
+// production layout on macOS) and once with the file layout (Linux/Windows,
+// where an alias's snapshot and its --run store are one file).
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { spawn, spawnSync } from "child_process";
+import { existsSync, readFileSync, writeFileSync } from "fs";
+import { homedir, tmpdir, userInfo } from "os";
+import { join } from "path";
+import * as prompts from "@inquirer/prompts";
+import { add } from "../src/commands/add";
+import { refresh } from "../src/commands/refresh";
+import { use } from "../src/commands/use";
+import { runAliasSession } from "../src/commands/run";
+import { TEST_HOME, resetTestHome } from "./helpers";
+
+const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-claude");
+
+type Who = "A" | "B" | "C";
+const account = (n: string) => ({
+  accountUuid: `uuid-${n}`,
+  emailAddress: `${n}@example.com`,
+  organizationUuid: `org-${n}`,
+  sub: "max",
+});
+const ACCOUNTS: Record<Who, ReturnType<typeof account>> = {
+  A: account("a"),
+  B: account("b"),
+  C: account("c"),
+};
+const email = (who: Who) => ACCOUNTS[who].emailAddress;
+
+interface RequestResult {
+  ok: boolean;
+  reason?: string;
+  tokenAccount?: string;
+  shownAccount?: string | null;
+}
+interface Session {
+  label: string;
+  env: NodeJS.ProcessEnv;
+  stop: () => Promise<void>;
+}
+
+class ExitError extends Error {
+  constructor(readonly code: number | undefined) {
+    super(`process.exit(${code})`);
+  }
+}
+
+const SESSION_ENV = ["CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CONFIG_DIR"] as const;
+const modes = process.platform === "darwin" ? (["keychain", "file"] as const) : (["file"] as const);
+
+describe.each(modes)("account flows (%s credential layout)", (mode) => {
+  let serverFile = "";
+  let originalPath = "";
+  let running: Session[] = [];
+  let sessionCount = 0;
+
+  const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
+  const writeServer = (s: unknown) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+  const queueLogin = (...items: Array<Who | "cancel">) => {
+    const s = server();
+    s.logins.push(...items.map((item) => (item === "cancel" ? item : ACCOUNTS[item])));
+    writeServer(s);
+  };
+  const advanceClock = (ms: number) => {
+    const s = server();
+    s.clock += ms;
+    writeServer(s);
+  };
+
+  // Run a claudex-switch command from a shell, optionally one opened inside a
+  // running session (which inherits that session's private store env).
+  async function inShell<T>(session: Session | null, fn: () => Promise<T>): Promise<T> {
+    const saved = SESSION_ENV.map((key) => [key, process.env[key]] as const);
+    for (const key of SESSION_ENV) {
+      if (session?.env[key]) process.env[key] = session.env[key];
+      else delete process.env[key];
+    }
+    try {
+      return await fn();
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  }
+
+  async function addAccount(alias: string, who: Who, from: Session | null = null) {
+    queueLogin(who);
+    await inShell(from, () => add(alias));
+  }
+
+  async function refreshAlias(alias: string, login: Who | "cancel", from: Session | null = null) {
+    queueLogin(login);
+    await inShell(from, () => refresh(alias));
+  }
+
+  // `claude` started in an ordinary terminal: reads the global store.
+  function plainSession(): Session {
+    const env = { ...process.env };
+    for (const key of SESSION_ENV) delete env[key];
+    return { label: "plain claude", env, stop: async () => {} };
+  }
+
+  // `claudex-switch <alias> --run`, kept running until stop().
+  async function startRun(alias: string): Promise<Session> {
+    sessionCount += 1;
+    const stopFile = join(TEST_HOME, `stop-session-${sessionCount}`);
+    const before = server().log.filter((e: { op: string }) => e.op === "session-start").length;
+    let env: NodeJS.ProcessEnv = {};
+    const done = runAliasSession(alias, [], ((command: string, args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+      env = { ...(options.env ?? process.env) };
+      return spawn(command, args, { stdio: "ignore", env: { ...env, FAKE_SESSION_STOP: stopFile } });
+    }) as never);
+    const deadline = Date.now() + 10_000;
+    while (server().log.filter((e: { op: string }) => e.op === "session-start").length === before) {
+      if (Date.now() > deadline) throw new Error(`${alias} --run did not start`);
+      await Bun.sleep(10);
+    }
+    const session: Session = {
+      label: `${alias} --run`,
+      env,
+      stop: async () => {
+        writeFileSync(stopFile, "");
+        await done;
+      },
+    };
+    running.push(session);
+    return session;
+  }
+
+  function request(session: Session): RequestResult {
+    const result = spawnSync("claude", ["__request"], { env: session.env, encoding: "utf-8" });
+    try {
+      return JSON.parse(result.stdout.trim().split("\n").pop() ?? "");
+    } catch {
+      return { ok: false, reason: `no response: ${result.stderr}` };
+    }
+  }
+
+  function expectWorksAs(session: Session, who: Who) {
+    const result = request(session);
+    expect({ session: session.label, ...result }).toMatchObject({
+      session: session.label,
+      ok: true,
+      tokenAccount: email(who),
+      shownAccount: email(who),
+    });
+  }
+
+  beforeEach(async () => {
+    // Never run these against a real home or a real credential store.
+    expect(TEST_HOME.startsWith(tmpdir())).toBe(true);
+    expect(homedir()).toBe(TEST_HOME);
+    expect(TEST_HOME).not.toBe(userInfo().homedir);
+    await resetTestHome();
+    serverFile = join(TEST_HOME, "fake-auth-server.json");
+    writeServer({ clock: 0, seq: 0, grants: {}, logins: [], revokeOnRelogin: true, log: [] });
+    process.env.FAKE_CLAUDE_SERVER = serverFile;
+    originalPath = process.env.PATH ?? "";
+    process.env.PATH = `${FAKE_BIN}:${originalPath}`;
+    process.env.CLAUDEX_DISABLE_AUTO_UPDATE = "1";
+    for (const key of SESSION_ENV) delete process.env[key];
+    if (mode === "file") process.env.CLAUDEX_FORCE_FILE_CREDENTIALS = "1";
+    else delete process.env.CLAUDEX_FORCE_FILE_CREDENTIALS;
+    running = [];
+
+    spyOn(prompts, "select").mockImplementation((async () => "claude-oauth") as never);
+    // "Save this session as the new account?" — the user is adding a
+    // different account, so never import the current one.
+    spyOn(prompts, "confirm").mockImplementation((async () => false) as never);
+    spyOn(prompts, "input").mockImplementation((async () => "") as never);
+    spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new ExitError(code);
+    }) as never);
+  });
+
+  afterEach(async () => {
+    for (const session of running) await session.stop().catch(() => {});
+    process.env.PATH = originalPath;
+    delete process.env.FAKE_CLAUDE_SERVER;
+    delete process.env.CLAUDEX_FORCE_FILE_CREDENTIALS;
+    (prompts.select as unknown as { mockRestore?: () => void }).mockRestore?.();
+    (prompts.confirm as unknown as { mockRestore?: () => void }).mockRestore?.();
+    (prompts.input as unknown as { mockRestore?: () => void }).mockRestore?.();
+    (process.exit as unknown as { mockRestore?: () => void }).mockRestore?.();
+  });
+
+  // ---- 1. A running → add B: A and B both work ----
+
+  test("1a add B: a running `A --run` keeps sending requests as A (added from inside it and from another terminal)", async () => {
+    await addAccount("a", "A");
+    await use("a");
+    const runA = await startRun("a");
+    expectWorksAs(runA, "A");
+
+    await addAccount("b", "B", runA); // a shell inside A's session
+    await addAccount("c", "C"); // an ordinary terminal
+
+    expectWorksAs(runA, "A");
+    expectWorksAs(await startRun("b"), "B");
+    expectWorksAs(await startRun("c"), "C");
+  });
+
+  test("1b add B: alias A still works when started again afterwards", async () => {
+    await addAccount("a", "A");
+    await use("a");
+    await addAccount("b", "B");
+
+    expectWorksAs(await startRun("a"), "A");
+    await use("a");
+    expectWorksAs(plainSession(), "A");
+  });
+
+  test("1c add B: a plain `claude` session on the default account A stays A", async () => {
+    await addAccount("a", "A");
+    await use("a");
+    const plain = plainSession();
+    expectWorksAs(plain, "A");
+
+    await addAccount("b", "B");
+
+    expectWorksAs(plain, "A");
+  });
+
+  // ---- 2. A running → refresh B: A unaffected ----
+
+  test("2a refresh B: a running `A --run` is unaffected (refreshed from inside it and from another terminal)", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await use("a");
+    const runA = await startRun("a");
+
+    await refreshAlias("b", "B", runA);
+    await refreshAlias("b", "B");
+
+    expectWorksAs(runA, "A");
+    expectWorksAs(await startRun("b"), "B");
+  });
+
+  test("2b refresh B: a plain `claude` session on the default account A stays A", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await use("a");
+    const plain = plainSession();
+
+    await refreshAlias("b", "B");
+
+    expectWorksAs(plain, "A");
+    expectWorksAs(await startRun("b"), "B");
+  });
+
+  // ---- 3. A and B running → switch the global account ----
+
+  test("3 A and B running, global default switched back and forth: both sessions keep their identity", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await addAccount("c", "C");
+    await use("a");
+    const runA = await startRun("a");
+    const runB = await startRun("b");
+
+    for (const alias of ["c", "b", "a", "c"]) {
+      await use(alias);
+      expectWorksAs(runA, "A");
+      expectWorksAs(runB, "B");
+    }
+    // An explicit `use` is the one operation allowed to retarget plain sessions.
+    expectWorksAs(plainSession(), "C");
+  });
+
+  // ---- 4. refresh B → cancel login ----
+
+  test("4 refresh B cancelled: B keeps its valid grant and the default account is unchanged", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await use("a");
+    const runB = await startRun("b");
+
+    await expect(refreshAlias("b", "cancel")).rejects.toThrow(ExitError);
+    // Signing in as somebody else is refused the same way.
+    await expect(refreshAlias("b", "C")).rejects.toThrow(ExitError);
+
+    expectWorksAs(runB, "B");
+    expectWorksAs(await startRun("b"), "B");
+    expectWorksAs(plainSession(), "A");
+  });
+
+  // ---- 5. token rotation → exit → restart ----
+
+  test("5a rotation inside `A --run`, exit, restart: no dead token comes back (--run and plain)", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await use("a");
+    const runA = await startRun("a");
+
+    advanceClock(2 * 3600_000); // access token expired → the session rotates
+    expectWorksAs(runA, "A");
+    await runA.stop(); // exit folds the rotated token back
+
+    expectWorksAs(await startRun("a"), "A");
+    await use("a"); // already the default: must not keep a rotated-out copy
+    expectWorksAs(plainSession(), "A");
+    await use("b");
+    await use("a");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(plainSession(), "A");
+  });
+
+  test("5b rotation in a plain session, switch away and back, restart: no dead token comes back", async () => {
+    await addAccount("a", "A");
+    await addAccount("b", "B");
+    await use("a");
+
+    advanceClock(2 * 3600_000);
+    expectWorksAs(plainSession(), "A"); // rotates the global copy
+    await use("b");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(await startRun("a"), "A");
+    await use("a");
+    expectWorksAs(plainSession(), "A");
+  });
+});

@@ -1,0 +1,180 @@
+#!/usr/bin/env bun
+// Fake `claude` CLI plus fake Anthropic authorization server for the account
+// flow tests (tests/account-flows.test.ts).
+//
+// It reproduces the behaviour that matters for account isolation, as
+// confirmed on the real CLI (docs/account-lifecycle.md section 0):
+// - credential store: macOS Keychain "Claude Code-credentials" or
+//   "Claude Code-credentials-<sha8(dir)>" where dir is
+//   CLAUDE_SECURESTORAGE_CONFIG_DIR, else CLAUDE_CONFIG_DIR (via `security`
+//   on PATH, i.e. the test keychain shim); elsewhere <dir>/.credentials.json;
+// - oauthAccount in $CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json;
+// - `auth logout` revokes the grant server-side;
+// - every refresh rotates the refresh token; the previous one stops working.
+// Pessimistic switch (default on): `auth login` over a stored login revokes
+// that login's grant, so a flow that only works if it does not is caught.
+//
+// Server state is the JSON file $FAKE_CLAUDE_SERVER:
+//   { clock, seq, grants: {id: {account, sub, refresh, access, accessExp, revoked}},
+//     logins: [account | "cancel"], revokeOnRelogin, log: [] }
+// Commands: auth login|logout|status, __request (one API call from this
+// env's store, refreshing first if expired), --version, anything else =
+// an interactive session: one request, then wait for $FAKE_SESSION_STOP.
+import { createHash } from "crypto";
+import { spawnSync } from "child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
+
+const serverFile = process.env.FAKE_CLAUDE_SERVER;
+if (!serverFile) {
+  console.error("fake claude: FAKE_CLAUDE_SERVER unset");
+  process.exit(90);
+}
+const home = process.env.HOME;
+if (!home || !process.env.CLAUDEX_TEST_HOME) {
+  console.error("fake claude: refusing to run outside the test HOME");
+  process.exit(91);
+}
+
+const readServer = () => JSON.parse(readFileSync(serverFile, "utf-8"));
+const writeServer = (s) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+const now = (s) => Date.now() + (s.clock ?? 0);
+
+// ---- credential store, resolved like the real CLI ----
+const storeDir = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || null;
+const configJson = process.env.CLAUDE_CONFIG_DIR
+  ? join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")
+  : join(home, ".claude.json");
+const keychain = process.platform === "darwin" && process.env.CLAUDEX_FORCE_FILE_CREDENTIALS !== "1";
+const service = "Claude Code-credentials" +
+  (storeDir ? `-${createHash("sha256").update(storeDir.normalize("NFC")).digest("hex").slice(0, 8)}` : "");
+const credentialsFile = join(storeDir ?? join(home, ".claude"), ".credentials.json");
+const user = process.env.USER ?? "test";
+for (const path of [storeDir, configJson, credentialsFile]) {
+  if (path && !path.startsWith(home)) {
+    console.error(`fake claude: refusing ${path} outside the test HOME`);
+    process.exit(92);
+  }
+}
+
+function readStore() {
+  if (keychain) {
+    const r = spawnSync("security", ["find-generic-password", "-s", service, "-a", user, "-w"], { encoding: "utf-8" });
+    return r.status === 0 && r.stdout.trim() ? JSON.parse(r.stdout) : null;
+  }
+  return existsSync(credentialsFile) ? JSON.parse(readFileSync(credentialsFile, "utf-8")) : null;
+}
+function writeStore(creds) {
+  if (keychain) {
+    const r = spawnSync("security", ["add-generic-password", "-U", "-s", service, "-a", user, "-w", JSON.stringify(creds)]);
+    if (r.status !== 0) throw new Error("fake claude: keychain write failed");
+    return;
+  }
+  mkdirSync(dirname(credentialsFile), { recursive: true });
+  writeFileSync(credentialsFile, JSON.stringify(creds));
+}
+function clearStore() {
+  if (keychain) spawnSync("security", ["delete-generic-password", "-s", service, "-a", user]);
+  else rmSync(credentialsFile, { force: true });
+}
+function readConfig() {
+  return existsSync(configJson) ? JSON.parse(readFileSync(configJson, "utf-8")) : {};
+}
+function writeOAuthAccount(account) {
+  const data = readConfig();
+  if (account) data.oauthAccount = account; else delete data.oauthAccount;
+  mkdirSync(dirname(configJson), { recursive: true });
+  writeFileSync(configJson, JSON.stringify(data, null, 2));
+}
+
+// ---- fake authorization server ----
+function grantByRefresh(s, refresh) {
+  return Object.entries(s.grants).find(([, g]) => g.refresh === refresh || (g.oldRefresh ?? []).includes(refresh));
+}
+function issue(s, id) {
+  const g = s.grants[id];
+  g.gen = (g.gen ?? 0) + 1;
+  if (g.refresh) (g.oldRefresh ??= []).push(g.refresh);
+  g.refresh = `rt-${id}-${g.gen}`;
+  g.access = `at-${id}-${g.gen}`;
+  g.accessExp = now(s) + 3600_000;
+  // An access token stays valid until it expires even after a refresh.
+  (g.accessTokens ??= {})[g.access] = g.accessExp;
+  return { claudeAiOauth: { accessToken: g.access, refreshToken: g.refresh, expiresAt: g.accessExp, scopes: ["user:inference"], subscriptionType: g.sub } };
+}
+function log(s, entry) { (s.log ??= []).push({ at: now(s), store: storeDir ?? "global", ...entry }); }
+
+// One API call the way a session makes it: refresh when expired, write the
+// rotated tokens back to this env's store, then call the API.
+function request(s) {
+  let creds = readStore();
+  if (!creds?.claudeAiOauth) return { ok: false, reason: "not logged in" };
+  if (creds.claudeAiOauth.expiresAt <= now(s)) {
+    const found = grantByRefresh(s, creds.claudeAiOauth.refreshToken);
+    if (!found) return { ok: false, reason: "unknown refresh token" };
+    const [id, g] = found;
+    if (g.revoked) return { ok: false, reason: "refresh: grant revoked" };
+    if (g.refresh !== creds.claudeAiOauth.refreshToken) return { ok: false, reason: "refresh: refresh token rotated out" };
+    creds = { ...creds, ...issue(s, id) };
+    writeStore(creds);
+    log(s, { op: "refresh", grant: id });
+  }
+  const token = creds.claudeAiOauth.accessToken;
+  const entry = Object.entries(s.grants).find(([, g]) => token in (g.accessTokens ?? {}));
+  if (!entry) return { ok: false, reason: "unknown access token" };
+  const [id, g] = entry;
+  if (g.revoked) return { ok: false, reason: "OAuth access token has been revoked" };
+  if (g.accessTokens[token] <= now(s)) return { ok: false, reason: "access token expired" };
+  return { ok: true, grant: id, tokenAccount: g.account.emailAddress, shownAccount: readConfig().oauthAccount?.emailAddress ?? null };
+}
+
+const args = process.argv.slice(2);
+const s = readServer();
+
+if (args[0] === "--version") {
+  console.log("2.1.339 (Claude Code)");
+} else if (args[0] === "auth" && args[1] === "status") {
+  const creds = readStore();
+  console.log(JSON.stringify({ loggedIn: Boolean(creds), authMethod: creds ? "claude.ai" : "none", subscriptionType: creds?.claudeAiOauth?.subscriptionType ?? null }));
+} else if (args[0] === "auth" && args[1] === "logout") {
+  const creds = readStore();
+  const found = creds && grantByRefresh(s, creds.claudeAiOauth.refreshToken);
+  if (found) { found[1].revoked = true; log(s, { op: "revoke", grant: found[0], by: "logout" }); }
+  clearStore();
+  writeOAuthAccount(null);
+  writeServer(s);
+} else if (args[0] === "auth" && args[1] === "login") {
+  const next = s.logins.shift();
+  if (!next || next === "cancel") {
+    log(s, { op: "login-cancelled" });
+    writeServer(s);
+    console.error("Login cancelled");
+    process.exit(1);
+  }
+  const existing = readStore();
+  if (existing && s.revokeOnRelogin !== false) {
+    const found = grantByRefresh(s, existing.claudeAiOauth.refreshToken);
+    if (found) { found[1].revoked = true; log(s, { op: "revoke", grant: found[0], by: "login-over-existing" }); }
+  }
+  s.seq = (s.seq ?? 0) + 1;
+  const id = `g${s.seq}`;
+  s.grants[id] = { account: next, sub: next.sub ?? "max", revoked: false };
+  writeStore(issue(s, id));
+  writeOAuthAccount({ accountUuid: next.accountUuid, emailAddress: next.emailAddress, organizationUuid: next.organizationUuid });
+  log(s, { op: "login", grant: id, account: next.emailAddress });
+  writeServer(s);
+} else if (args[0] === "__request") {
+  const result = request(s);
+  writeServer(s);
+  console.log(JSON.stringify(result));
+  process.exit(result.ok ? 0 : 1);
+} else {
+  // An interactive session: make one call, then stay alive until stopped.
+  const result = request(s);
+  log(s, { op: "session-start", ok: result.ok });
+  writeServer(s);
+  const stop = process.env.FAKE_SESSION_STOP;
+  if (stop) {
+    while (!existsSync(stop)) Bun.sleepSync(15);
+  }
+}
