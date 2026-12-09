@@ -6,7 +6,7 @@ import { readCredentials } from "../providers/claude/credentials";
 import { claudeProfileCredentials } from "../lib/paths";
 import {
   loadRegistry,
-  saveRegistry,
+  updateRegistry,
   setActiveAccount,
   findAccountByKey,
   codexAccountProviderName,
@@ -153,7 +153,7 @@ async function switchCodex(
   accountKey: string,
   force: boolean,
 ): Promise<void> {
-  const reg = await loadRegistry();
+  let reg = await loadRegistry();
   const account = findAccountByKey(reg, accountKey);
 
   if (!account) {
@@ -215,8 +215,7 @@ async function switchCodex(
   }
 
   if (reg.active_account_key !== accountKey) {
-    setActiveAccount(reg, accountKey);
-    await saveRegistry(reg);
+    reg = await updateRegistry((latest) => { setActiveAccount(latest, accountKey); });
   }
 
   await syncCodexSessionVisibility(reg, account);

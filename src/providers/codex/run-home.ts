@@ -12,7 +12,7 @@ import {
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { CLAUDEX_DIR, CODEX_DIR, codexRunHome } from "../../lib/paths";
-import { fileExists, readJson } from "../../lib/fs";
+import { fileExists, readJson, writeJsonSecure } from "../../lib/fs";
 import {
   authMatchesAccount,
   isNotOlderAuth,
@@ -78,11 +78,7 @@ export async function prepareCodexRunHome(
   if (!auth) {
     throw new Error(`Auth file not found for account: ${account.account_key}`);
   }
-  await writeFile(
-    join(home, AUTH_FILE),
-    JSON.stringify(normalizeAuthForCodexCli(auth), null, 2),
-    { mode: 0o600 },
-  );
+  await writeJsonSecure(join(home, AUTH_FILE), normalizeAuthForCodexCli(auth));
   await chmod(join(home, AUTH_FILE), 0o600);
 
   const privateConfig = await renderCodexRunConfig(
@@ -135,7 +131,7 @@ export async function shareRotatedAuthWithRunHome(
   const file = join(codexRunHome(accountKey), AUTH_FILE);
   const runAuth = await readJson<CodexAuthFile | null>(file, null);
   if (!runAuth || !sameAuthCredentialVersion(runAuth, original)) return;
-  await writeFile(file, JSON.stringify(normalizeAuthForCodexCli(rotated), null, 2), { mode: 0o600 });
+  await writeJsonSecure(file, normalizeAuthForCodexCli(rotated));
   await chmod(file, 0o600);
 }
 

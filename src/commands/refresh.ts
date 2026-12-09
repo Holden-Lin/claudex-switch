@@ -40,7 +40,7 @@ import { runIsolatedCodexLogin } from "../providers/codex/login";
 import {
   findAccountByKey,
   loadRegistry,
-  saveRegistry,
+  updateRegistry,
   setActiveAccount,
 } from "../providers/codex/registry";
 import {
@@ -557,7 +557,19 @@ async function refreshCodex(
     await applyCodexApiProvider(null, undefined, account.default_model);
     setActiveAccount(reg, accountKey);
   }
-  await saveRegistry(reg);
+  await updateRegistry((latest) => {
+    const current = findAccountByKey(latest, oldKey ?? accountKey);
+    if (!current) throw new Error(`Codex account not found: ${oldKey ?? accountKey}`);
+    Object.assign(current, {
+      account_key: account.account_key,
+      email: account.email,
+      chatgpt_user_id: account.chatgpt_user_id,
+      chatgpt_account_id: account.chatgpt_account_id,
+      plan: account.plan,
+      auth_mode: account.auth_mode,
+    });
+    if (wasActive) setActiveAccount(latest, accountKey);
+  });
   if (oldKey) {
     await updateAlias(alias, { provider: "codex", accountKey });
     await removeAccountAuthFile(oldKey);

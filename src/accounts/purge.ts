@@ -10,9 +10,8 @@ import { codexAccountAuthFile, codexRunHome } from "../lib/paths";
 import { profileExists, removeProfile } from "../providers/claude/profiles";
 import { removeOpenCodeProfile } from "../providers/opencode/profiles";
 import {
-  loadRegistry,
   removeAccountFromRegistry,
-  saveRegistry,
+  updateRegistry,
 } from "../providers/codex/registry";
 import { purgeLinkedClaudeProfile } from "../providers/cliproxyapi/links";
 import type { AliasEntry } from "../types";
@@ -68,14 +67,10 @@ export async function purgeAccount(aliasName: string): Promise<PurgePlan> {
     await removeOpenCodeProfile(entry.target.profileId);
   } else {
     try {
-      const codexReg = await loadRegistry();
-      const removed = removeAccountFromRegistry(
-        codexReg,
-        entry.target.accountKey,
-      );
-      if (removed) {
-        await saveRegistry(codexReg);
-      }
+      const accountKey = entry.target.accountKey;
+      await updateRegistry((latest) => {
+        removeAccountFromRegistry(latest, accountKey);
+      });
 
       const authFile = codexAccountAuthFile(entry.target.accountKey);
       if (await fileExists(authFile)) {

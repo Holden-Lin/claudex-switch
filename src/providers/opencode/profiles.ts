@@ -14,7 +14,7 @@ import {
   openCodeProfileConsoleLock,
   openCodeProfileV2SessionsDir,
 } from "../../lib/paths";
-import { fileExists, readJson, writeJsonSecure } from "../../lib/fs";
+import { fileExists, readJson, writeJsonSecure, withJsonLock } from "../../lib/fs";
 import type { OpenCodeGoProfileData, OpenCodeProfileState } from "../../types";
 import { readOpenCodeConsoleCredentials } from "./native";
 import { acquireProfileLock, hasLiveSessionLeases } from "./lock";
@@ -67,7 +67,7 @@ export function normalizeOpenCodeGoModel(input: string): string {
 }
 
 export async function readOpenCodeState(): Promise<OpenCodeProfileState> {
-  return readJson<OpenCodeProfileState>(OPENCODE_STATE_FILE(), emptyState());
+  return readJson<OpenCodeProfileState>(OPENCODE_STATE_FILE(), emptyState(), true);
 }
 
 async function writeOpenCodeState(state: OpenCodeProfileState): Promise<void> {
@@ -91,6 +91,7 @@ export async function getOpenCodeProfileData(
   const data = await readJson<OpenCodeGoProfileData | null>(
     openCodeProfileDataFile(profileId),
     null,
+    true,
   );
   if (!data || data.type !== "go") {
     throw new Error("OpenCode Go profile no longer exists.");
@@ -102,10 +103,12 @@ export async function updateOpenCodeProfileDefaultModel(
   profileId: string,
   defaultModel: string,
 ): Promise<OpenCodeGoProfileData> {
-  const current = await getOpenCodeProfileData(profileId);
-  const next = { ...current, defaultModel };
-  await writeProfileData(profileId, next);
-  return next;
+  return withJsonLock(openCodeProfileDataFile(profileId), async () => {
+    const current = await getOpenCodeProfileData(profileId);
+    const next = { ...current, defaultModel };
+    await writeProfileData(profileId, next);
+    return next;
+  });
 }
 
 /**

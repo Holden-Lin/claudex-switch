@@ -52,6 +52,10 @@
 
 子进程：`codex login`（login.ts:27）在 0700 临时 `CODEX_HOME` 里登录，去掉 `OPENAI_API_KEY` / `CODEX_API_KEY` / `CODEX_ACCESS_TOKEN`，不写全局；额度用 `codex app-server` 在临时 `CODEX_HOME` 的副本上刷新再写回快照（usage.ts:64-110）。全仓库无 Codex logout / revoke 调用。
 
+并发更新：注册表的运行时修改统一走 `updateRegistry`，在同一进程间锁内读取最新内容、修改并备份，再用同目录临时文件加 `rename` 替换原文件。`saveRegistry` 只用于完整初始化；不要用旧快照执行运行时修改。模型迁移也走同一入口。`aliases.json` 的增删改使用同样的锁；Claude / OpenCode profile 的模型修改与共享 JSON 写函数也已改为原子替换。
+
+损坏恢复：注册表只有在文件不存在时才返回空表。解析失败或 `accounts` 不是数组时会报出文件路径和备份目录，拒绝后续保存，并保留原文件字节。先保存损坏文件的副本，再从报错指定的备份目录选择一份已核实账号齐全的 JSON 恢复到原路径；不要用空表覆盖。此过程不需要登录、登出或刷新账号。
+
 ## 3. OpenCode
 
 | 状态 | 位置 | 读写者 |

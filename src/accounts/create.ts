@@ -11,7 +11,7 @@ import { cleanupFailedManagedCLIProxyAPI, initializeManagedCLIProxyAPI } from ".
 import {
   addAccountToRegistry,
   loadRegistry,
-  saveRegistry,
+  updateRegistry,
 } from "../providers/codex/registry";
 import {
   saveAccountAuth,
@@ -160,8 +160,9 @@ export async function createCodexApiKeyAccount(
   };
   // Only `use` changes the default account (AGENTS.md, rule 5): the global
   // auth.json and config.toml stay as they are.
-  addAccountToRegistry(registry, account);
-  await saveRegistry(registry);
+  await updateRegistry((latest) => {
+    addAccountToRegistry(latest, account);
+  });
   await addAlias(alias, { provider: "codex", accountKey });
 }
 

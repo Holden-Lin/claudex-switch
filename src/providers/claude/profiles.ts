@@ -35,7 +35,7 @@ import {
 } from "./credentials";
 import { readOAuthAccount, writeOAuthAccount } from "./account";
 import type { StagedClaudeLogin } from "./login";
-import { fileExists, readJson, writeJson } from "../../lib/fs";
+import { fileExists, readJson, writeJson, withJsonLock } from "../../lib/fs";
 import {
   applyApiConfig,
   apiProfileExtraEnv,
@@ -111,7 +111,7 @@ async function ensurePrivateDir(path: string): Promise<void> {
 }
 
 export async function readState(): Promise<ProfileState> {
-  return readJson<ProfileState>(CLAUDE_STATE_FILE(), { active: null });
+  return readJson<ProfileState>(CLAUDE_STATE_FILE(), { active: null }, true);
 }
 
 async function writeState(state: ProfileState): Promise<void> {
@@ -120,7 +120,7 @@ async function writeState(state: ProfileState): Promise<void> {
 }
 
 async function readProfileData(name: string): Promise<ProfileData> {
-  return readJson<ProfileData>(claudeProfileDataFile(name), { type: "oauth" });
+  return readJson<ProfileData>(claudeProfileDataFile(name), { type: "oauth" }, true);
 }
 
 async function writeProfileData(
@@ -176,34 +176,36 @@ export async function updateProfileDefaultModel(
   name: string,
   model: string,
 ): Promise<ProfileData> {
-  if (!(await profileExists(name))) {
-    throw new Error(`Profile "${name}" does not exist`);
-  }
+  return withJsonLock(claudeProfileDataFile(name), async () => {
+    if (!(await profileExists(name))) {
+      throw new Error(`Profile "${name}" does not exist`);
+    }
 
-  const currentData = await readProfileData(name);
-  const normalizedModel = normalizeOptionalValue(model);
-  if (!normalizedModel) {
-    throw new Error("Default model cannot be empty");
-  }
+    const currentData = await readProfileData(name);
+    const normalizedModel = normalizeOptionalValue(model);
+    if (!normalizedModel) {
+      throw new Error("Default model cannot be empty");
+    }
 
-  const nextData: ProfileData =
-    currentData.type === "api-key"
-      ? normalizeApiKeyProfileData({
-          ...currentData,
-          model: normalizedModel,
-        })
-      : currentData.type === "local-cliproxyapi"
-        ? { ...currentData, defaultModel: normalizedModel }
-        : normalizeOAuthProfileData({ defaultModel: normalizedModel });
+    const nextData: ProfileData =
+      currentData.type === "api-key"
+        ? normalizeApiKeyProfileData({
+            ...currentData,
+            model: normalizedModel,
+          })
+        : currentData.type === "local-cliproxyapi"
+          ? { ...currentData, defaultModel: normalizedModel }
+          : normalizeOAuthProfileData({ defaultModel: normalizedModel });
 
-  await writeProfileData(name, nextData);
+    await writeProfileData(name, nextData);
 
-  const state = await readState();
-  if (state.active === name) {
-    await activateProfile(name, nextData);
-  }
+    const state = await readState();
+    if (state.active === name) {
+      await activateProfile(name, nextData);
+    }
 
-  return nextData;
+    return nextData;
+  });
 }
 
 // Apply a partial edit from the web UI. Only fields the profile's own type
@@ -218,57 +220,59 @@ export async function updateClaudeProfileConfig(
     throw new Error(`Profile "${name}" does not exist`);
   }
 
-  const current = await readProfileData(name);
-  const fields = patch.fields ?? {};
-  const pick = (key: string, fallback: string | undefined): string | undefined =>
-    key in fields ? fields[key] : fallback;
-  const env = patch.env === undefined ? current.env : patch.env;
+  return withJsonLock(claudeProfileDataFile(name), async () => {
+    const current = await readProfileData(name);
+    const fields = patch.fields ?? {};
+    const pick = (key: string, fallback: string | undefined): string | undefined =>
+      key in fields ? fields[key] : fallback;
+    const env = patch.env === undefined ? current.env : patch.env;
 
-  let next: ProfileData;
-  if (current.type === "api-key") {
-    next = normalizeApiKeyProfileData({
-      apiKey: pick("apiKey", current.apiKey) ?? "",
-      baseUrl: pick("baseUrl", current.baseUrl),
-      authToken: pick("authToken", current.authToken),
-      model: pick("model", current.model),
-      defaultFableModel: pick("defaultFableModel", current.defaultFableModel),
-      defaultSonnetModel: pick("defaultSonnetModel", current.defaultSonnetModel),
-      defaultOpusModel: pick("defaultOpusModel", current.defaultOpusModel),
-      defaultHaikuModel: pick("defaultHaikuModel", current.defaultHaikuModel),
-      subagentModel: pick("subagentModel", current.subagentModel),
-      env,
-    });
-    if (!next.apiKey) {
-      throw new Error("API key cannot be empty");
+    let next: ProfileData;
+    if (current.type === "api-key") {
+      next = normalizeApiKeyProfileData({
+        apiKey: pick("apiKey", current.apiKey) ?? "",
+        baseUrl: pick("baseUrl", current.baseUrl),
+        authToken: pick("authToken", current.authToken),
+        model: pick("model", current.model),
+        defaultFableModel: pick("defaultFableModel", current.defaultFableModel),
+        defaultSonnetModel: pick("defaultSonnetModel", current.defaultSonnetModel),
+        defaultOpusModel: pick("defaultOpusModel", current.defaultOpusModel),
+        defaultHaikuModel: pick("defaultHaikuModel", current.defaultHaikuModel),
+        subagentModel: pick("subagentModel", current.subagentModel),
+        env,
+      });
+      if (!next.apiKey) {
+        throw new Error("API key cannot be empty");
+      }
+    } else if (current.type === "local-cliproxyapi") {
+      const defaultModel = normalizeOptionalValue(
+        pick("defaultModel", current.defaultModel),
+      );
+      if (!defaultModel) {
+        throw new Error("Default model cannot be empty");
+      }
+      // Drop the existing env before merging: spreading an empty result cannot
+      // remove a key that is already on `current`, so clearing every row in the
+      // UI would silently keep the old values.
+      const { env: _previousEnv, ...rest } = current;
+      next = { ...rest, defaultModel, ...withCustomEnv(env) };
+    } else {
+      next = normalizeOAuthProfileData({
+        defaultModel: pick("defaultModel", current.defaultModel),
+        env,
+      });
     }
-  } else if (current.type === "local-cliproxyapi") {
-    const defaultModel = normalizeOptionalValue(
-      pick("defaultModel", current.defaultModel),
-    );
-    if (!defaultModel) {
-      throw new Error("Default model cannot be empty");
+
+    await writeProfileData(name, next);
+
+    const state = await readState();
+    const reapplied = state.active === name;
+    if (reapplied) {
+      await activateProfile(name, next);
     }
-    // Drop the existing env before merging: spreading an empty result cannot
-    // remove a key that is already on `current`, so clearing every row in the
-    // UI would silently keep the old values.
-    const { env: _previousEnv, ...rest } = current;
-    next = { ...rest, defaultModel, ...withCustomEnv(env) };
-  } else {
-    next = normalizeOAuthProfileData({
-      defaultModel: pick("defaultModel", current.defaultModel),
-      env,
-    });
-  }
 
-  await writeProfileData(name, next);
-
-  const state = await readState();
-  const reapplied = state.active === name;
-  if (reapplied) {
-    await activateProfile(name, next);
-  }
-
-  return { data: next, reapplied };
+    return { data: next, reapplied };
+  });
 }
 
 export async function addOAuthProfile(

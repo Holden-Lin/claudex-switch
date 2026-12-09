@@ -1,7 +1,7 @@
 import { mkdir } from "fs/promises";
 import { CLAUDEX_DIR, ALIAS_REGISTRY_FILE, ALIAS_BACKUP_DIR } from "../lib/paths";
 import { backupBeforeWrite } from "../lib/backup";
-import { readJson, writeJsonSecure } from "../lib/fs";
+import { readJson, writeJsonSecure, withJsonLock } from "../lib/fs";
 import type { AliasRegistry, AliasEntry, AliasTarget } from "../types";
 
 function emptyRegistry(): AliasRegistry {
@@ -40,9 +40,10 @@ export async function loadAliases(): Promise<AliasRegistry> {
   const reg = await readJson<AliasRegistry>(
     ALIAS_REGISTRY_FILE(),
     emptyRegistry(),
+    true,
   );
-  if (!Array.isArray(reg.aliases)) {
-    reg.aliases = [];
+  if (!reg || !Array.isArray(reg.aliases)) {
+    throw new Error(`Invalid alias registry ${ALIAS_REGISTRY_FILE()}: aliases must be an array. Restore a known-good backup from ${ALIAS_BACKUP_DIR()}. The file was not changed.`);
   }
   return reg;
 }
@@ -51,10 +52,17 @@ function aliasIdentity(reg: AliasRegistry): string {
   return JSON.stringify((reg.aliases ?? []).map((entry) => [entry.alias, entry.target]));
 }
 
-export async function saveAliases(reg: AliasRegistry): Promise<void> {
+async function writeAliases(reg: AliasRegistry): Promise<void> {
   await ensureDir();
   await backupBeforeWrite(ALIAS_REGISTRY_FILE(), reg, ALIAS_BACKUP_DIR(), aliasIdentity);
   await writeJsonSecure(ALIAS_REGISTRY_FILE(), reg);
+}
+
+export async function saveAliases(reg: AliasRegistry): Promise<void> {
+  await withJsonLock(ALIAS_REGISTRY_FILE(), async () => {
+    await loadAliases();
+    await writeAliases(reg);
+  });
 }
 
 export function findAlias(
@@ -155,80 +163,90 @@ export async function addAlias(
   alias: string,
   target: AliasTarget,
 ): Promise<void> {
-  const reg = await loadAliases();
+  return withJsonLock(ALIAS_REGISTRY_FILE(), async () => {
+    const reg = await loadAliases();
 
-  if (aliasExists(reg, alias)) {
-    throw new Error(`Alias "${alias}" already exists`);
-  }
+    if (aliasExists(reg, alias)) {
+      throw new Error(`Alias "${alias}" already exists`);
+    }
 
-  const existingTarget = findAliasByTarget(reg, target);
-  if (existingTarget) {
-    throw new Error(
-      `Account already imported as alias "${existingTarget.alias}"`,
-    );
-  }
+    const existingTarget = findAliasByTarget(reg, target);
+    if (existingTarget) {
+      throw new Error(
+        `Account already imported as alias "${existingTarget.alias}"`,
+      );
+    }
 
-  reg.aliases.push({
-    alias,
-    target,
-    createdAt: Date.now(),
+    reg.aliases.push({
+      alias,
+      target,
+      createdAt: Date.now(),
+    });
+
+    await writeAliases(reg);
   });
-
-  await saveAliases(reg);
 }
 
 export async function removeAlias(alias: string): Promise<boolean> {
-  const reg = await loadAliases();
-  const idx = reg.aliases.findIndex(
-    (a) => a.alias.toLowerCase() === alias.toLowerCase(),
-  );
-  if (idx < 0) return false;
-  reg.aliases.splice(idx, 1);
-  await saveAliases(reg);
-  return true;
+  return withJsonLock(ALIAS_REGISTRY_FILE(), async () => {
+    const reg = await loadAliases();
+    const idx = reg.aliases.findIndex(
+      (a) => a.alias.toLowerCase() === alias.toLowerCase(),
+    );
+    if (idx < 0) return false;
+    reg.aliases.splice(idx, 1);
+    await writeAliases(reg);
+    return true;
+  });
 }
 
 export async function removeAliasesByTarget(
   target: AliasTarget,
 ): Promise<number> {
-  const reg = await loadAliases();
-  const before = reg.aliases.length;
-  reg.aliases = reg.aliases.filter((entry) => !targetsEqual(entry.target, target));
-  const removed = before - reg.aliases.length;
-  if (removed > 0) {
-    await saveAliases(reg);
-  }
-  return removed;
+  return withJsonLock(ALIAS_REGISTRY_FILE(), async () => {
+    const reg = await loadAliases();
+    const before = reg.aliases.length;
+    reg.aliases = reg.aliases.filter((entry) => !targetsEqual(entry.target, target));
+    const removed = before - reg.aliases.length;
+    if (removed > 0) {
+      await writeAliases(reg);
+    }
+    return removed;
+  });
 }
 
 export async function updateAlias(
   alias: string,
   target: AliasTarget,
 ): Promise<void> {
-  const reg = await loadAliases();
-  const entry = findAlias(reg, alias);
-  if (!entry) {
-    throw new Error(`Alias "${alias}" not found`);
-  }
-  entry.target = target;
-  await saveAliases(reg);
+  return withJsonLock(ALIAS_REGISTRY_FILE(), async () => {
+    const reg = await loadAliases();
+    const entry = findAlias(reg, alias);
+    if (!entry) {
+      throw new Error(`Alias "${alias}" not found`);
+    }
+    entry.target = target;
+    await writeAliases(reg);
+  });
 }
 
 export async function renameAlias(
   currentAlias: string,
   nextAlias: string,
 ): Promise<void> {
-  const reg = await loadAliases();
-  const entry = findAlias(reg, currentAlias);
+  return withJsonLock(ALIAS_REGISTRY_FILE(), async () => {
+    const reg = await loadAliases();
+    const entry = findAlias(reg, currentAlias);
 
-  if (!entry) {
-    throw new Error(`Alias "${currentAlias}" not found`);
-  }
-  const rejection = checkAlias(reg, nextAlias, { ignoreAlias: currentAlias });
-  if (rejection) {
-    throw new Error(describeAliasRejection(rejection, nextAlias));
-  }
+    if (!entry) {
+      throw new Error(`Alias "${currentAlias}" not found`);
+    }
+    const rejection = checkAlias(reg, nextAlias, { ignoreAlias: currentAlias });
+    if (rejection) {
+      throw new Error(describeAliasRejection(rejection, nextAlias));
+    }
 
-  entry.alias = nextAlias;
-  await saveAliases(reg);
+    entry.alias = nextAlias;
+    await writeAliases(reg);
+  });
 }

@@ -23,7 +23,7 @@ import {
 import {
   findAccountByKey,
   loadRegistry,
-  saveRegistry,
+  updateRegistry,
   updateAccountConfig,
 } from "../providers/codex/registry";
 import type {
@@ -324,37 +324,38 @@ async function applyCodexChange(
 ): Promise<WebConfigChangeResult> {
   if (fields.baseUrl !== undefined) requireValidUrl(fields.baseUrl);
 
-  const registry = await loadRegistry();
-  // Validate before the registry write: activateCodexCustomProvider rejects a
-  // provider without a base URL, and it runs after saveRegistry.
-  const existing = findAccountByKey(registry, accountKey);
-  if (
-    existing?.api_provider?.type === "custom" &&
-    fields.baseUrl !== undefined &&
-    !fields.baseUrl.trim()
-  ) {
-    throw new Error("中转站账号的请求地址不能为空");
-  }
+  const registry = await updateRegistry(async (registry) => {
+    // Validate before the registry write: activateCodexCustomProvider rejects a
+    // provider without a base URL, and it runs after the registry write.
+    const existing = findAccountByKey(registry, accountKey);
+    if (
+      existing?.api_provider?.type === "custom" &&
+      fields.baseUrl !== undefined &&
+      !fields.baseUrl.trim()
+    ) {
+      throw new Error("中转站账号的请求地址不能为空");
+    }
 
-  const account = updateAccountConfig(registry, accountKey, {
-    defaultModel: fields.defaultModel,
-    baseUrl: fields.baseUrl,
-    model: fields.model,
-    envKey: fields.envKey,
-  });
-
-  if (fields.apiKey !== undefined && account.auth_mode === "apikey") {
-    const key = fields.apiKey.trim();
-    if (!key) throw new Error("API Key 不能为空");
-    const auth = await readAccountAuth(accountKey);
-    await saveAccountAuth(accountKey, {
-      ...(auth?.auth_mode === "apikey" ? auth : {}),
-      auth_mode: "apikey",
-      OPENAI_API_KEY: key,
+    const account = updateAccountConfig(registry, accountKey, {
+      defaultModel: fields.defaultModel,
+      baseUrl: fields.baseUrl,
+      model: fields.model,
+      envKey: fields.envKey,
     });
-  }
 
-  await saveRegistry(registry);
+    if (fields.apiKey !== undefined && account.auth_mode === "apikey") {
+      const key = fields.apiKey.trim();
+      if (!key) throw new Error("API Key 不能为空");
+      const auth = await readAccountAuth(accountKey);
+      await saveAccountAuth(accountKey, {
+        ...(auth?.auth_mode === "apikey" ? auth : {}),
+        auth_mode: "apikey",
+        OPENAI_API_KEY: key,
+      });
+    }
+
+  });
+  const account = findAccountByKey(registry, accountKey)!;
 
   // Only the active account owns config.toml; rewriting it for an inactive one
   // would silently repoint the running CLI at the wrong provider.
