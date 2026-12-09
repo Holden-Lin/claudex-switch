@@ -18963,8 +18963,7 @@ async function collectCommittedLines(cwds, since, days) {
       `<${email}>`,
       "--fixed-strings",
       "--numstat",
-      "--date=format-local:%Y-%m-%d",
-      "--format=@%H %ad",
+      "--format=@%H %at",
       "--",
       ...CODE_EXTENSIONS.map((ext) => `*.${ext}`)
     ]);
@@ -18975,8 +18974,8 @@ async function collectCommittedLines(cwds, since, days) {
     for (const line of out.split(`
 `)) {
       if (line.startsWith("@")) {
-        const [hash, date] = line.slice(1).split(" ");
-        day = hash && !seenCommits.has(hash) ? days[date ?? ""] : undefined;
+        const [hash, timestamp] = line.slice(1).split(" ");
+        day = hash && !seenCommits.has(hash) ? days[localDay(Number(timestamp) * 1000)] : undefined;
         if (hash)
           seenCommits.add(hash);
         continue;

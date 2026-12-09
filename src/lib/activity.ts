@@ -292,7 +292,7 @@ async function collectCommittedLines(
     const out = await git([
       "-C", top, "log", "--all", "--no-merges", `--since=${new Date(since).toISOString()}`,
       "--author", `<${email}>`, "--fixed-strings", "--numstat",
-      "--date=format-local:%Y-%m-%d", "--format=@%H %ad", "--",
+      "--format=@%H %at", "--",
       ...CODE_EXTENSIONS.map((ext) => `*.${ext}`),
     ]);
     if (out === null) return;
@@ -300,9 +300,10 @@ async function collectCommittedLines(
     let day: ActivityDay | undefined;
     for (const line of out.split("\n")) {
       if (line.startsWith("@")) {
-        const [hash, date] = line.slice(1).split(" ");
+        const [hash, timestamp] = line.slice(1).split(" ");
         // The same commit can live in a fork or a copied repo.
-        day = hash && !seenCommits.has(hash) ? days[date ?? ""] : undefined;
+        // Use the same local calendar conversion as session tokens and today.
+        day = hash && !seenCommits.has(hash) ? days[localDay(Number(timestamp) * 1000)] : undefined;
         if (hash) seenCommits.add(hash);
         continue;
       }
