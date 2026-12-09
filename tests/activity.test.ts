@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "child_process";
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "fs/promises";
+import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { saveAliases } from "../src/alias/store";
 import { list } from "../src/commands/list";
@@ -88,19 +89,13 @@ async function writeFixtures(): Promise<void> {
 }
 
 describe("activity trend", () => {
-  const originalTimezone = process.env.TZ;
-
   beforeEach(async () => {
-    // Bun's test clock uses UTC; git otherwise uses the host's local zone.
-    process.env.TZ = "UTC";
     setSystemTime(NOW);
     await resetTestHome();
   });
 
   afterEach(() => {
     setSystemTime();
-    if (originalTimezone === undefined) delete process.env.TZ;
-    else process.env.TZ = originalTimezone;
   });
 
   test("sums tokens from all three tools and the user's committed source lines per day", async () => {
@@ -182,5 +177,38 @@ describe("activity trend", () => {
       expect(out).toContain("+12 -1  3 repos");
       expect(JSON.parse(await readFile(ACTIVITY_CACHE_FILE(), "utf-8"))).toEqual(cache);
     });
+  });
+});
+
+describe("activity local calendar days in a fresh runtime", () => {
+  test.each([
+    ["UTC", "2026-11-16T00:02:00Z", "2026-11-16", "2026-11-15", 100000, 11111, 1, 5],
+    ["Asia/Tokyo", "2026-11-15T16:00:00Z", "2026-11-16", "2026-11-15", 1000, 111, 1, 3],
+    ["Asia/Tokyo", "2026-11-15T23:59:30Z", "2026-11-16", "2026-11-15", 11000, 111, 2, 3],
+    ["Pacific/Honolulu", "2026-11-16T00:02:00Z", "2026-11-15", "2026-11-14", 111100, 11, 4, 2],
+  ])("%s at %s keeps tokens and commits in the same local day through rendered output", async (
+    timezone, now, today, yesterday, todayTokens, yesterdayTokens, todayLines, yesterdayLines,
+  ) => {
+    const home = await mkdtemp(join(tmpdir(), "activity-timezone-"));
+    try {
+      const out = execFileSync(process.execPath, ["tests/fixtures/activity-timezone.ts"], {
+        encoding: "utf-8",
+        env: {
+          ...process.env, TZ: timezone, HOME: home, CLAUDEX_TEST_HOME: home,
+          XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local/share"),
+          ACTIVITY_TEST_NOW: now, NO_COLOR: "1",
+        },
+      });
+      const result = JSON.parse(out);
+      expect(result.today).toBe(today);
+      expect(Object.keys(result.days).at(-1)).toBe(today);
+      expect(result.days[today]).toEqual({ tokens: todayTokens, added: todayLines, deleted: 0 });
+      expect(result.days[yesterday]).toEqual({ tokens: yesterdayTokens, added: yesterdayLines, deleted: 0 });
+      expect(result.repos).toBe(1);
+      expect(result.rendered[2]).toContain(`+${todayLines + yesterdayLines} -0  1 repo`);
+      expect(result.rendered[3]).toContain(today.slice(5).replace("-", "/"));
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
