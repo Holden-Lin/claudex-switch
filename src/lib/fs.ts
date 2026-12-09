@@ -1,5 +1,8 @@
-import { readFile, writeFile, access } from "fs/promises";
+import { readFile, writeFile, access, rename, unlink, stat, mkdir, realpath } from "fs/promises";
+import { dirname, join, basename } from "path";
+import { randomUUID } from "crypto";
 import { assertTestWriteTarget } from "./home-guard";
+import { acquireFileLock } from "./file-lock";
 
 export async function fileExists(path: string): Promise<boolean> {
   try {
@@ -10,22 +13,56 @@ export async function fileExists(path: string): Promise<boolean> {
   }
 }
 
-export async function readJson<T>(path: string, fallback: T): Promise<T> {
+export async function readJson<T>(path: string, fallback: T, strict = false): Promise<T> {
   try {
     const content = await readFile(path, "utf-8");
     return JSON.parse(content) as T;
-  } catch {
+  } catch (error) {
+    if (strict && (error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw new Error(`Cannot read JSON store ${path}. The file was not changed. Restore a known-good backup before retrying.`, { cause: error });
+    }
     return fallback;
   }
 }
 
 export async function writeJson(path: string, data: unknown): Promise<void> {
-  assertTestWriteTarget(path);
-  await writeFile(path, JSON.stringify(data, null, 2));
+  await writeJsonAtomic(path, data);
 }
 
 /** Write JSON with restricted file permissions (0o600) for sensitive data */
 export async function writeJsonSecure(path: string, data: unknown): Promise<void> {
+  await writeJsonAtomic(path, data, 0o600);
+}
+
+async function writeJsonAtomic(path: string, data: unknown, mode?: number): Promise<void> {
   assertTestWriteTarget(path);
-  await writeFile(path, JSON.stringify(data, null, 2), { mode: 0o600 });
+  // Follow existing store symlinks so private profile settings keep sharing
+  // their intended target when the directory entry is replaced atomically.
+  path = await realpath(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return path;
+    throw error;
+  });
+  assertTestWriteTarget(path);
+  const existingMode = mode ?? await stat(path).then((s) => s.mode & 0o777).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return 0o600;
+    throw error;
+  });
+  const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporary, JSON.stringify(data, null, 2), { mode: existingMode, flag: "wx" });
+    await rename(temporary, path);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+}
+
+export async function withJsonLock<T>(path: string, action: () => Promise<T>): Promise<T> {
+  assertTestWriteTarget(path);
+  await mkdir(dirname(path), { recursive: true });
+  const release = await acquireFileLock(`${path}.lock`, path, 10_000, "JSON store");
+  try {
+    return await action();
+  } finally {
+    await release();
+  }
 }

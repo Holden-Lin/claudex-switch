@@ -28,7 +28,7 @@ import { CREDENTIALS_FILE, RELAYS_FILE } from "../lib/paths";
 import { DEFAULT_CODEX_MODEL } from "../providers/codex/config";
 import {
   loadRegistry,
-  saveRegistry,
+  updateRegistry,
   addAccountToRegistry,
 } from "../providers/codex/registry";
 import {
@@ -665,8 +665,9 @@ async function addCodexChatGPT(alias: string): Promise<void> {
   };
   // Only `use` changes the default account: rewriting ~/.codex/auth.json here
   // would retarget a running plain `codex` (AGENTS.md, rule 5).
-  addAccountToRegistry(reg, accountRecord);
-  await saveRegistry(reg);
+  await updateRegistry((latest) => {
+    addAccountToRegistry(latest, accountRecord);
+  });
 
   await addAlias(alias, { provider: "codex", accountKey });
 

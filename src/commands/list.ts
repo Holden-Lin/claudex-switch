@@ -25,7 +25,7 @@ import {
   type UsageCache,
 } from "../lib/usage-cache";
 import { readActivityCache, renderActivityLines, type ActivityCache } from "../lib/activity";
-import { loadRegistry, saveRegistry } from "../providers/codex/registry";
+import { loadRegistry, updateRegistry } from "../providers/codex/registry";
 import { resolveCodexModel } from "../providers/codex/config";
 import {
   readAccountAuth,
@@ -1002,21 +1002,20 @@ async function persistDisplayedCodexPlans(
 ): Promise<void> {
   if (!registry) return;
 
-  const latestRegistry = await loadRegistry();
-  let changed = false;
-  entries.forEach((entry, index) => {
-    if (entry.target.provider !== "codex") return;
+  // Avoid a write on cached/list reads when no displayed plan changed.
+  const changes = entries.flatMap((entry, index) => {
+    if (entry.target.provider !== "codex") return [];
     const accountKey = entry.target.accountKey;
-    const account = latestRegistry.accounts.find(
-      (candidate) => candidate.account_key === accountKey,
-    );
-    const plan = infos[index]?.plan ?? null;
-    if (!account || account.auth_mode === "apikey" || !plan) return;
-    if (account.plan !== plan) {
-      account.plan = plan;
-      changed = true;
+    const account = registry.accounts.find((candidate) => candidate.account_key === accountKey);
+    const plan = infos[index]?.plan;
+    return account && account.auth_mode !== "apikey" && plan && account.plan !== plan
+      ? [{ accountKey, plan }] : [];
+  });
+  if (!changes.length) return;
+  await updateRegistry((latest) => {
+    for (const { accountKey, plan } of changes) {
+      const account = latest.accounts.find((candidate) => candidate.account_key === accountKey);
+      if (account && account.auth_mode !== "apikey") account.plan = plan;
     }
   });
-
-  if (changed) await saveRegistry(latestRegistry);
 }

@@ -8,8 +8,7 @@ import { readAccountAuth } from "../providers/codex/auth";
 import { applyCodexApiProvider } from "../providers/codex/config";
 import {
   findAccountByKey,
-  loadRegistry,
-  saveRegistry,
+  updateRegistry,
   updateAccountDefaultModel,
 } from "../providers/codex/registry";
 import {
@@ -55,18 +54,11 @@ export async function updateDefaultModel(
     return "subscription";
   }
 
-  const reg = await loadRegistry();
-  const existing = findAccountByKey(reg, entry.target.accountKey);
-  if (!existing) {
-    throw new Error("Codex account not found in registry.");
-  }
-
-  const account = updateAccountDefaultModel(
-    reg,
-    entry.target.accountKey,
-    normalizedModel,
-  );
-  await saveRegistry(reg);
+  const accountKey = entry.target.accountKey;
+  const reg = await updateRegistry((latest) => {
+    updateAccountDefaultModel(latest, accountKey, normalizedModel);
+  });
+  const account = findAccountByKey(reg, accountKey)!;
 
   if (reg.active_account_key === entry.target.accountKey) {
     const auth =

@@ -5,7 +5,7 @@ import {
   CODEX_REGISTRY_FILE,
 } from "../../lib/paths";
 import { backupBeforeWrite } from "../../lib/backup";
-import { fileExists, readJson, writeJson } from "../../lib/fs";
+import { readJson, writeJson, withJsonLock } from "../../lib/fs";
 import { resolveCodexModel } from "./config";
 import type { CodexRegistry, CodexRegistryAccount } from "../../types";
 
@@ -29,16 +29,15 @@ async function ensureAccountsDir(): Promise<void> {
 export async function loadRegistry(
   options: { persistNormalization?: boolean } = {},
 ): Promise<CodexRegistry> {
-  if (!(await fileExists(CODEX_REGISTRY_FILE()))) {
-    return JSON.parse(JSON.stringify(DEFAULT_REGISTRY)) as CodexRegistry;
-  }
   const reg = await readJson<CodexRegistry>(
     CODEX_REGISTRY_FILE(),
-    DEFAULT_REGISTRY,
-  );
-  // Ensure accounts is always an array
-  if (!Array.isArray(reg.accounts)) {
-    reg.accounts = [];
+    structuredClone(DEFAULT_REGISTRY),
+    true,
+  ).catch((error) => {
+    throw new Error(`${(error as Error).message} Codex registry backups: ${CODEX_REGISTRY_BACKUP_DIR()}.`, { cause: error });
+  });
+  if (!reg || !Array.isArray(reg.accounts)) {
+    throw new Error(`Invalid Codex registry ${CODEX_REGISTRY_FILE()}: accounts must be an array. Restore a known-good backup from ${CODEX_REGISTRY_BACKUP_DIR()}. The file was not changed.`);
   }
   let changed = false;
   for (const account of reg.accounts) {
@@ -52,7 +51,7 @@ export async function loadRegistry(
     }
   }
   if (changed && options.persistNormalization !== false) {
-    await saveRegistry(reg);
+    return updateRegistry(() => {});
   }
   return reg;
 }
@@ -72,7 +71,7 @@ function registryIdentity(reg: CodexRegistry): string {
   });
 }
 
-export async function saveRegistry(reg: CodexRegistry): Promise<void> {
+async function writeRegistry(reg: CodexRegistry): Promise<void> {
   await ensureAccountsDir();
   await backupBeforeWrite(
     CODEX_REGISTRY_FILE(),
@@ -81,6 +80,26 @@ export async function saveRegistry(reg: CodexRegistry): Promise<void> {
     registryIdentity,
   );
   await writeJson(CODEX_REGISTRY_FILE(), reg);
+}
+
+// Full replacement is for initialization/import. Runtime edits must use
+// updateRegistry so the read and write share one interprocess lock.
+export async function saveRegistry(reg: CodexRegistry): Promise<void> {
+  await withJsonLock(CODEX_REGISTRY_FILE(), async () => {
+    await loadRegistry({ persistNormalization: false });
+    await writeRegistry(reg);
+  });
+}
+
+export async function updateRegistry(
+  update: (reg: CodexRegistry) => void | Promise<void>,
+): Promise<CodexRegistry> {
+  return withJsonLock(CODEX_REGISTRY_FILE(), async () => {
+    const reg = await loadRegistry({ persistNormalization: false });
+    await update(reg);
+    await writeRegistry(reg);
+    return reg;
+  });
 }
 
 export function findAccountByKey(
