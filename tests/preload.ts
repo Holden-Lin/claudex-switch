@@ -27,6 +27,10 @@ delete process.env.CLAUDE_CONFIG_DIR;
 // keeps items inside the test HOME first on PATH for the whole suite.
 process.env.PATH = `${join(import.meta.dir, "fixtures", "keychain-shim")}:${process.env.PATH ?? ""}`;
 
+// No test may open a browser window on the developer's screen; a test that
+// cares reads what would have been opened from $CLAUDEX_TEST_HOME/open.log.
+process.env.CLAUDEX_OPEN = join(import.meta.dir, "fixtures", "record-open");
+
 // Everything above only protects the suite if a child process started without
 // an explicit `env` (as src/ starts `security`, `which`, `codex`, …) sees these
 // runtime changes. Bun 1.3.5 hands such children the environment the test

@@ -50,7 +50,7 @@
 | 注册表 `active_account_key` | `~/.codex/accounts/registry.json` | add.ts:671、refresh.ts:459/464、use.ts:166 |
 | 默认账号 `--run` 租约 | `~/.claudex-switch/codex-default-sessions/<pid>-<uuid>.json` | run.ts 启动默认账号会话时写、退出时删（`acquireCodexDefaultSessionLease`）；`use` 切到其他 Codex 账号前读（`liveCodexDefaultSessions`，进程已不在的租约删掉）|
 
-子进程：`codex login`（login.ts:27）在 0700 临时 `CODEX_HOME` 里登录，去掉 `OPENAI_API_KEY` / `CODEX_API_KEY` / `CODEX_ACCESS_TOKEN`，不写全局；额度用 `codex app-server` 在临时 `CODEX_HOME` 的副本上刷新再写回快照（usage.ts:64-110）。全仓库无 Codex logout / revoke 调用。
+子进程：`codex app-server` 的 `account/login/start`（login.ts）在 0700 临时 `CODEX_HOME` 里登录，由 claudex-switch 在无痕窗口打开返回的登录页；App Server 不支持时才退回 `codex login`，并提示可能是普通窗口。两者都去掉 `OPENAI_API_KEY` / `CODEX_API_KEY` / `CODEX_ACCESS_TOKEN`，不写全局；额度用 `codex app-server` 在临时 `CODEX_HOME` 的副本上刷新再写回快照（usage.ts:64-110）。全仓库无 Codex logout / revoke 调用。
 
 并发更新：注册表的运行时修改统一走 `updateRegistry`，在同一进程间锁内读取最新内容、修改并备份，再用同目录临时文件加 `rename` 替换原文件。`saveRegistry` 只用于完整初始化；不要用旧快照执行运行时修改。模型迁移也走同一入口。`aliases.json` 的增删改使用同样的锁；Claude / OpenCode profile 的模型修改与共享 JSON 写函数也已改为原子替换。
 
@@ -71,6 +71,7 @@
 |---|---|---|
 | agy 原生 token | `~/.claude-profiles/<p>/agy-native/antigravity-cli/antigravity-oauth-token` | `refresh` 与 `--run` 都以 `agy --gemini_dir <私有>` + `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` 在原位读写（refresh.ts:286，run.ts:804），无暂存、无身份核对、无会话租约 |
 | CLIProxyAPI 授权目录（agy / Cursor / WorkBuddy 经代理） | `~/.claudex-switch/cliproxyapi/<id>/auth…` | 登录写暂存目录、核对 `authIdentity` 后整体替换并留备份（managed.ts:1822-1862）；有 `--run` 租约时拒绝 |
+| CodeBuddy 自己的登录（WorkBuddy 原生 `--run`） | macOS `~/Library/Application Support/CodeBuddyExtension/Data/Public/auth`，不随 `CODEBUDDY_CONFIG_DIR` 移动 | 不读不写：会话经环境变量拿到该别名的 access token（不含 refresh token），`CODEBUDDY_CREDENTIALS_IN_MEMORY=1` 让会话内的 `/login`、`/logout` 不落盘；运行期间持租约，拒绝刷新和清除（native-codebuddy.ts） |
 | 订阅插件 `plugin-auth.json` | CLIProxy profile 目录 | 登录暂存后 rename；`list` 额度刷新与常驻代理都可能写，**仅进程内串行** |
 | Cursor 原生运行 | `CURSOR_CONFIG_DIR` 私有、`AGENT_CLI_CREDENTIAL_STORE=memory`、只注入 access token | 会话不受外部刷新影响 |
 
@@ -143,5 +144,7 @@ X6、X7、X8、O3（V1）。
 | C8 并发部分 | 取决于 Anthropic 对已轮换 refresh token 的处理（立即拒绝还是有宽限期），合成服务只能假设 | 用测试账号：`use cxtest` 后同时开普通 `claude` 和 `cxtest --run`，让两边各自过期刷新一次（或等 8 小时），看后刷新的一方是否被要求重新登录 |
 | A3 | 发生在 agy 自己的界面内；且 A1 依赖的 `id_token_email` 字段名来自 agy 二进制字符串，未读过真实 token 文件 | 列出真实 `antigravity-oauth-token` 的顶层 JSON 键名（不打印值），确认含 `id_token_email`；若不含，A1 的 refresh 会退回"请用户确认"，仍安全 |
 | O2 的前提 | 真实 V2 TUI 是每次请求按启动时选中的凭据行查找，还是每次重读活动行 | 任一 key：先开 `A --run`（V2），再开第二个 `A --run`，在第一个里发一句话：报 "credential not found" 即确认问题存在；报供应商 401 说明它重读活动行。两种情况下修复都成立 |
+
+登录窗口验证：`bun scripts/verify-private-browser.ts` 用本机真实的 claude / codex / opencode 走到打开登录页为止，确认请求的是无痕窗口；不弹窗、不登录、不读账号。
 
 验证工具：`scripts/verify-claude-staged-login.ts`（只走暂存登录，在新的临时 HOME 里保存为 `cxtest` 并 `--run` 一次，结束删掉其私有槽；不读写 `Claude Code-credentials`）。

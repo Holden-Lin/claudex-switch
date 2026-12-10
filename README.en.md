@@ -84,12 +84,20 @@ Displays account status, 5-hour / weekly remaining quota percentages (e.g., `5h 
 
 `claudex-switch add <alias>` supports WorkBuddy (international / China), Antigravity, and Cursor. For a saved Antigravity alias, `claudex-switch <alias> --run` opens an independent native `agy` profile. On first launch, select the intended account in agy's Google OAuth flow. Later runs reuse that profile's sign-in, settings, and sessions. Use `/usage` for subscription quota, `/model` to save the native default, or `--model gemini-4-neon xhigh` to select a model for this run. The profile directory and file credential options are undocumented and have been checked with agy 1.5.17.
 
-Cursor's `--run` starts native `cursor-agent` (falling back to `cursor agent`) with the subscription login saved for that alias. The first launch opens browser sign-in; existing browser credentials are reused. Two aliases can run at once without changing Cursor's default login. Aliases that previously followed the app's login need one browser sign-in on their first native launch. `claudex-switch refresh <alias>` renews the same subscription credential. Explicit `--cliproxy claudecode` (or `cc`) starts Claude Code with that subscription, including aliases created by older subscription menu entries. WorkBuddy requires `--cliproxy claudecode` with `--run`. Enter an alias or `use <alias>` to make the account the global default for bare `claude`. Claude Code sessions started with `--run` keep their own model and routing. `<alias> --help` / `-h` only prints help.
+Cursor's `--run` starts native `cursor-agent` (falling back to `cursor agent`) with the subscription login saved for that alias. The first launch opens browser sign-in; existing browser credentials are reused. Two aliases can run at once without changing Cursor's default login. Aliases that previously followed the app's login need one browser sign-in on their first native launch. `claudex-switch refresh <alias>` renews the same subscription credential. Explicit `--cliproxy claudecode` (or `cc`) starts Claude Code with that subscription, including aliases created by older subscription menu entries. Enter an alias or `use <alias>` to make the account the global default for bare `claude`. Claude Code sessions started with `--run` keep their own model and routing. `<alias> --help` / `-h` only prints help.
 
 ```bash
 claudex-switch add cursor-a  # choose Cursor Subscription
 claudex-switch cursor-a --run
 claudex-switch cursor-b --run  # another saved Cursor account
+```
+
+WorkBuddy's `--run` starts the official CodeBuddy Code (`codebuddy`, installed with `npm install -g @tencent-ai/codebuddy-code`) with the subscription login saved for that alias, in its international or China region. Several aliases can run at once without changing CodeBuddy's own login; settings and sessions are kept per alias. Without an alias, `claudex-switch workbuddy --run` starts with sign-in (this step needs CLIProxyAPI).
+
+```bash
+claudex-switch workbuddy --run                                    # native CodeBuddy
+claudex-switch workbuddy --run --model deepseek-v4.1-flash high   # model and effort for this run
+claudex-switch workbuddy cc                                       # same subscription in Claude Code
 ```
 
 `claudex-switch agy cc` is short for `agy --run --cliproxy claudecode`, also available for other proxy / Codex / Go aliases. Unrecognized arguments after an alias fail without switching accounts. In a Claude `--run` session, `/model` saves only to that account's private user settings; skills, hooks, and CLAUDE.md remain available.

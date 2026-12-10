@@ -1,119 +1,89 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  spyOn,
-  test,
-} from "bun:test";
-import * as childProcess from "child_process";
-import { EventEmitter } from "events";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { dirname, join } from "path";
+import * as browser from "../src/lib/browser";
 import { CODEX_AUTH_FILE, CODEX_CONFIG_FILE } from "../src/lib/paths";
+import * as isolatedHome from "../src/providers/codex/isolated-home";
 import { runIsolatedCodexLogin } from "../src/providers/codex/login";
-import type { CodexAuthFile } from "../src/types";
-import { makeJwt, resetTestHome } from "./helpers";
+import { resetTestHome, TEST_HOME } from "./helpers";
 
-type SpawnOptions = { env?: NodeJS.ProcessEnv };
-type SpawnHandler = (
-  command: string,
-  args: string[],
-  options: SpawnOptions,
-) => number | Promise<number>;
-
-let spawnHandler: SpawnHandler = async () => 0;
-
-const authData: CodexAuthFile = {
-  auth_mode: "chatgpt",
-  OPENAI_API_KEY: null,
-  tokens: {
-    id_token: makeJwt({
-      email: "dev@example.com",
-      "https://api.openai.com/auth": {
-        chatgpt_user_id: "user-1",
-        chatgpt_account_id: "acct-1",
-        chatgpt_plan_type: "plus",
-      },
-    }),
-    access_token: makeJwt({ sub: "user-1" }),
-    refresh_token: "refresh-1",
-    account_id: "acct-1",
-  },
-  last_refresh: "2026-08-02T00:00:00.000Z",
-};
+// Runs the fake `codex` (tests/fixtures/fake-cli/codex) as a real child process.
+const ACCOUNT = { userId: "user-1", accountId: "acct-1", email: "dev@example.com" };
+const AUTH_URL = "https://auth.openai.com/oauth/authorize?state=fake";
 
 describe("isolated Codex login", () => {
-  afterEach(() => {
-    childProcess.spawn.mockRestore?.();
-  });
+  let originalPath: string;
+  let serverFile: string;
+  let homes: string[];
+  let opened: ReturnType<typeof spyOn>;
+  let prepare: ReturnType<typeof spyOn>;
+  let log: ReturnType<typeof spyOn>;
+
+  const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
+  const start = (state: object) => writeFileSync(serverFile, JSON.stringify({ log: [], ...state }));
+  const normalWindows = () => server().log.filter((entry: { op: string }) => entry.op === "normal-window").length;
 
   beforeEach(async () => {
     await resetTestHome();
-    spawnHandler = async () => 0;
-    spyOn(childProcess, "spawn").mockImplementation(
-      (command, args, options) => {
-        const proc = new EventEmitter();
-        queueMicrotask(async () => {
-          try {
-            const code = await spawnHandler(
-              String(command),
-              (args ?? []).map(String),
-              (options ?? {}) as SpawnOptions,
-            );
-            proc.emit("close", code);
-          } catch (err) {
-            proc.emit("error", err);
-          }
-        });
-        return proc as ReturnType<typeof childProcess.spawn>;
-      },
-    );
-  });
-
-  test("runs standard browser login in a temporary CODEX_HOME", async () => {
-    await mkdir(dirname(CODEX_CONFIG_FILE()), { recursive: true });
+    serverFile = join(TEST_HOME, "fake-auth-server.json");
+    process.env.FAKE_CLAUDE_SERVER = serverFile;
+    originalPath = process.env.PATH ?? "";
+    process.env.PATH = `${join(import.meta.dir, "fixtures", "fake-cli")}:${originalPath}`;
+    await mkdir(dirname(CODEX_AUTH_FILE()), { recursive: true });
     await writeFile(CODEX_CONFIG_FILE(), 'model = "gpt-5.4"\n');
     await writeFile(CODEX_AUTH_FILE(), "existing-global-auth");
-    let isolatedHome = "";
-
-    spawnHandler = async (command, args, options) => {
-      expect(command).toBe("codex");
-      expect(args).toEqual([
-        "login",
-        "-c",
-        'cli_auth_credentials_store="file"',
-      ]);
-      isolatedHome = options.env?.CODEX_HOME ?? "";
-      expect(isolatedHome).not.toBe(dirname(CODEX_AUTH_FILE()));
-      expect(options.env?.OPENAI_API_KEY).toBeUndefined();
-      expect(await readFile(join(isolatedHome, "config.toml"), "utf-8")).toContain(
-        'model = "gpt-5.4"',
-      );
-      await writeFile(
-        join(isolatedHome, "auth.json"),
-        JSON.stringify(authData, null, 2),
-      );
-      return 0;
-    };
-
-    const result = await runIsolatedCodexLogin();
-
-    expect(result).toEqual({ exitCode: 0, auth: authData });
-    expect(await readFile(CODEX_AUTH_FILE(), "utf-8")).toBe(
-      "existing-global-auth",
-    );
-    await expect(Bun.file(isolatedHome).exists()).resolves.toBe(false);
+    homes = [];
+    const original = isolatedHome.prepareIsolatedCodexHome;
+    prepare = spyOn(isolatedHome, "prepareIsolatedCodexHome").mockImplementation(async (...args) => {
+      const home = await original(...args);
+      homes.push(home);
+      return home;
+    });
+    opened = spyOn(browser, "openExternalUrl").mockReturnValue(true);
+    log = spyOn(console, "log").mockImplementation(() => {});
   });
 
-  test("leaves existing global auth untouched when login is cancelled", async () => {
-    await mkdir(dirname(CODEX_AUTH_FILE()), { recursive: true });
-    await writeFile(CODEX_AUTH_FILE(), "existing-global-auth");
-    spawnHandler = async () => 1;
+  afterEach(async () => {
+    for (const mocked of [prepare, opened, log]) mocked.mockRestore();
+    process.env.PATH = originalPath;
+    delete process.env.FAKE_CLAUDE_SERVER;
+    // Whatever happened: the global login is untouched, no credential copy is left.
+    expect(await readFile(CODEX_AUTH_FILE(), "utf-8")).toBe("existing-global-auth");
+    expect(homes.length).toBe(1);
+    expect(homes.map((home) => existsSync(home))).toEqual([false]);
+  });
 
+  test("signs in through a private window, never through a window Codex opens itself", async () => {
+    start({ codexLogins: [ACCOUNT] });
+    const result = await runIsolatedCodexLogin();
+    expect(result.exitCode).toBe(0);
+    expect(result.auth?.tokens?.account_id).toBe("acct-1");
+    expect(opened.mock.calls).toEqual([[AUTH_URL, true]]);
+    expect(normalWindows()).toBe(0);
+    // The page is also printed, for when no window appears.
+    expect(log.mock.calls.flat().join("\n")).toContain(AUTH_URL);
+  });
+
+  test("a login the user does not complete returns no credential and is not retried elsewhere", async () => {
+    start({ codexLogins: ["cancel", ACCOUNT] });
     expect(await runIsolatedCodexLogin()).toEqual({ exitCode: 1, auth: null });
-    expect(await readFile(CODEX_AUTH_FILE(), "utf-8")).toBe(
-      "existing-global-auth",
-    );
+    expect(normalWindows()).toBe(0);
+  });
+
+  test("Ctrl-C while the page is open ends the login", async () => {
+    start({ codexLogins: ["hang"] });
+    const pending = runIsolatedCodexLogin();
+    while (!opened.mock.calls.length) await Bun.sleep(10);
+    process.emit("SIGINT");
+    expect(await pending).toEqual({ exitCode: 130, auth: null });
+  });
+
+  test("a Codex without App Server login can still sign in, and says the window may not be private", async () => {
+    start({ codexLogins: [ACCOUNT], codexAppServer: "unsupported" });
+    const result = await runIsolatedCodexLogin();
+    expect(result.exitCode).toBe(0);
+    expect(result.auth?.tokens?.account_id).toBe("acct-1");
+    expect(log.mock.calls.flat().join("\n")).toContain("normal browser window");
   });
 });

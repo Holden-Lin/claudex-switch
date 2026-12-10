@@ -2,6 +2,12 @@
 
 ## Now
 
+- [x] 2026-12-10：v1.34.0 WorkBuddy 别名的 `--run` 启动官方 CodeBuddy Code；修复 Codex、Antigravity 代理登录页开在普通窗口。714 项测试、类型／文档检查与构建通过；`scripts/verify-private-browser.ts` 用真实 claude 2.1.341 / codex 0.174.0 / opencode 2.0.32 核对均请求无痕窗口，Codex 经本地假授权服务走完登录并保存；真实 codebuddy 2.182.0 在隔离 HOME 用假 token 核对区域正确、不写共享登录文件。
+
+- [ ] 2026-12-10：升级 v1.34.0 后用真实账号各验一次。完成信号：`claudex-switch buddy --run --model deepseek-v4.1-flash -p "Reply OK"` 返回 OK；`claudex-switch refresh <Codex 别名>` 打开无痕窗口并刷新成功。
+
+- [ ] 截止 2027-01-15：Claude Code 停用内置 auto mode 检查，经代理跑非 Claude 模型的 `cc` 会话（现用 `CLAUDE_CODE_AUTO_MODE_SERVER=0`）届时会逐条询问或拒绝执行；CLIProxyAPI 已明确不做服务端检查（其 issue 8940）。完成信号：`cc` 有截止后仍可用的默认权限模式，或本地桥能返回 `safeguard_results`，并用真实 Claude Code 验证一次工具调用。
+
 - [x] 2026-12-08：v1.33.2 修严重 bug「每 add 一个 Claude 账号就有一个旧账号过期」：`add` 在全局槽有凭据且不导入时执行 `claude auth logout`，而 Claude CLI 2.1.x 的 logout 会在服务端吊销该授权；全局槽是当前默认别名凭据的副本，于是该别名被吊销（与浏览器 / 隐私模式无关）。改为 `releaseGlobalOAuthSession()`：先把全局槽里可能已轮换的新 token 存回所属别名，再只在本地清空；已属于某别名的会话不再提示导入（两个别名共用一份授权会互相轮换失效）；`refresh` 登录前同样本地清空，失败时恢复原别名。596 测试、类型 / 文档检查、构建通过；新用例在旧代码上 2 个失败。
 
 - [x] 2026-12-08：v1.33.1 修严重 bug：在某别名的 `--run` 会话里（`!` 或 Bash 工具）执行 `claudex-switch add` / `refresh`，子进程 `claude auth logout|login|status` 继承会话的 `CLAUDE_SECURESTORAGE_CONFIG_DIR` / `CLAUDE_CONFIG_DIR`，于是先登出、再把新账号写进**该别名的私有凭据槽**（覆盖它），`add` 读全局槽读不到又报 “Login failed”。现统一经 `globalClaudeAuthEnv()` 指向全局存储；API-key 别名 `--run` 也不再继承父会话私有槽。`add` 只以全局槽里真有凭据为准决定导入 / 登出（全局 settings.json 注入的 token 会让 `auth status` 恒报已登录）。新增静态守卫：任何 `f("claude", [...])` 调用必须显式传 env。另修本机 Bun 1.4 转译缓存写入探针 HOME 致 home-isolation 测试误红。595 测试、类型 / 文档检查、构建通过；修复前用例精确复现 “Login failed or was cancelled.”。

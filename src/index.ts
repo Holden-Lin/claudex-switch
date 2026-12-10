@@ -38,7 +38,7 @@ const HELP = `
     claudex-switch                     Interactive account picker
     claudex-switch <alias>             Switch to an account
     claudex-switch <alias> --run [--model <model> [effort]] [--attribution-header <true|false>] [--autoreview <on|off>] [args...]  Switch, save the selected model, and run (Codex defaults to --approve-for-me)
-    claudex-switch <alias> --run  Start the native CLI with this alias's login (AGY / Cursor supported; WorkBuddy requires --cliproxy)
+    claudex-switch <alias> --run  Start the native CLI with this alias's login (AGY / Cursor / WorkBuddy through CodeBuddy supported)
     claudex-switch <alias> --run --cliproxy claudecode [--model <model>]  Run Claude Code on Codex / OpenCode Go, agy, workbuddy, workbuddy-ai or cursor
     claudex-switch <alias> cc [args...]  Same as '<alias> --run --cliproxy claudecode'
     claudex-switch add <alias>         Add a new account
@@ -458,8 +458,9 @@ async function main(): Promise<void> {
             process.exit(1);
           }
           await use(command, { force: useForce });
-        } else if (isCliproxyRunInvocation(args)) {
-          // The alias may not exist yet: `agy` creates itself on first use.
+        } else if (isCliproxyRunInvocation(args) || (isRunFlag(args[0]) && isSubscriptionName(command))) {
+          // The alias may not exist yet: `agy`, `workbuddy` and `cursor` create
+          // themselves on first use.
           // The cliproxy resolver owns that decision and its error messages.
           const exitCode = await runAliasSession(command, args.slice(1));
           process.exit(exitCode);

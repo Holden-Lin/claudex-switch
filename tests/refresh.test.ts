@@ -9,6 +9,7 @@ import {
 import * as childProcess from "child_process";
 import * as prompts from "@inquirer/prompts";
 import { EventEmitter } from "events";
+import * as codexLogin from "../src/providers/codex/login";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 
@@ -221,24 +222,12 @@ describe("refresh", () => {
       last_refresh: "2026-04-06T00:00:00.000Z",
     };
 
-    spawnHandler = async (command, args, options) => {
-      expect(command).toBe("codex");
-      expect(args).toEqual([
-        "login",
-        "-c",
-        'cli_auth_credentials_store="file"',
-      ]);
-      const isolatedHome = options.env?.CODEX_HOME;
-      expect(isolatedHome).toBeTruthy();
-      await writeFile(
-        join(isolatedHome!, "auth.json"),
-        JSON.stringify(refreshedAuth, null, 2),
-      );
-    };
+    const login = spyOn(codexLogin, "runIsolatedCodexLogin").mockResolvedValue({ exitCode: 0, auth: refreshedAuth });
 
     const logSpy = spyOn(console, "log").mockImplementation(() => {});
 
     await refresh("satoshix");
+    login.mockRestore();
 
     expect(await readActiveAuth()).toEqual(refreshedAuth);
     expect(await readAccountAuth(accountKey)).toEqual(refreshedAuth);
@@ -324,19 +313,14 @@ describe("refresh", () => {
       },
       last_refresh: "2026-08-02T00:00:00.000Z",
     };
-    spawnHandler = async (_command, _args, options) => {
-      await writeFile(
-        join(options.env!.CODEX_HOME!, "auth.json"),
-        JSON.stringify(wrongAuth, null, 2),
-      );
-      return 0;
-    };
+    const login = spyOn(codexLogin, "runIsolatedCodexLogin").mockResolvedValue({ exitCode: 0, auth: wrongAuth });
     spyOn(console, "log").mockImplementation(() => {});
     spyOn(process, "exit").mockImplementation((() => {
       throw new Error("exit");
     }) as typeof process.exit);
 
     await expect(refresh("satoshix")).rejects.toThrow("exit");
+    login.mockRestore();
 
     expect(await readFile(CODEX_AUTH_FILE(), "utf-8")).toBe(original);
     expect(await readAccountAuth(accountKey)).toEqual(staleAuth);

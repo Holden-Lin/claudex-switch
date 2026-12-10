@@ -585,7 +585,7 @@ async function addCodexChatGPT(alias: string): Promise<void> {
 
   const defaultModel = await promptCodexDefaultModel();
 
-  info("Running codex login...");
+  info("Opening Codex login...");
   blank();
 
   let loginResult;

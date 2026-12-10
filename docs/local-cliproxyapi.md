@@ -21,7 +21,7 @@
 
 可用 `claudex-switch add wb2`，选择 `WorkBuddy Subscription`（再选国际版 / 国内版）、`Antigravity Subscription — agy (Gemini)` 或 `Cursor Subscription`，完成现有登录流程后保存订阅。之后用 `claudex-switch wb2 --run --cliproxy claudecode`，自动配置本机代理并启动 Claude Code 前端。菜单不再单列「Claude Code · WorkBuddy / Antigravity / Cursor」组合。
 
-旧组合创建的别名保留原有登录，直接使用同一条 `--cliproxy claudecode` 命令即可；`claudex-switch wb2 cc` 仍等价于 `--run --cliproxy claudecode`，包括 `--model hy4free -p "提示词"` 一次性调用。bare `--run` 现在按订阅选择原生前端：AGY 启动 `agy`，Cursor 启动 `cursor agent`；WorkBuddy 暂无已确认的原生命令，会明确报错并提示使用 `--cliproxy claudecode`。原生终端使用它自己的登录，不会导入或切换代理别名的凭据。`list`、`rename`、`remove`、`purge`、`model` 和 `webconfig` 按现有账号流程管理；`claudex-switch wb2` 或 `use wb2` 切为全局默认，之后裸 `claude` 使用它。
+旧组合创建的别名保留原有登录，直接使用同一条 `--cliproxy claudecode` 命令即可；`claudex-switch wb2 cc` 仍等价于 `--run --cliproxy claudecode`，包括 `--model hy4free -p "提示词"` 一次性调用。bare `--run` 现在按订阅选择原生前端：AGY 启动 `agy`，使用它自己的原生登录；Cursor 启动 `cursor agent`，WorkBuddy 启动 `codebuddy`，两者使用该别名保存的订阅登录，不启动代理。`list`、`rename`、`remove`、`purge`、`model` 和 `webconfig` 按现有账号流程管理；`claudex-switch wb2` 或 `use wb2` 切为全局默认，之后裸 `claude` 使用它。
 
 `claudex-switch refresh agy` 在一个空的暂存目录里打开原生 agy，用该别名的 Google 账号登录后退出；只有登录的是同一账号（token 中的 `id_token_email`）时才替换 `agy --run` 使用的登录，取消、未登录或换了账号都保持原登录不变并返回失败；读不出账号时会询问是否保存（默认否）。每个别名独立使用 `~/.claude-profiles/<profile>/agy-native`，并强制使用文件存储，避免共用 macOS Keychain 登录。正在运行的 `agy --run` 不受刷新影响；它运行期间删除该账号会被拒绝。要重新登录 Claude Code 代理，运行 `claudex-switch refresh agy --cliproxy claudecode`；代理仍核对原账号身份。其他订阅的 `refresh <alias>` 流程保持原样。
 
@@ -86,7 +86,7 @@ $ claudex-switch chatgpt --run
 2. 为每个账号生成稳定 UUID，作为独立存储和代理的标识；显示别名仅指向该 profile。重命名不搬迁登录态，删除别名后复用名称不会覆盖旧账号。
 3. CLIProxyAPI 自己完成 ChatGPT OAuth，不读取或复制现有 Codex 登录。先写临时认证目录，检查仅有一个有效 Codex 凭据，再替换。刷新时核验同一账号的单向身份指纹，登录失败、取消或换错账号不覆盖原登录。
 4. 每账号一个回环代理，同账号的多个会话复用它，不同账号不混池。生成配置固定监听 `127.0.0.1`，使用随机客户端密钥，禁用管理接口和控制面板；密钥不会放到命令行参数。
-5. 所有 `local-cliproxyapi` 账号（包括 WorkBuddy、agy）均可切为全局默认账号；新增只保存账号，编辑当前全局账号时同步设置。Antigravity 和 Cursor 的 `--run` 默认启动原生终端，WorkBuddy 需显式指定代理前端。使用 `--cliproxy claudecode`（或 `cc` 简写）启动 Claude Code 时，给 Claude 独立配置和凭据目录，通过私有 `--settings` 文件注入路由。预先覆盖全局切换可写入的路由键，并保留启动时的模型设置，所以 OAuth、API Key 和代理独立会话不受之后的全局切换影响。保留正常配置发现，不加 `--bare`；中和继承的 OAuth token、Bedrock/Vertex/Foundry 路由，避免走错账号。未使用 `--run`、或由旧版启动器启动的会话会跟随全局切换，因为 Claude Code 会重新加载共享 `settings.json`。
+5. 所有 `local-cliproxyapi` 账号（包括 WorkBuddy、agy）均可切为全局默认账号；新增只保存账号，编辑当前全局账号时同步设置。Antigravity、Cursor 和 WorkBuddy 的 `--run` 默认启动原生终端。使用 `--cliproxy claudecode`（或 `cc` 简写）启动 Claude Code 时，给 Claude 独立配置和凭据目录，通过私有 `--settings` 文件注入路由。预先覆盖全局切换可写入的路由键，并保留启动时的模型设置，所以 OAuth、API Key 和代理独立会话不受之后的全局切换影响。保留正常配置发现，不加 `--bare`；中和继承的 OAuth token、Bedrock/Vertex/Foundry 路由，避免走错账号。未使用 `--run`、或由旧版启动器启动的会话会跟随全局切换，因为 Claude Code 会重新加载共享 `settings.json`。
 
 所有 Claude `--run` 类型的用户 `settings.json` 在每次启动时从当前全局设置重建，再通过私有覆盖文件应用该账号的路由、模型和 env。全局 hooks、permissions、autoMode 规则和用户自定义键会进入下一次启动；旧符号链接和 v1.27.0 已生成的私有文件都会自动刷新。会话中的 `/model` 或其他用户设置写入只影响私有副本，不写回全局，下一次启动会被丢弃。要让设置长期生效，请修改共享用户设置，或用 `model` / `webconfig` 保存账号配置。此重建仅针对私有用户 `settings.json`，项目级配置写入仍正常保留。技能、agents、hooks 所需文件和 CLAUDE.md 继续共享，项目配置仍从启动目录发现。
 6. 列表和普通 doctor 不请求上游模型。doctor 检查本机配置、认证文件、进程归属，运行中的代理另做本机鉴权探测；`--live` 明确只验证 Luna，不代表所有模型或剩余额度均可用。

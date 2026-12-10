@@ -12,6 +12,7 @@ import { mkdir, readFile, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import * as prompts from "@inquirer/prompts";
 import * as cliproxy from "../src/commands/cliproxy";
+import * as codexLogin from "../src/providers/codex/login";
 
 type SpawnHandler = (
   command: string,
@@ -170,24 +171,12 @@ describe("add", () => {
       };
     };
 
-    spawnHandler = async (command, args, options) => {
-      expect(command).toBe("codex");
-      expect(args).toEqual([
-        "login",
-        "-c",
-        'cli_auth_credentials_store="file"',
-      ]);
-      const isolatedHome = options.env?.CODEX_HOME;
-      expect(isolatedHome).toBeTruthy();
-      await writeFile(
-        join(isolatedHome!, "auth.json"),
-        JSON.stringify(authData, null, 2),
-      );
-    };
+    const login = spyOn(codexLogin, "runIsolatedCodexLogin").mockResolvedValue({ exitCode: 0, auth: authData });
 
     const logSpy = spyOn(console, "log").mockImplementation(() => {});
 
     await add("work-codex");
+    login.mockRestore();
 
     const aliases = await loadAliases();
     expect(aliases.aliases).toEqual([

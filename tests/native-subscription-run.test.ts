@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { saveAliases } from "../src/alias/store";
 import { claudeProfileDir, cliProxyAPIProfileDir } from "../src/lib/paths";
 import { saveLocalCLIProxyAPIProfile } from "../src/providers/claude/profiles";
-import { initializeManagedCLIProxyAPI, stopManagedCLIProxyAPI } from "../src/providers/cliproxyapi/managed";
+import { hasActiveManagedCLIProxyAPI, initializeManagedCLIProxyAPI, stopManagedCLIProxyAPI } from "../src/providers/cliproxyapi/managed";
 import { NATIVE_AGY_TOKEN_FILE } from "../src/providers/cliproxyapi/native-antigravity";
 import type { LocalCLIProxyAPIProfileData } from "../src/types";
 import { resetTestHome, TEST_HOME } from "./helpers";
@@ -313,13 +313,118 @@ test("Antigravity reports native executable failure without starting a proxy", a
   expect(await Bun.file(join(cliProxyAPIProfileDir(profile.profileId), "state.json")).exists()).toBe(false);
 });
 
-test.each(["workbuddy", "workbuddy-ai"] as const)("%s bare run gives an explicit proxy instruction", async (upstream) => {
-  await seed(upstream);
-  const result = run(["--run", "-p", "hello"]);
-  expect(result.status).toBe(1);
-  expect(result.stderr + result.stdout).toContain("Native WorkBuddy terminal launch is not supported");
-  expect(result.stderr + result.stdout).toContain("--cliproxy claudecode");
-  expect(result.stdout).not.toContain("claude argument");
+async function seedWorkBuddy(alias: string, upstream: "workbuddy" | "workbuddy-ai", auth: Record<string, unknown>) {
+  const item: LocalCLIProxyAPIProfileData = { type: "local-cliproxyapi", profileId: randomUUID(), binaryPath, upstream, defaultModel: "fable" };
+  profile = item;
+  profiles.push(item);
+  await saveLocalCLIProxyAPIProfile(alias, item);
+  await initializeManagedCLIProxyAPI(item.profileId, { upstream });
+  await writeFile(join(cliProxyAPIProfileDir(item.profileId), "plugin-auth.json"), JSON.stringify({
+    version: 1, upstream, auth: { type: "oauth", refresh: `refresh-of-${alias}`, expires: Date.now() + 300 * 86_400_000, ...auth },
+  }));
+  return item;
+}
+
+const aliasesFor = (...names: string[]) => saveAliases({ version: 1, aliases: names.map((alias) => (
+  { alias, target: { provider: "claude" as const, profileName: alias }, createdAt: 1 })) });
+
+// Prints what decides the account; waits for $CODEBUDDY_STOP_FILE when given.
+const fakeCodeBuddy = () => writeFile(join(bin, "codebuddy"), `#!/usr/bin/env bun
+import { existsSync } from "node:fs";
+console.log(JSON.stringify({ args: process.argv.slice(2), env: Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(CODEBUDDY_|ACC_)/.test(key))) }));
+while (process.env.CODEBUDDY_STOP_FILE && !existsSync(process.env.CODEBUDDY_STOP_FILE)) await Bun.sleep(20);
+`, { mode: 0o755 });
+
+function launch(args: string[], env: NodeJS.ProcessEnv = {}, entryPoint = "src/index.ts") {
+  return Bun.spawn([process.execPath, entryPoint, ...args], {
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDEX_DISABLE_AUTO_UPDATE: "1", NO_COLOR: "1", ...env },
+    stdin: "ignore", stdout: "pipe", stderr: "pipe",
+  });
+}
+
+test.each(["src/index.ts", "dist/claudex-switch.js"])("WorkBuddy starts codebuddy for two aliases at once, each as its own account and region, whatever the shell or CodeBuddy's own login says (%s)", async (entryPoint) => {
+  const intl = await seedWorkBuddy("intl", "workbuddy-ai", { access: "token-intl", uid: "uid-intl", domain: "www.workbuddy.ai" });
+  const team = await seedWorkBuddy("team", "workbuddy", { access: "token-team", uid: "uid-team", domain: "copilot.tencent.com", enterpriseId: "ent-1" });
+  await aliasesFor("intl", "team");
+  await fakeCodeBuddy();
+  const sharedLogin = join(TEST_HOME, "Library", "Application Support", "CodeBuddyExtension", "Data", "Public", "auth", "Tencent-Cloud.coding-copilot.info");
+  await mkdir(join(sharedLogin, ".."), { recursive: true });
+  await writeFile(sharedLogin, "codebuddy-own-login-must-stay");
+  const inherited = {
+    CODEBUDDY_AUTH_TOKEN: "wrong-token", CODEBUDDY_AUTH_TOKEN_FILE_DESCRIPTOR: "9", CODEBUDDY_AUTH_SNAPSHOT_PATH: "/wrong",
+    CODEBUDDY_API_KEY: "wrong-key", CODEBUDDY_BASE_URL: "http://wrong", CODEBUDDY_CUSTOM_HEADERS: "X-User-Id: wrong",
+    CODEBUDDY_INTERNET_ENVIRONMENT: "ioa", CODEBUDDY_INTERNET_ENVIROMENT: "ioa", CODEBUDDY_CONFIG_DIR: "/wrong",
+    ACC_PRODUCT_CONFIG_V3: "{}", CODEBUDDY_SMALL_FAST_MODEL: "kept",
+  };
+  const session = async (alias: string) => {
+    const child = launch([alias, "--run", "--run", "--model", "deepseek-v4.1-flash", "high", "-p", "hello"], inherited, entryPoint);
+    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    return { stdout, ...JSON.parse(stdout.trim().split("\n").at(-1)!) };
+  };
+  const [first, second] = await Promise.all([session("intl"), session("team")]);
+  for (const [result, item, env] of [
+    [first, intl, { CODEBUDDY_AUTH_TOKEN: "token-intl", CODEBUDDY_INTERNET_ENVIRONMENT: "public", CODEBUDDY_CUSTOM_HEADERS: "X-User-Id: uid-intl\nX-Domain: www.workbuddy.ai" }],
+    [second, team, { CODEBUDDY_AUTH_TOKEN: "token-team", CODEBUDDY_INTERNET_ENVIRONMENT: "internal", CODEBUDDY_CUSTOM_HEADERS: "X-User-Id: uid-team\nX-Enterprise-Id: ent-1\nX-Tenant-Id: ent-1\nX-Domain: copilot.tencent.com" }],
+  ] as const) {
+    const directory = cliProxyAPIProfileDir(item.profileId);
+    expect(result.args).toEqual(["--model", "deepseek-v4.1-flash", "--effort", "high", "-p", "hello"]);
+    expect(result.env).toEqual({ ...env, CODEBUDDY_CONFIG_DIR: join(directory, "codebuddy-native"), CODEBUDDY_CREDENTIALS_IN_MEMORY: "1", CODEBUDDY_SMALL_FAST_MODEL: "kept" });
+    // The refresh token is spent once: only the alias's own store may hold it.
+    expect(JSON.stringify(result.env)).not.toContain("refresh-of");
+    if (process.platform !== "win32") expect((await stat(join(directory, "codebuddy-native"))).mode & 0o777).toBe(0o700);
+    // No proxy is started for a native session.
+    expect(await Bun.file(join(directory, "state.json")).exists()).toBe(false);
+  }
+  expect(await readFile(sharedLogin, "utf8")).toBe("codebuddy-own-login-must-stay");
+});
+
+test.each([
+  ["missing", {}],
+  ["expired", { access: "expired-token", refresh: "", expires: 1 }],
+  ["desktop app reference", { access: "", refresh: "", expires: 0, source: "desktop", uid: "uid-desktop" }],
+])("WorkBuddy %s login asks for a sign-in instead of starting codebuddy on its own account", async (_kind, auth) => {
+  await seedWorkBuddy("wb", "workbuddy-ai", auth);
+  await aliasesFor("wb");
+  await fakeCodeBuddy();
+  const child = launch(["wb", "--run"]);
+  const output = (await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])).join("");
+  expect(await child.exited).toBe(1);
+  expect(output).toContain("interactive terminal");
+  expect(output).not.toContain('"args"');
+});
+
+test("a running codebuddy session keeps its account from being refreshed or purged", async () => {
+  const item = await seedWorkBuddy("wb", "workbuddy-ai", { access: "token", uid: "uid" });
+  await aliasesFor("wb");
+  await fakeCodeBuddy();
+  const stop = join(TEST_HOME, "stop-codebuddy");
+  const session = launch(["wb", "--run"], { CODEBUDDY_STOP_FILE: stop });
+  const reader = session.stdout.getReader();
+  for (let output = ""; !output.includes('"args"');) output += new TextDecoder().decode((await reader.read()).value);
+  expect(await hasActiveManagedCLIProxyAPI(item)).toBe(true);
+  await expect(stopManagedCLIProxyAPI(item)).rejects.toThrow("still using");
+  await writeFile(stop, "");
+  expect(await session.exited).toBe(0);
+  expect(await hasActiveManagedCLIProxyAPI(item)).toBe(false);
+});
+
+test("a missing codebuddy command says how to install it", async () => {
+  await seedWorkBuddy("wb", "workbuddy-ai", { access: "token", uid: "uid" });
+  await aliasesFor("wb");
+  await writeFile(join(bin, "codebuddy"), "#!/nonexistent-native-interpreter\n", { mode: 0o755 });
+  const child = launch(["wb", "--run"]);
+  const output = (await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])).join("");
+  expect(await child.exited).toBe(1);
+  expect(output).toContain("@tencent-ai/codebuddy-code");
+});
+
+test("`workbuddy --run` without such an alias starts first-use setup", async () => {
+  await saveAliases({ version: 1, aliases: [] });
+  const child = launch(["workbuddy", "--run"], { CLIPROXYAPI_BINARY: binaryPath });
+  const output = (await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])).join("");
+  expect(await child.exited).toBe(1);
+  expect(output).not.toContain("Unknown command");
 });
 
 test.each([{ args: [] }, { args: ["-p", "reply OK"] }])("workbuddy cc --model hy4free preserves explicit Claude routing and print arguments %j", async ({ args }) => {

@@ -85,12 +85,20 @@ Claude 用量 API 返回 Fable 专属周窗口时，追加 `fable 58% Sun16`（�
 
 `claudex-switch add <alias>` 支持 WorkBuddy（国际版 / 国内版）、Antigravity 和 Cursor。保存后的 AGY 别名运行 `claudex-switch <alias> --run`，会直接打开该账号的独立原生 `agy` profile。首次使用时在 `agy` 的 Google OAuth 界面选对账号，之后沿用该目录的登录、设置和会话。用 `/usage` 看订阅额度，用 `/model` 保存原生默认模型，或用 `--model gemini-4-neon xhigh` 指定本次模型。原生 profile 的目录与文件凭据选项已在 agy 1.5.17 验证，属于未公开接口。
 
-Cursor 的 `--run` 启动原生 `cursor-agent`（未找到时使用 `cursor agent`），使用该别名独立保存的订阅登录。首次打开浏览器登录；已有浏览器凭据直接复用。两个别名可同时运行，不改变 Cursor 默认登录；原先选择「沿用原应用登录」的别名，首次原生启动需浏览器登录一次。`claudex-switch refresh <alias>` 更新同一份订阅凭据。显式 `--cliproxy claudecode`（或 `cc`）启动 Claude Code 并使用同一订阅，旧组合创建的别名也可用。WorkBuddy 的 `--run` 需要指定 `--cliproxy claudecode`。直接输入别名或 `use <alias>` 会将账号设为全局默认，之后裸 `claude` 使用该账号。Claude Code 的 `--run` 会话保留自己的模型和路由。`<alias> --help` / `-h` 只显示帮助。
+Cursor 的 `--run` 启动原生 `cursor-agent`（未找到时使用 `cursor agent`），使用该别名独立保存的订阅登录。首次打开浏览器登录；已有浏览器凭据直接复用。两个别名可同时运行，不改变 Cursor 默认登录；原先选择「沿用原应用登录」的别名，首次原生启动需浏览器登录一次。`claudex-switch refresh <alias>` 更新同一份订阅凭据。显式 `--cliproxy claudecode`（或 `cc`）启动 Claude Code 并使用同一订阅，旧组合创建的别名也可用。直接输入别名或 `use <alias>` 会将账号设为全局默认，之后裸 `claude` 使用该账号。Claude Code 的 `--run` 会话保留自己的模型和路由。`<alias> --help` / `-h` 只显示帮助。
 
 ```bash
 claudex-switch add cursor-a  # 类型选择 Cursor Subscription
 claudex-switch cursor-a --run
 claudex-switch cursor-b --run  # 另一个已添加的 Cursor 账号
+```
+
+WorkBuddy 的 `--run` 启动官方 CodeBuddy Code（`codebuddy`，用 `npm install -g @tencent-ai/codebuddy-code` 安装），使用该别名独立保存的订阅登录，国际版 / 国内版自动对应。多个别名可同时运行，不改变 CodeBuddy 自己的登录；设置和会话按别名分开保存。还没有别名时，直接运行 `claudex-switch workbuddy --run` 会先引导登录（此步需要 CLIProxyAPI）。
+
+```bash
+claudex-switch workbuddy --run                                    # 原生 CodeBuddy
+claudex-switch workbuddy --run --model deepseek-v4.1-flash high   # 指定本次模型和推理强度
+claudex-switch workbuddy cc                                       # 同一订阅，改用 Claude Code
 ```
 
 `claudex-switch agy cc` 是 `agy --run --cliproxy claudecode` 的快捷写法，也支持其他代理 / Codex / Go 别名。别名后无法识别的参数会报错，不会切换账号。Claude `--run` 的 `/model` 只保存到该账号的私有用户设置，不会改全局默认模型；技能、hooks 和 CLAUDE.md 仍可正常使用。

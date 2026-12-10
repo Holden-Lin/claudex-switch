@@ -1776,7 +1776,7 @@ export async function runManagedCLIProxyAPILogin(
     }
     return withStartupLock(profile.profileId, async () => {
       if (await managedCLIProxyAPIHasActiveLeases(profile.profileId)) {
-        throw new Error("End this account's Claude Code sessions before refreshing its login.");
+        throw new Error("End this account's running sessions before refreshing its login.");
       }
       await stopManagedCLIProxyAPIUnlocked(profile);
       const staging = join(paths.dir, `.login-${randomUUID()}`);
@@ -1977,7 +1977,7 @@ async function stopManagedCLIProxyAPIUnlocked(
   assertProfileId(profile.profileId);
   if (await managedCLIProxyAPIHasActiveLeases(profile.profileId)) {
     throw new Error(
-      "A Claude Code session launched by claudex-switch is still using this local provider proxy account. End it before stopping or purging the proxy.",
+      "A session launched by claudex-switch is still using this local provider proxy account. End it before stopping or purging the proxy.",
     );
   }
 

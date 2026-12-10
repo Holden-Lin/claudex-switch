@@ -14,6 +14,8 @@ claudex-switch manages stateful accounts; its promise is that each alias keeps w
 | 4. Failures are recoverable (操作失败可恢复) | A cancelled/failed login, crash or refused step loses the credential that was valid before, or leaves the global default pointing elsewhere. |
 | 5. Running sessions are stable (运行会话稳定) | An operation in another terminal (add, refresh, use of another alias, remove, list) breaks or retargets a running `<alias> --run` or plain session. Only an explicit `use` may retarget plain sessions that read the global store. |
 
+Every `add` / `refresh` sign-in page opens in a private window: a normal window silently reuses whichever account the browser is signed in to (rule 1). How a CLI opens its page changes with its version and the fakes cannot notice, so run `bun scripts/verify-private-browser.ts` (real CLIs, no sign-in) before a release.
+
 Only `use` (`claudex-switch <alias>`) changes the global default account. `add` and `refresh` log in in a private, throw-away store and commit into the alias; they never borrow the global store as a work area.
 
 ### Before calling an external program that changes persisted state

@@ -10,6 +10,16 @@ import {
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_CONCURRENT_SERVERS = 3;
 
+/** First message of every App Server connection; its reply has id 0. */
+export const CODEX_APP_SERVER_INITIALIZE = {
+  id: 0,
+  method: "initialize",
+  params: {
+    clientInfo: { name: "claudex-switch", title: "claudex-switch", version: "1" },
+    capabilities: { experimentalApi: true },
+  },
+};
+
 export interface CodexRateLimitWindowResponse {
   usedPercent?: number;
   windowDurationMins?: number | null;
@@ -183,22 +193,11 @@ async function requestRateLimits(
       () => finish(new Error("Codex App Server rate-limit request timed out")),
       REQUEST_TIMEOUT_MS,
     );
-    send({
-      id: 0,
-      method: "initialize",
-      params: {
-        clientInfo: {
-          name: "claudex-switch",
-          title: "claudex-switch",
-          version: "1",
-        },
-        capabilities: { experimentalApi: true },
-      },
-    });
+    send(CODEX_APP_SERVER_INITIALIZE);
   });
 }
 
-function jsonRpcErrorMessage(error: unknown): string {
+export function jsonRpcErrorMessage(error: unknown): string {
   if (error && typeof error === "object") {
     const message = (error as Record<string, unknown>).message;
     if (typeof message === "string") return message;

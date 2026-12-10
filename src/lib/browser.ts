@@ -4,44 +4,36 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { mkdirSync, writeFileSync, unlinkSync, rmdirSync } from "fs";
 
-const MACOS_SCRIPT = `#!/bin/bash
-URL="$1"
-if [ -d "/Applications/Google Chrome.app" ]; then
-  open -na "Google Chrome" --args --incognito "$URL"
-elif [ -d "/Applications/Firefox.app" ]; then
-  open -na "Firefox" --args --private-window "$URL"
-elif [ -d "/Applications/Microsoft Edge.app" ]; then
-  open -na "Microsoft Edge" --args --inprivate "$URL"
-else
-  open "$URL"
-fi
+// CLAUDEX_OPEN replaces macOS's `open`, so tests and
+// scripts/verify-private-browser.ts can record a launch instead of making it.
+const MACOS_OPEN_PRIVATE = `OPEN="\${CLAUDEX_OPEN:-/usr/bin/open}"
+open_private() {
+  if [ -d "/Applications/Google Chrome.app" ]; then
+    "$OPEN" -na "Google Chrome" --args --incognito "$1"
+  elif [ -d "/Applications/Firefox.app" ]; then
+    "$OPEN" -na "Firefox" --args --private-window "$1"
+  elif [ -d "/Applications/Microsoft Edge.app" ]; then
+    "$OPEN" -na "Microsoft Edge" --args --inprivate "$1"
+  else
+    "$OPEN" "$1"
+  fi
+}
 `;
 
+const MACOS_SCRIPT = `#!/bin/bash
+${MACOS_OPEN_PRIVATE}open_private "$1"
+`;
+
+// Only login commands run with this shim on PATH, so every web page they open
+// is a sign-in page. A list of known sign-in hosts went stale (Google's was
+// missing, so Antigravity logins opened in the normal window).
 const MACOS_OPEN_SHIM = `#!/bin/bash
-# Intercept \`open\` calls: auth URLs go to incognito, everything else to real open.
-AUTH_URL=""
-PASSTHROUGH_ARGS=()
-for arg in "$@"; do
+${MACOS_OPEN_PRIVATE}for arg in "$@"; do
   case "$arg" in
-    https://auth.openai.com/*|https://auth0.openai.com/*|https://opencode.ai/console/*|https://opencode.ai/auth*)
-      AUTH_URL="$arg" ;;
-    *)
-      PASSTHROUGH_ARGS+=("$arg") ;;
+    https://*) open_private "$arg"; exit $? ;;
   esac
 done
-if [ -n "$AUTH_URL" ]; then
-  if [ -d "/Applications/Google Chrome.app" ]; then
-    /usr/bin/open -na "Google Chrome" --args --incognito "$AUTH_URL"
-  elif [ -d "/Applications/Firefox.app" ]; then
-    /usr/bin/open -na "Firefox" --args --private-window "$AUTH_URL"
-  elif [ -d "/Applications/Microsoft Edge.app" ]; then
-    /usr/bin/open -na "Microsoft Edge" --args --inprivate "$AUTH_URL"
-  else
-    /usr/bin/open "$AUTH_URL"
-  fi
-else
-  /usr/bin/open "\${PASSTHROUGH_ARGS[@]}"
-fi
+exec "$OPEN" "$@"
 `;
 
 /**

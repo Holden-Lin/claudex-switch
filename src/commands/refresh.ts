@@ -6,7 +6,7 @@ import chalk from "chalk";
 import { confirm } from "@inquirer/prompts";
 import { CLI_PROXY_API_UPSTREAMS } from "../providers/cliproxyapi/upstreams";
 import { findAlias, findAliasByTarget, loadAliases, updateAlias } from "../alias/store";
-import { createPrivateBrowserScript, cleanupBrowserScript } from "../lib/browser";
+import { cleanupBrowserScript, cleanupOpenShimDir, createOpenShimDir, createPrivateBrowserScript } from "../lib/browser";
 import { readJson } from "../lib/fs";
 import { blank, error, formatPlan, formatProvider, formatType, hint, info, success } from "../lib/ui";
 import { claudeProfileAccountFile, claudeProfileDir } from "../lib/paths";
@@ -590,9 +590,13 @@ async function runLoginCommand(
   args: string[],
   extraEnv?: NodeJS.ProcessEnv,
 ): Promise<number | null> {
+  // CLIs differ in how they open the sign-in page: some run $BROWSER, some
+  // the `open` found on PATH.
   const browserScript = createPrivateBrowserScript();
-  const env = browserScript
-    ? { ...(extraEnv ?? process.env), BROWSER: browserScript }
+  const shimDir = createOpenShimDir();
+  const baseEnv = extraEnv ?? process.env;
+  const env = browserScript && shimDir
+    ? { ...baseEnv, BROWSER: browserScript, PATH: `${shimDir}:${baseEnv.PATH}` }
     : extraEnv;
   try {
     const proc = spawn(command, args, { stdio: "inherit", env });
@@ -607,6 +611,7 @@ async function runLoginCommand(
     blank();
     process.exit(1);
   } finally {
+    cleanupOpenShimDir(shimDir);
     cleanupBrowserScript(browserScript);
   }
 }

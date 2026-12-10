@@ -7,12 +7,14 @@ import {
   CLIPROXY_CLIENT_NAMES,
   UserFacingError,
   isClaudeCodeClient,
+  isSubscriptionName,
   resolveCLIProxyClaudeEntry,
 } from "./cliproxy";
 import { blank, error, hint, info } from "../lib/ui";
 import { readJson } from "../lib/fs";
 import { CODEX_DIR } from "../lib/paths";
 import { acquireNativeAntigravityLease, prepareNativeAntigravity } from "../providers/cliproxyapi/native-antigravity";
+import { isWorkBuddyUpstream, prepareNativeCodeBuddy } from "../providers/cliproxyapi/native-codebuddy";
 import { prepareNativeCursor } from "../providers/cliproxyapi/native-cursor";
 import { join } from "path";
 import {
@@ -288,17 +290,17 @@ export async function runAliasSession(
   // Subscription aliases retain their legacy Claude profile storage, but that
   // storage does not choose the frontend. Only --cliproxy requests Claude.
   const nativeEntry = !forwardedArgs.includes("--cliproxy")
-    ? await resolveAliasOrExit(aliasOrName)
+    // A product name (workbuddy, cursor) creates its alias on first use.
+    ? isSubscriptionName(aliasOrName) && !findAlias(await loadAliases(), aliasOrName)
+      ? await resolveCLIProxyEntryOrExit(aliasOrName)
+      : await resolveAliasOrExit(aliasOrName)
     : undefined;
   if (nativeEntry) {
     if (nativeEntry.target.provider === "claude") {
       const profile = await getProfileData(nativeEntry.target.profileName);
       if (profile.type === "local-cliproxyapi") {
-        if (profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
-          error("Native WorkBuddy terminal launch is not supported yet.");
-          hint(`Run claudex-switch ${aliasOrName} --run --cliproxy claudecode (or ${aliasOrName} cc) to use Claude Code.`);
-          blank();
-          return 1;
+        if (isWorkBuddyUpstream(profile.upstream)) {
+          return runNativeCodeBuddy(nativeEntry.alias, nativeEntry.target.profileName, profile, forwardedArgs, spawnCommand);
         }
         if (profile.upstream === "antigravity") {
           return runNativeAntigravity(nativeEntry.alias, nativeEntry.target.profileName, forwardedArgs, spawnCommand);
@@ -818,6 +820,34 @@ async function runNativeCursor(
   }
 }
 
+async function runNativeCodeBuddy(
+  alias: string,
+  profileName: string,
+  profile: LocalCLIProxyAPIProfileData,
+  forwardedArgs: string[],
+  spawnCommand: SpawnCommand,
+): Promise<number> {
+  try {
+    const { model, effort, rest } = splitNativeModelArgs(forwardedArgs);
+    const env = await prepareNativeCodeBuddy(alias, profileName, profile);
+    info(`Using WorkBuddy account ${chalk.cyan(alias)}.`);
+    // Refresh and purge refuse while a session holds a lease.
+    const lease = await acquireManagedCLIProxyAPILease(profile);
+    try {
+      return await runNativeSubscription("codebuddy", [
+        ...(model ? ["--model", model] : []),
+        ...(effort ? ["--effort", effort] : []),
+        ...rest,
+      ], spawnCommand, env);
+    } finally {
+      await lease.release();
+    }
+  } catch (err) {
+    error(`Failed to start CodeBuddy for ${alias}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
 async function runNativeAntigravity(
   alias: string,
   profileName: string,
@@ -825,7 +855,11 @@ async function runNativeAntigravity(
   spawnCommand: SpawnCommand,
 ): Promise<number> {
   try {
-    const requested = splitNativeAgyModelArgs(forwardedArgs);
+    const requested = splitNativeModelArgs(forwardedArgs, (arg) => {
+      if (/^--?(?:gemini_dir|app_data_dir)(?:=|$)/.test(arg)) {
+        throw new Error(`Remove ${arg.split("=")[0]}; the alias selects the Antigravity profile directory.`);
+      }
+    });
     const { args, env } = await prepareNativeAntigravity(profileName);
     const { model, effort } = requested;
     const modelId = model ? resolveModelShorthand("claude", model) : undefined;
@@ -847,11 +881,14 @@ async function runNativeAntigravity(
 }
 
 /**
- * Split agy's model choice from its other arguments. Accepts claudex-switch's
- * `--model <model> [effort]` / `--model "<model> <effort>"` and agy's own
- * `--model=<model>`, `--effort <effort>`.
+ * Split a native CLI's model choice from its other arguments. Accepts
+ * claudex-switch's `--model <model> [effort]` / `--model "<model> <effort>"`
+ * and agy's and codebuddy's own `--model=<model>`, `--effort <effort>`.
  */
-function splitNativeAgyModelArgs(args: string[]): { model?: string; effort?: string; rest: string[] } {
+function splitNativeModelArgs(
+  args: string[],
+  check?: (arg: string) => void,
+): { model?: string; effort?: string; rest: string[] } {
   const rest: string[] = [];
   let model: string | undefined;
   let effort: string | undefined;
@@ -861,9 +898,7 @@ function splitNativeAgyModelArgs(args: string[]): { model?: string; effort?: str
       rest.push(...args.slice(index));
       break;
     }
-    if (/^--?(?:gemini_dir|app_data_dir)(?:=|$)/.test(arg)) {
-      throw new Error(`Remove ${arg.split("=")[0]}; the alias selects the Antigravity profile directory.`);
-    }
+    check?.(arg);
     const inlineModel = arg.match(/^--?model=(.*)$/s);
     if (MODEL_FLAGS.has(arg) || inlineModel) {
       const value = (inlineModel ? inlineModel[1] : args[++index])?.trim();
@@ -887,7 +922,7 @@ function splitNativeAgyModelArgs(args: string[]): { model?: string; effort?: str
 }
 
 function runNativeSubscription(
-  upstream: "antigravity" | "cursor",
+  upstream: "antigravity" | "cursor" | "codebuddy",
   forwardedArgs: string[],
   spawnCommand: SpawnCommand,
   env?: NodeJS.ProcessEnv,
@@ -895,7 +930,8 @@ function runNativeSubscription(
   const hasCursorAgent = upstream === "cursor" && spawnSync(
     process.platform === "win32" ? "where" : "which", ["cursor-agent"], { stdio: "ignore", timeout: 5_000 },
   ).status === 0;
-  const command = upstream === "antigravity" ? "agy" : hasCursorAgent ? "cursor-agent" : "cursor";
+  const command = upstream === "antigravity" ? "agy" : upstream === "codebuddy" ? "codebuddy"
+    : hasCursorAgent ? "cursor-agent" : "cursor";
   const args = command === "cursor" ? ["agent", ...forwardedArgs] : forwardedArgs;
   info(`Running ${chalk.cyan([command, ...args].join(" "))}`);
   return new Promise((resolve) => {
@@ -919,7 +955,9 @@ function runNativeSubscription(
     proc.on("error", (err) => {
       cleanup();
       error(`Failed to start ${command}: ${err.message}`);
-      hint(`Install ${upstream === "antigravity" ? "Antigravity CLI (agy)" : "Cursor CLI (cursor agent)"} and sign in, then retry.`);
+      hint(upstream === "codebuddy"
+        ? "Install CodeBuddy Code (npm install -g @tencent-ai/codebuddy-code), then retry."
+        : `Install ${upstream === "antigravity" ? "Antigravity CLI (agy)" : "Cursor CLI (cursor agent)"} and sign in, then retry.`);
       resolve(1);
     });
     proc.on("close", (code, signal) => {

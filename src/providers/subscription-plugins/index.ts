@@ -318,6 +318,11 @@ export async function loginSubscriptionPlugin(directory: string, upstream: Subsc
   return fingerprint;
 }
 
+/** The alias's own login, renewed first when it is near its end. */
+export async function currentSubscriptionAuth(directory: string, upstream: SubscriptionUpstream, options: SubscriptionPluginOptions = {}): Promise<Auth | undefined> {
+  return (await context(directory, upstream, options)).getAuth();
+}
+
 export async function hasSubscriptionLogin(directory: string, upstream: SubscriptionUpstream): Promise<boolean> {
   try {
     const auth = await readSubscriptionAuth(directory, upstream);

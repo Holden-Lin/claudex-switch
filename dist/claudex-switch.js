@@ -2470,43 +2470,29 @@ import { platform as platform2 } from "os";
 import { join as join4 } from "path";
 import { tmpdir as tmpdir2 } from "os";
 import { mkdirSync, writeFileSync, unlinkSync, rmdirSync } from "fs";
+var MACOS_OPEN_PRIVATE = `OPEN="\${CLAUDEX_OPEN:-/usr/bin/open}"
+open_private() {
+  if [ -d "/Applications/Google Chrome.app" ]; then
+    "$OPEN" -na "Google Chrome" --args --incognito "$1"
+  elif [ -d "/Applications/Firefox.app" ]; then
+    "$OPEN" -na "Firefox" --args --private-window "$1"
+  elif [ -d "/Applications/Microsoft Edge.app" ]; then
+    "$OPEN" -na "Microsoft Edge" --args --inprivate "$1"
+  else
+    "$OPEN" "$1"
+  fi
+}
+`;
 var MACOS_SCRIPT = `#!/bin/bash
-URL="$1"
-if [ -d "/Applications/Google Chrome.app" ]; then
-  open -na "Google Chrome" --args --incognito "$URL"
-elif [ -d "/Applications/Firefox.app" ]; then
-  open -na "Firefox" --args --private-window "$URL"
-elif [ -d "/Applications/Microsoft Edge.app" ]; then
-  open -na "Microsoft Edge" --args --inprivate "$URL"
-else
-  open "$URL"
-fi
+${MACOS_OPEN_PRIVATE}open_private "$1"
 `;
 var MACOS_OPEN_SHIM = `#!/bin/bash
-# Intercept \`open\` calls: auth URLs go to incognito, everything else to real open.
-AUTH_URL=""
-PASSTHROUGH_ARGS=()
-for arg in "$@"; do
+${MACOS_OPEN_PRIVATE}for arg in "$@"; do
   case "$arg" in
-    https://auth.openai.com/*|https://auth0.openai.com/*|https://opencode.ai/console/*|https://opencode.ai/auth*)
-      AUTH_URL="$arg" ;;
-    *)
-      PASSTHROUGH_ARGS+=("$arg") ;;
+    https://*) open_private "$arg"; exit $? ;;
   esac
 done
-if [ -n "$AUTH_URL" ]; then
-  if [ -d "/Applications/Google Chrome.app" ]; then
-    /usr/bin/open -na "Google Chrome" --args --incognito "$AUTH_URL"
-  elif [ -d "/Applications/Firefox.app" ]; then
-    /usr/bin/open -na "Firefox" --args --private-window "$AUTH_URL"
-  elif [ -d "/Applications/Microsoft Edge.app" ]; then
-    /usr/bin/open -na "Microsoft Edge" --args --inprivate "$AUTH_URL"
-  else
-    /usr/bin/open "$AUTH_URL"
-  fi
-else
-  /usr/bin/open "\${PASSTHROUGH_ARGS[@]}"
-fi
+exec "$OPEN" "$@"
 `;
 function createPrivateBrowserScript() {
   if (platform2() !== "darwin")
@@ -8249,6 +8235,9 @@ async function loginSubscriptionPlugin(directory, upstream, methodIndex, notify,
   await saveAuth(directory, upstream, auth, true);
   return fingerprint;
 }
+async function currentSubscriptionAuth(directory, upstream, options = {}) {
+  return (await context(directory, upstream, options)).getAuth();
+}
 async function hasSubscriptionLogin(directory, upstream) {
   try {
     const auth = await readSubscriptionAuth(directory, upstream);
@@ -11895,7 +11884,7 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
     }
     return withStartupLock(profile.profileId, async () => {
       if (await managedCLIProxyAPIHasActiveLeases(profile.profileId)) {
-        throw new Error("End this account's Claude Code sessions before refreshing its login.");
+        throw new Error("End this account's running sessions before refreshing its login.");
       }
       await stopManagedCLIProxyAPIUnlocked(profile);
       const staging = join9(paths.dir, `.login-${randomUUID6()}`);
@@ -12036,7 +12025,7 @@ async function waitForProcessExit(pid, timeoutMs = 5000) {
 async function stopManagedCLIProxyAPIUnlocked(profile) {
   assertProfileId(profile.profileId);
   if (await managedCLIProxyAPIHasActiveLeases(profile.profileId)) {
-    throw new Error("A Claude Code session launched by claudex-switch is still using this local provider proxy account. End it before stopping or purging the proxy.");
+    throw new Error("A session launched by claudex-switch is still using this local provider proxy account. End it before stopping or purging the proxy.");
   }
   const paths = profilePaths(profile.profileId);
   const state = await readState(profile.profileId);
@@ -12792,7 +12781,7 @@ async function aliasSection(entry) {
 
 // src/index.ts
 import { existsSync, readFileSync as readFileSync3 } from "fs";
-import { basename as basename5, dirname as dirname11, join as join27, resolve as resolve4 } from "path";
+import { basename as basename5, dirname as dirname11, join as join28, resolve as resolve4 } from "path";
 
 // src/alias/store.ts
 import { mkdir as mkdir9 } from "fs/promises";
@@ -14184,7 +14173,12 @@ function loginMatchesAccount(expected, actual) {
 }
 
 // src/providers/codex/login.ts
+import { spawn as spawn4 } from "child_process";
+import { createInterface as createInterface3 } from "readline";
+
+// src/providers/codex/app-server.ts
 import { spawn as spawn3 } from "child_process";
+import { createInterface as createInterface2 } from "readline";
 
 // src/providers/codex/isolated-home.ts
 import { chmod as chmod9, copyFile as copyFile3, mkdtemp as mkdtemp2, readFile as readFile11, rm as rm9, writeFile as writeFile9 } from "fs/promises";
@@ -14213,27 +14207,261 @@ async function cleanupIsolatedCodexHome(home) {
   await rm9(home, { recursive: true, force: true });
 }
 
+// src/providers/codex/app-server.ts
+var REQUEST_TIMEOUT_MS = 1e4;
+var MAX_CONCURRENT_SERVERS = 3;
+var CODEX_APP_SERVER_INITIALIZE = {
+  id: 0,
+  method: "initialize",
+  params: {
+    clientInfo: { name: "claudex-switch", title: "claudex-switch", version: "1" },
+    capabilities: { experimentalApi: true }
+  }
+};
+
+class CodexRateLimitsReadError extends Error {
+  refreshedAuth;
+  constructor(message, refreshedAuth) {
+    super(message);
+    this.refreshedAuth = refreshedAuth;
+    this.name = "CodexRateLimitsReadError";
+  }
+}
+var activeServers = 0;
+var serverWaiters = [];
+async function acquireServerSlot() {
+  if (activeServers >= MAX_CONCURRENT_SERVERS) {
+    await new Promise((resolve) => serverWaiters.push(resolve));
+  }
+  activeServers += 1;
+  return () => {
+    activeServers -= 1;
+    serverWaiters.shift()?.();
+  };
+}
+async function readCodexRateLimits(auth, spawnAppServer = spawn3) {
+  const release = await acquireServerSlot();
+  let codexHome = null;
+  try {
+    codexHome = await prepareIsolatedCodexHome(auth);
+    try {
+      const response = await requestRateLimits(codexHome, spawnAppServer);
+      return {
+        response,
+        refreshedAuth: await readIsolatedCodexAuth(codexHome)
+      };
+    } catch (err) {
+      throw new CodexRateLimitsReadError(err instanceof Error ? err.message : String(err), await readIsolatedCodexAuth(codexHome));
+    }
+  } finally {
+    try {
+      if (codexHome)
+        await cleanupIsolatedCodexHome(codexHome);
+    } finally {
+      release();
+    }
+  }
+}
+async function requestRateLimits(codexHome, spawnAppServer) {
+  const env = { ...process.env, CODEX_HOME: codexHome };
+  delete env.OPENAI_API_KEY;
+  delete env.CODEX_API_KEY;
+  delete env.CODEX_ACCESS_TOKEN;
+  return new Promise((resolve, reject) => {
+    const proc = spawnAppServer("codex", ["app-server", "-c", 'cli_auth_credentials_store="file"'], { stdio: ["pipe", "pipe", "pipe"], env });
+    const stdout = proc.stdout;
+    const stdin = proc.stdin;
+    if (!stdout || !stdin) {
+      proc.kill();
+      reject(new Error("Codex App Server did not expose stdio"));
+      return;
+    }
+    let settled = false;
+    let stderr = "";
+    const finish = (error, response) => {
+      if (settled)
+        return;
+      settled = true;
+      clearTimeout(timer);
+      lines.close();
+      stdin.end();
+      proc.kill();
+      if (error)
+        reject(error);
+      else
+        resolve(response ?? {});
+    };
+    const send = (message) => {
+      stdin.write(`${JSON.stringify(message)}
+`);
+    };
+    proc.stderr?.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    proc.on("error", (error) => finish(error));
+    proc.on("close", (code) => {
+      if (!settled) {
+        const detail = stderr.trim();
+        finish(new Error(detail || `Codex App Server exited before replying (${code ?? "unknown"})`));
+      }
+    });
+    const lines = createInterface2({ input: stdout });
+    lines.on("line", (line) => {
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (message.id === 0) {
+        if (message.error) {
+          finish(new Error(jsonRpcErrorMessage(message.error)));
+          return;
+        }
+        send({ method: "initialized" });
+        send({ id: 1, method: "account/rateLimits/read" });
+        return;
+      }
+      if (message.id === 1) {
+        if (message.error) {
+          finish(new Error(jsonRpcErrorMessage(message.error)));
+          return;
+        }
+        finish(null, message.result ?? {});
+      }
+    });
+    const timer = setTimeout(() => finish(new Error("Codex App Server rate-limit request timed out")), REQUEST_TIMEOUT_MS);
+    send(CODEX_APP_SERVER_INITIALIZE);
+  });
+}
+function jsonRpcErrorMessage(error) {
+  if (error && typeof error === "object") {
+    const message = error.message;
+    if (typeof message === "string")
+      return message;
+  }
+  return "Codex App Server request failed";
+}
+
 // src/providers/codex/login.ts
+var LOGIN_START_TIMEOUT_MS = 20000;
+var FILE_STORE = ["-c", 'cli_auth_credentials_store="file"'];
+
+class LoginNotStartedError extends Error {
+}
 async function runIsolatedCodexLogin() {
   const codexHome = await prepareIsolatedCodexHome();
-  const shimDir = createOpenShimDir();
   const env = { ...process.env, CODEX_HOME: codexHome };
-  if (shimDir)
-    env.PATH = `${shimDir}:${process.env.PATH}`;
   delete env.OPENAI_API_KEY;
   delete env.CODEX_API_KEY;
   delete env.CODEX_ACCESS_TOKEN;
   try {
-    const proc = spawn3("codex", ["login", "-c", 'cli_auth_credentials_store="file"'], { stdio: "inherit", env });
-    const exitCode = await new Promise((resolve, reject) => {
-      proc.on("close", resolve);
-      proc.on("error", reject);
-    });
+    let exitCode;
+    try {
+      exitCode = await loginInPrivateWindow(env);
+    } catch (err) {
+      if (!(err instanceof LoginNotStartedError))
+        throw err;
+      info(`Codex could not start a private-window login (${err.message}); using codex login.`);
+      hint("This may open your normal browser window: check which account it signs in.");
+      exitCode = await loginWithCodexCommand(env);
+    }
     const auth = exitCode === 0 ? await readIsolatedCodexAuth(codexHome) : null;
     return { exitCode, auth };
   } finally {
-    cleanupOpenShimDir(shimDir);
     await cleanupIsolatedCodexHome(codexHome);
+  }
+}
+function loginInPrivateWindow(env) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn4("codex", ["app-server", ...FILE_STORE], {
+      stdio: ["pipe", "pipe", "ignore"],
+      env
+    });
+    const { stdin, stdout } = proc;
+    if (!stdin || !stdout) {
+      proc.kill();
+      reject(new LoginNotStartedError("Codex App Server did not expose stdio"));
+      return;
+    }
+    let loginId = null;
+    let settled = false;
+    const lines = createInterface3({ input: stdout });
+    const settle = (action) => {
+      if (settled)
+        return;
+      settled = true;
+      clearTimeout(timer);
+      process.off("SIGINT", cancel);
+      lines.close();
+      stdin.end();
+      proc.kill();
+      action();
+    };
+    const finish = (code) => settle(() => resolve(code));
+    const notStarted = (message) => settle(() => reject(new LoginNotStartedError(message)));
+    const cancel = () => finish(130);
+    process.on("SIGINT", cancel);
+    const timer = setTimeout(() => notStarted("no reply from Codex App Server"), LOGIN_START_TIMEOUT_MS);
+    const send = (message) => {
+      stdin.write(`${JSON.stringify(message)}
+`);
+    };
+    stdin.on("error", () => {});
+    proc.on("error", (err) => notStarted(err.message));
+    proc.on("close", (code) => {
+      if (loginId === null)
+        notStarted(`Codex App Server exited (${code ?? "signal"})`);
+      else
+        finish(code || 1);
+    });
+    lines.on("line", (line) => {
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if ((message.id === 0 || message.id === 1) && message.error) {
+        notStarted(jsonRpcErrorMessage(message.error));
+      } else if (message.id === 0) {
+        send({ method: "initialized" });
+        send({ id: 1, method: "account/login/start", params: { type: "chatgpt" } });
+      } else if (message.id === 1) {
+        const { authUrl, loginId: id } = message.result ?? {};
+        if (typeof authUrl !== "string" || typeof id !== "string") {
+          notStarted("Codex App Server gave no sign-in page");
+          return;
+        }
+        clearTimeout(timer);
+        loginId = id;
+        openExternalUrl(authUrl, true);
+        info("Sign in to Codex in the private browser window. If it did not open, visit:");
+        console.log(`
+${authUrl}
+`);
+      } else if (message.method === "account/login/completed" && message.params?.loginId === loginId) {
+        if (!message.params.success && message.params.error)
+          error(String(message.params.error));
+        finish(message.params.success ? 0 : 1);
+      }
+    });
+    send(CODEX_APP_SERVER_INITIALIZE);
+  });
+}
+async function loginWithCodexCommand(env) {
+  const shimDir = createOpenShimDir();
+  try {
+    const proc = spawn4("codex", ["login", ...FILE_STORE], {
+      stdio: "inherit",
+      env: shimDir ? { ...env, PATH: `${shimDir}:${env.PATH}` } : env
+    });
+    return await new Promise((resolve, reject) => {
+      proc.on("close", resolve);
+      proc.on("error", reject);
+    });
+  } finally {
+    cleanupOpenShimDir(shimDir);
   }
 }
 
@@ -14364,8 +14592,8 @@ async function getJson(url, headers) {
 }
 
 // src/providers/opencode/tui.ts
-import { spawn as spawn4, spawnSync as spawnSync6 } from "child_process";
-async function runOpenCodeTui(profileId, spawnCommand = spawn4) {
+import { spawn as spawn5, spawnSync as spawnSync6 } from "child_process";
+async function runOpenCodeTui(profileId, spawnCommand = spawn5) {
   const proc = spawnCommand("opencode", [], {
     stdio: "inherit",
     env: openCodeSetupEnvironment(profileId)
@@ -14410,7 +14638,7 @@ ${result.stderr ?? ""}`);
 }
 
 // src/providers/opencode/console.ts
-import { spawn as spawn6 } from "child_process";
+import { spawn as spawn7 } from "child_process";
 import { chmod as chmod11, mkdir as mkdir17 } from "fs/promises";
 import { join as join18 } from "path";
 
@@ -14508,7 +14736,7 @@ async function resolveOpenCodeGoModel(input) {
 
 // src/providers/opencode/runtime.ts
 import { randomBytes as randomBytes5, randomUUID as randomUUID12 } from "crypto";
-import { spawn as spawn5 } from "child_process";
+import { spawn as spawn6 } from "child_process";
 import { join as join17 } from "path";
 import { chmod as chmod10, mkdir as mkdir16, readFile as readFile13, rename as rename8, rm as rm11, writeFile as writeFile11 } from "fs/promises";
 var OPENCODE_NATIVE_GO_KEY_ENV = "OPENCODE_API_KEY";
@@ -14838,7 +15066,7 @@ async function fetchOpenCodeApi(fetcher, baseUrl, path, password, init = {}) {
     throw new Error("Could not sync the selected OpenCode Go key to this alias's private database.");
   }
 }
-async function withOpenCodePrivateServer(env, callback, spawnCommand = spawn5) {
+async function withOpenCodePrivateServer(env, callback, spawnCommand = spawn6) {
   const password = randomBytes5(32).toString("base64url");
   const serverEnv = { ...env };
   delete serverEnv.OPENCODE_AUTH_CONTENT;
@@ -15102,7 +15330,7 @@ async function waitForManagedIntegrationKeyMethod(fetcher, baseUrl, password) {
   }
   throw new Error("OpenCode V2's managed Go key method did not become ready; refusing to launch.");
 }
-async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, spawnCommand = spawn5, fetcher = fetch) {
+async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, spawnCommand = spawn6, fetcher = fetch) {
   const runtimeRoot = openCodeProfileV2RuntimeDir(profileId);
   await mkdir16(runtimeRoot, { recursive: true, mode: 448 });
   await chmod10(runtimeRoot, 448);
@@ -15440,7 +15668,7 @@ async function loginOpenCodeConsole(profileId, previous) {
   if (shimDir)
     stagedEnv.PATH = `${shimDir}:${stagedEnv.PATH}`;
   try {
-    const child = spawn6("opencode", ["auth", "login", "opencode", "--method", "device", "--standalone"], { stdio: "inherit", env: stagedEnv });
+    const child = spawn7("opencode", ["auth", "login", "opencode", "--method", "device", "--standalone"], { stdio: "inherit", env: stagedEnv });
     const code = await new Promise((resolve, reject) => {
       child.once("close", resolve);
       child.once("error", () => reject(new Error("Could not start OpenCode subscription login.")));
@@ -16432,7 +16660,7 @@ async function addCodexChatGPT(alias) {
     process.exit(1);
   }
   const defaultModel = await promptCodexDefaultModel();
-  info("Running codex login...");
+  info("Opening Codex login...");
   blank();
   let loginResult;
   try {
@@ -17515,7 +17743,7 @@ async function syncCodexSessionVisibility(reg, account) {
 }
 
 // src/commands/run.ts
-import { spawn as spawn7, spawnSync as spawnSync9 } from "child_process";
+import { spawn as spawn8, spawnSync as spawnSync9 } from "child_process";
 
 // src/lib/model-shorthand.ts
 var CLAUDE_SHORTHAND = /^(?:(opus|sonnet|haiku|fable)[-]?)?(\d+(?:\.\d+)*)$/i;
@@ -17669,9 +17897,62 @@ async function model(aliasOrName, defaultModel) {
   blank();
 }
 
-// src/providers/cliproxyapi/native-cursor.ts
+// src/providers/cliproxyapi/native-codebuddy.ts
 import { chmod as chmod13, mkdir as mkdir20 } from "node:fs/promises";
 import { join as join21 } from "node:path";
+var ACCOUNT_ENV = /^(?:CODEBUDDY_(?:AUTH_|API_KEY|BASE_URL$|CUSTOM_HEADERS$|USER_ID$|CREDENTIALS_IN_MEMORY$|(?:COPILOT_)?INTERNET_ENVIRON?MENT$)|ACC_|ENV_PRODUCT_CLI_ACCOUNT_TYPE$)/;
+function isWorkBuddyUpstream(upstream) {
+  return upstream === "workbuddy" || upstream === "workbuddy-ai";
+}
+async function prepareNativeCodeBuddy(alias, profileName, profile) {
+  const upstream = profile.upstream;
+  const directory = cliProxyAPIProfileDir(profile.profileId);
+  let auth = await ownLogin(directory, upstream);
+  if (!auth) {
+    info(`Opening WorkBuddy browser login for ${alias}. Sign in to this alias's account.`);
+    const login = await runManagedCLIProxyAPILogin(profile, undefined, profile.authIdentity, undefined, { browserOnly: true });
+    if (!login.success || !login.identity) {
+      throw new Error(login.identityMismatch ? "WorkBuddy login completed for a different account; the saved login was left unchanged." : "WorkBuddy login failed or was cancelled; the saved login was left unchanged.");
+    }
+    await updateLocalCLIProxyAPIProfileIdentity(profileName, login.identity);
+    auth = await ownLogin(directory, upstream);
+  }
+  if (!auth)
+    throw new Error(`WorkBuddy has no independent login. Retry claudex-switch refresh ${alias}.`);
+  const config = join21(directory, "codebuddy-native");
+  await mkdir20(config, { recursive: true, mode: 448 });
+  if (process.platform !== "win32")
+    await chmod13(config, 448);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !ACCOUNT_ENV.test(key)));
+  const headers = [
+    auth.uid && `X-User-Id: ${auth.uid}`,
+    auth.enterpriseId && `X-Enterprise-Id: ${auth.enterpriseId}`,
+    auth.enterpriseId && `X-Tenant-Id: ${auth.enterpriseId}`,
+    auth.domain && `X-Domain: ${auth.domain}`
+  ].filter(Boolean);
+  return {
+    ...env,
+    CODEBUDDY_CONFIG_DIR: config,
+    CODEBUDDY_AUTH_TOKEN: auth.access,
+    CODEBUDDY_CREDENTIALS_IN_MEMORY: "1",
+    CODEBUDDY_INTERNET_ENVIRONMENT: upstream === "workbuddy" ? "internal" : "public",
+    ...headers.length ? { CODEBUDDY_CUSTOM_HEADERS: headers.join(`
+`) } : {}
+  };
+}
+async function ownLogin(directory, upstream) {
+  const stored = await readSubscriptionAuth(directory, upstream);
+  if (!stored?.access || stored.source === "desktop")
+    return;
+  const auth = await currentSubscriptionAuth(directory, upstream);
+  if (!auth?.access || typeof auth.expires === "number" && auth.expires > 0 && auth.expires <= Date.now())
+    return;
+  return auth;
+}
+
+// src/providers/cliproxyapi/native-cursor.ts
+import { chmod as chmod14, mkdir as mkdir21 } from "node:fs/promises";
+import { join as join22 } from "node:path";
 async function prepareNativeCursor(alias, profileName, profile, refresh = false) {
   const directory = cliProxyAPIProfileDir(profile.profileId);
   let token = cursorAccessToken(await readSubscriptionAuth(directory, "cursor"));
@@ -17686,10 +17967,10 @@ async function prepareNativeCursor(alias, profileName, profile, refresh = false)
   }
   if (!token)
     throw new Error(`Cursor has no independent login. Retry claudex-switch refresh ${alias}.`);
-  const config = join21(directory, "cursor-native");
-  await mkdir20(config, { recursive: true, mode: 448 });
+  const config = join22(directory, "cursor-native");
+  await mkdir21(config, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
-    await chmod13(config, 448);
+    await chmod14(config, 448);
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
     if (/^(?:CURSOR|GROK_BUILD)_(?:API_KEY|AUTH_TOKEN|REFRESH_TOKEN|SERVICE_ACCOUNT_KEY)(?:_FILE)?$/.test(key) || key === "CURSOR_TOKEN_COMMAND")
@@ -17714,7 +17995,7 @@ function cursorAccessToken(auth) {
 }
 
 // src/commands/run.ts
-import { join as join22 } from "path";
+import { join as join23 } from "path";
 var HEADER_FLAGS = new Set(["--attribution-header"]);
 var MODEL_FLAGS = new Set(["-model", "--model"]);
 var CLAUDE_ATTRIBUTION_HEADER_ENV = "CLAUDE_CODE_ATTRIBUTION_HEADER";
@@ -17828,22 +18109,19 @@ function validateOpenCodeV2RunArgs(args) {
   }
   return { ok: true };
 }
-async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = spawn7, openCodeVersionDetector = detectOpenCodeVersion, openCodeCredentialSync) {
+async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = spawn8, openCodeVersionDetector = detectOpenCodeVersion, openCodeCredentialSync) {
   if (forwardedArgs.includes("-run")) {
     error("-run is no longer supported. Use --run instead.");
     return 1;
   }
   forwardedArgs = forwardedArgs.filter((arg) => !isRunFlag(arg));
-  const nativeEntry = !forwardedArgs.includes("--cliproxy") ? await resolveAliasOrExit(aliasOrName) : undefined;
+  const nativeEntry = !forwardedArgs.includes("--cliproxy") ? isSubscriptionName(aliasOrName) && !findAlias(await loadAliases(), aliasOrName) ? await resolveCLIProxyEntryOrExit(aliasOrName) : await resolveAliasOrExit(aliasOrName) : undefined;
   if (nativeEntry) {
     if (nativeEntry.target.provider === "claude") {
       const profile = await getProfileData(nativeEntry.target.profileName);
       if (profile.type === "local-cliproxyapi") {
-        if (profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
-          error("Native WorkBuddy terminal launch is not supported yet.");
-          hint(`Run claudex-switch ${aliasOrName} --run --cliproxy claudecode (or ${aliasOrName} cc) to use Claude Code.`);
-          blank();
-          return 1;
+        if (isWorkBuddyUpstream(profile.upstream)) {
+          return runNativeCodeBuddy(nativeEntry.alias, nativeEntry.target.profileName, profile, forwardedArgs, spawnCommand);
         }
         if (profile.upstream === "antigravity") {
           return runNativeAntigravity(nativeEntry.alias, nativeEntry.target.profileName, forwardedArgs, spawnCommand);
@@ -18030,7 +18308,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
       localSettingsFile = await prepareLocalCLIProxyAPIClaudeSettings(profile, runtime, {
         inheritModel: inheritProxyModel,
         modelOverride: runOptions.modelOverride ? resolvedModel : undefined,
-        savedModel: (await readJson(join22(configDir, "settings.json"), {})).model
+        savedModel: (await readJson(join23(configDir, "settings.json"), {})).model
       });
     } catch (err) {
       try {
@@ -18190,9 +18468,33 @@ async function runNativeCursor(alias, profileName, profile, forwardedArgs, spawn
     return 1;
   }
 }
+async function runNativeCodeBuddy(alias, profileName, profile, forwardedArgs, spawnCommand) {
+  try {
+    const { model, effort, rest } = splitNativeModelArgs(forwardedArgs);
+    const env = await prepareNativeCodeBuddy(alias, profileName, profile);
+    info(`Using WorkBuddy account ${source_default.cyan(alias)}.`);
+    const lease = await acquireManagedCLIProxyAPILease(profile);
+    try {
+      return await runNativeSubscription("codebuddy", [
+        ...model ? ["--model", model] : [],
+        ...effort ? ["--effort", effort] : [],
+        ...rest
+      ], spawnCommand, env);
+    } finally {
+      await lease.release();
+    }
+  } catch (err) {
+    error(`Failed to start CodeBuddy for ${alias}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
 async function runNativeAntigravity(alias, profileName, forwardedArgs, spawnCommand) {
   try {
-    const requested = splitNativeAgyModelArgs(forwardedArgs);
+    const requested = splitNativeModelArgs(forwardedArgs, (arg) => {
+      if (/^--?(?:gemini_dir|app_data_dir)(?:=|$)/.test(arg)) {
+        throw new Error(`Remove ${arg.split("=")[0]}; the alias selects the Antigravity profile directory.`);
+      }
+    });
     const { args, env } = await prepareNativeAntigravity(profileName);
     const { model, effort } = requested;
     const modelId = model ? resolveModelShorthand("claude", model) : undefined;
@@ -18214,7 +18516,7 @@ async function runNativeAntigravity(alias, profileName, forwardedArgs, spawnComm
     return 1;
   }
 }
-function splitNativeAgyModelArgs(args) {
+function splitNativeModelArgs(args, check) {
   const rest = [];
   let model;
   let effort;
@@ -18224,9 +18526,7 @@ function splitNativeAgyModelArgs(args) {
       rest.push(...args.slice(index));
       break;
     }
-    if (/^--?(?:gemini_dir|app_data_dir)(?:=|$)/.test(arg)) {
-      throw new Error(`Remove ${arg.split("=")[0]}; the alias selects the Antigravity profile directory.`);
-    }
+    check?.(arg);
     const inlineModel = arg.match(/^--?model=(.*)$/s);
     if (MODEL_FLAGS.has(arg) || inlineModel) {
       const value = (inlineModel ? inlineModel[1] : args[++index])?.trim();
@@ -18254,7 +18554,7 @@ function splitNativeAgyModelArgs(args) {
 }
 function runNativeSubscription(upstream, forwardedArgs, spawnCommand, env) {
   const hasCursorAgent = upstream === "cursor" && spawnSync9(process.platform === "win32" ? "where" : "which", ["cursor-agent"], { stdio: "ignore", timeout: 5000 }).status === 0;
-  const command = upstream === "antigravity" ? "agy" : hasCursorAgent ? "cursor-agent" : "cursor";
+  const command = upstream === "antigravity" ? "agy" : upstream === "codebuddy" ? "codebuddy" : hasCursorAgent ? "cursor-agent" : "cursor";
   const args = command === "cursor" ? ["agent", ...forwardedArgs] : forwardedArgs;
   info(`Running ${source_default.cyan([command, ...args].join(" "))}`);
   return new Promise((resolve) => {
@@ -18281,7 +18581,7 @@ function runNativeSubscription(upstream, forwardedArgs, spawnCommand, env) {
     proc.on("error", (err) => {
       cleanup();
       error(`Failed to start ${command}: ${err.message}`);
-      hint(`Install ${upstream === "antigravity" ? "Antigravity CLI (agy)" : "Cursor CLI (cursor agent)"} and sign in, then retry.`);
+      hint(upstream === "codebuddy" ? "Install CodeBuddy Code (npm install -g @tencent-ai/codebuddy-code), then retry." : `Install ${upstream === "antigravity" ? "Antigravity CLI (agy)" : "Cursor CLI (cursor agent)"} and sign in, then retry.`);
       resolve(1);
     });
     proc.on("close", (code, signal) => {
@@ -18648,8 +18948,8 @@ async function refreshOAuthToken(creds) {
 }
 
 // src/lib/usage-cache.ts
-import { spawn as spawn8 } from "child_process";
-import { mkdir as mkdir21, open as open4, readFile as readFile15, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile14 } from "fs/promises";
+import { spawn as spawn9 } from "child_process";
+import { mkdir as mkdir22, open as open4, readFile as readFile15, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile14 } from "fs/promises";
 var LOCK_STALE_MS = 2 * 60000;
 var TRANSIENT_NOTES = new Set(["usage n/a", "quota unavailable"]);
 function emptyUsageCache() {
@@ -18667,7 +18967,7 @@ async function readUsageCache() {
   }
 }
 async function writeUsageCache(cache) {
-  await mkdir21(CLAUDEX_DIR(), { recursive: true });
+  await mkdir22(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${USAGE_CACHE_FILE()}.${process.pid}.tmp`;
   await writeFile14(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
   await rename11(tmp, USAGE_CACHE_FILE());
@@ -18725,7 +19025,7 @@ function formatAge(ms) {
   return `${Math.floor(hours / 24)}d ago`;
 }
 async function acquireRefreshLock() {
-  await mkdir21(CLAUDEX_DIR(), { recursive: true });
+  await mkdir22(CLAUDEX_DIR(), { recursive: true });
   for (let attempt = 0;attempt < 2; attempt++) {
     try {
       const handle = await open4(USAGE_REFRESH_LOCK(), "wx", 384);
@@ -18763,7 +19063,7 @@ function spawnBackgroundRefresh() {
   const script = process.argv[1];
   const compiled = !script || script.startsWith("/$bunfs/") || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(script);
   try {
-    const child = spawn8(process.execPath, compiled ? args : [script, ...args], {
+    const child = spawn9(process.execPath, compiled ? args : [script, ...args], {
       detached: true,
       stdio: "ignore",
       env: process.env
@@ -18775,8 +19075,8 @@ function spawnBackgroundRefresh() {
 
 // src/lib/activity.ts
 import { execFile as execFile4 } from "child_process";
-import { mkdir as mkdir22, readdir as readdir10, readFile as readFile16, realpath as realpath4, rename as rename12, stat as stat9, writeFile as writeFile15 } from "fs/promises";
-import { join as join23 } from "path";
+import { mkdir as mkdir23, readdir as readdir10, readFile as readFile16, realpath as realpath4, rename as rename12, stat as stat9, writeFile as writeFile15 } from "fs/promises";
+import { join as join24 } from "path";
 import { promisify as promisify3 } from "util";
 var ACTIVITY_DAYS = 30;
 var REFRESH_INTERVAL_MS = 10 * 60000;
@@ -18830,7 +19130,7 @@ async function readActivityCache() {
   }
 }
 async function writeActivityCache(cache) {
-  await mkdir22(CLAUDEX_DIR(), { recursive: true });
+  await mkdir23(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${ACTIVITY_CACHE_FILE()}.${process.pid}.tmp`;
   await writeFile15(tmp, JSON.stringify(cache), { mode: 384 });
   await rename12(tmp, ACTIVITY_CACHE_FILE());
@@ -18891,7 +19191,7 @@ async function recentJsonlFiles(roots, since) {
     seenDirs.add(real);
     const entries = await readdir10(real, { withFileTypes: true }).catch(() => []);
     await Promise.all(entries.map(async (entry) => {
-      const path = join23(real, entry.name);
+      const path = join24(real, entry.name);
       if (entry.isDirectory() || entry.isSymbolicLink()) {
         const info = await stat9(path).catch(() => null);
         if (info?.isDirectory())
@@ -18911,9 +19211,9 @@ async function recentJsonlFiles(roots, since) {
   return [...files];
 }
 async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join23(CLAUDE_DIR(), "projects")];
+  const roots = [join24(CLAUDE_DIR(), "projects")];
   for (const profile of await readdir10(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join23(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+    roots.push(join24(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
   const seen = new Set;
   for (const file of await recentJsonlFiles(roots, since)) {
@@ -18943,7 +19243,7 @@ async function collectClaudeTokens(since, addTokens, cwds) {
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join23(CODEX_DIR(), "sessions"), join23(CODEX_DIR(), "archived_sessions")], since);
+  const files = await recentJsonlFiles([join24(CODEX_DIR(), "sessions"), join24(CODEX_DIR(), "archived_sessions")], since);
   for (const file of files) {
     const text = await readFile16(file, "utf-8").catch(() => "");
     let previous = 0;
@@ -19110,147 +19410,6 @@ function renderActivityLines(cache, now = Date.now()) {
   ];
 }
 
-// src/providers/codex/app-server.ts
-import { spawn as spawn9 } from "child_process";
-import { createInterface as createInterface2 } from "readline";
-var REQUEST_TIMEOUT_MS = 1e4;
-var MAX_CONCURRENT_SERVERS = 3;
-
-class CodexRateLimitsReadError extends Error {
-  refreshedAuth;
-  constructor(message, refreshedAuth) {
-    super(message);
-    this.refreshedAuth = refreshedAuth;
-    this.name = "CodexRateLimitsReadError";
-  }
-}
-var activeServers = 0;
-var serverWaiters = [];
-async function acquireServerSlot() {
-  if (activeServers >= MAX_CONCURRENT_SERVERS) {
-    await new Promise((resolve) => serverWaiters.push(resolve));
-  }
-  activeServers += 1;
-  return () => {
-    activeServers -= 1;
-    serverWaiters.shift()?.();
-  };
-}
-async function readCodexRateLimits(auth, spawnAppServer = spawn9) {
-  const release = await acquireServerSlot();
-  let codexHome = null;
-  try {
-    codexHome = await prepareIsolatedCodexHome(auth);
-    try {
-      const response = await requestRateLimits(codexHome, spawnAppServer);
-      return {
-        response,
-        refreshedAuth: await readIsolatedCodexAuth(codexHome)
-      };
-    } catch (err) {
-      throw new CodexRateLimitsReadError(err instanceof Error ? err.message : String(err), await readIsolatedCodexAuth(codexHome));
-    }
-  } finally {
-    try {
-      if (codexHome)
-        await cleanupIsolatedCodexHome(codexHome);
-    } finally {
-      release();
-    }
-  }
-}
-async function requestRateLimits(codexHome, spawnAppServer) {
-  const env = { ...process.env, CODEX_HOME: codexHome };
-  delete env.OPENAI_API_KEY;
-  delete env.CODEX_API_KEY;
-  delete env.CODEX_ACCESS_TOKEN;
-  return new Promise((resolve, reject) => {
-    const proc = spawnAppServer("codex", ["app-server", "-c", 'cli_auth_credentials_store="file"'], { stdio: ["pipe", "pipe", "pipe"], env });
-    const stdout = proc.stdout;
-    const stdin = proc.stdin;
-    if (!stdout || !stdin) {
-      proc.kill();
-      reject(new Error("Codex App Server did not expose stdio"));
-      return;
-    }
-    let settled = false;
-    let stderr = "";
-    const finish = (error, response) => {
-      if (settled)
-        return;
-      settled = true;
-      clearTimeout(timer);
-      lines.close();
-      stdin.end();
-      proc.kill();
-      if (error)
-        reject(error);
-      else
-        resolve(response ?? {});
-    };
-    const send = (message) => {
-      stdin.write(`${JSON.stringify(message)}
-`);
-    };
-    proc.stderr?.on("data", (chunk) => {
-      stderr += String(chunk);
-    });
-    proc.on("error", (error) => finish(error));
-    proc.on("close", (code) => {
-      if (!settled) {
-        const detail = stderr.trim();
-        finish(new Error(detail || `Codex App Server exited before replying (${code ?? "unknown"})`));
-      }
-    });
-    const lines = createInterface2({ input: stdout });
-    lines.on("line", (line) => {
-      let message;
-      try {
-        message = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (message.id === 0) {
-        if (message.error) {
-          finish(new Error(jsonRpcErrorMessage(message.error)));
-          return;
-        }
-        send({ method: "initialized" });
-        send({ id: 1, method: "account/rateLimits/read" });
-        return;
-      }
-      if (message.id === 1) {
-        if (message.error) {
-          finish(new Error(jsonRpcErrorMessage(message.error)));
-          return;
-        }
-        finish(null, message.result ?? {});
-      }
-    });
-    const timer = setTimeout(() => finish(new Error("Codex App Server rate-limit request timed out")), REQUEST_TIMEOUT_MS);
-    send({
-      id: 0,
-      method: "initialize",
-      params: {
-        clientInfo: {
-          name: "claudex-switch",
-          title: "claudex-switch",
-          version: "1"
-        },
-        capabilities: { experimentalApi: true }
-      }
-    });
-  });
-}
-function jsonRpcErrorMessage(error) {
-  if (error && typeof error === "object") {
-    const message = error.message;
-    if (typeof message === "string")
-      return message;
-  }
-  return "Codex App Server request failed";
-}
-
 // src/providers/codex/usage.ts
 function isFreePlan(tokens) {
   return decodeCodexPlan(tokens) === "free";
@@ -19349,7 +19508,7 @@ function parseSnapshot(snapshot) {
 
 // src/providers/cliproxyapi/usage.ts
 import { readFile as readFile17, readdir as readdir11 } from "node:fs/promises";
-import { join as join24 } from "node:path";
+import { join as join25 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
   if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
@@ -19361,7 +19520,7 @@ async function fetchCLIProxyAPIUsage(profile) {
     const files = (await readdir11(directory)).filter((name) => name.endsWith(".json"));
     if (files.length !== 1)
       return { usage: null, note: "usage n/a" };
-    const auth = JSON.parse(await readFile17(join24(directory, files[0]), "utf8"));
+    const auth = JSON.parse(await readFile17(join25(directory, files[0]), "utf8"));
     if (auth.type !== "antigravity" || typeof auth.access_token !== "string" || !auth.access_token) {
       return { usage: null, note: "usage n/a" };
     }
@@ -20319,7 +20478,7 @@ async function importCodexAccounts(reg) {
 import { spawn as spawn10 } from "child_process";
 import { randomUUID as randomUUID14 } from "node:crypto";
 import { rm as rm14, stat as stat10 } from "node:fs/promises";
-import { join as join25 } from "node:path";
+import { join as join26 } from "node:path";
 async function refresh(aliasOrName, options = {}) {
   blank();
   const aliasReg = await loadAliases();
@@ -20538,7 +20697,7 @@ async function refreshNativeAntigravity(alias, profileName) {
 }
 async function stagedNativeAntigravityLogin(alias, profileName) {
   const live = await prepareNativeAntigravity(profileName);
-  const staging = join25(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
+  const staging = join26(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
   try {
     const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
     const exitCode = await runLoginCommand("agy", args, env);
@@ -20712,7 +20871,9 @@ function formatClaudeIdentity(account) {
 }
 async function runLoginCommand(command, args, extraEnv) {
   const browserScript = createPrivateBrowserScript();
-  const env = browserScript ? { ...extraEnv ?? process.env, BROWSER: browserScript } : extraEnv;
+  const shimDir = createOpenShimDir();
+  const baseEnv = extraEnv ?? process.env;
+  const env = browserScript && shimDir ? { ...baseEnv, BROWSER: browserScript, PATH: `${shimDir}:${baseEnv.PATH}` } : extraEnv;
   try {
     const proc = spawn10(command, args, { stdio: "inherit", env });
     return await new Promise((resolve, reject) => {
@@ -20724,18 +20885,19 @@ async function runLoginCommand(command, args, extraEnv) {
     blank();
     process.exit(1);
   } finally {
+    cleanupOpenShimDir(shimDir);
     cleanupBrowserScript(browserScript);
   }
 }
 
 // src/lib/update.ts
 import { realpathSync as realpathSync2 } from "fs";
-import { join as join26 } from "path";
+import { join as join27 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.33.4",
+  version: "1.34.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -20864,7 +21026,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join26(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join27(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -23080,7 +23242,7 @@ var HELP = `
     claudex-switch                     Interactive account picker
     claudex-switch <alias>             Switch to an account
     claudex-switch <alias> --run [--model <model> [effort]] [--attribution-header <true|false>] [--autoreview <on|off>] [args...]  Switch, save the selected model, and run (Codex defaults to --approve-for-me)
-    claudex-switch <alias> --run  Start the native CLI with this alias's login (AGY / Cursor supported; WorkBuddy requires --cliproxy)
+    claudex-switch <alias> --run  Start the native CLI with this alias's login (AGY / Cursor / WorkBuddy through CodeBuddy supported)
     claudex-switch <alias> --run --cliproxy claudecode [--model <model>]  Run Claude Code on Codex / OpenCode Go, agy, workbuddy, workbuddy-ai or cursor
     claudex-switch <alias> cc [args...]  Same as '<alias> --run --cliproxy claudecode'
     claudex-switch add <alias>         Add a new account
@@ -23128,7 +23290,7 @@ function isRepoLocalEntrypoint(scriptPath) {
   }
   if (!root)
     return false;
-  const packageFile = join27(root, "package.json");
+  const packageFile = join28(root, "package.json");
   if (!existsSync(packageFile))
     return false;
   try {
@@ -23432,7 +23594,7 @@ async function main() {
             process.exit(1);
           }
           await use(command, { force: useForce });
-        } else if (isCliproxyRunInvocation(args)) {
+        } else if (isCliproxyRunInvocation(args) || isRunFlag(args[0]) && isSubscriptionName(command)) {
           const exitCode = await runAliasSession(command, args.slice(1));
           process.exit(exitCode);
         } else {

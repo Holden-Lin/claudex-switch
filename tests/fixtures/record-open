@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for macOS `open` (CLAUDEX_OPEN): records the launch, opens nothing.
+[ -n "$CLAUDEX_TEST_HOME" ] || exit 91
+printf '%s\n' "$*" >> "$CLAUDEX_TEST_HOME/open.log"
