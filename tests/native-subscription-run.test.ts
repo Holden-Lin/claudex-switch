@@ -421,10 +421,10 @@ test("a missing codebuddy command says how to install it", async () => {
 
 test("`workbuddy --run` without such an alias starts first-use setup", async () => {
   await saveAliases({ version: 1, aliases: [] });
-  const child = launch(["workbuddy", "--run"], { CLIPROXYAPI_BINARY: binaryPath });
+  const child = launch(["workbuddy", "--run"]);
   const output = (await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])).join("");
   expect(await child.exited).toBe(1);
-  expect(output).not.toContain("Unknown command");
+  expect(output).toContain("WorkBuddy needs an interactive terminal to choose its region");
 });
 
 test.each([{ args: [] }, { args: ["-p", "reply OK"] }])("workbuddy cc --model hy4free preserves explicit Claude routing and print arguments %j", async ({ args }) => {

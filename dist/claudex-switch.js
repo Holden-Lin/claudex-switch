@@ -16235,13 +16235,13 @@ async function createSubscriptionAlias(alias, upstream, options) {
   const rejection = checkAlias(await loadAliases(), alias);
   if (rejection)
     throw new UserFacingError(describeAliasRejection(rejection, alias));
+  if (upstream === "workbuddy" && !options.chooseWorkBuddyRegion && !process.stdin.isTTY) {
+    throw new UserFacingError("WorkBuddy needs an interactive terminal to choose its region.", [
+      `Run it in your terminal, or name the build: ${source_default.cyan("workbuddy-ai")} (international).`
+    ]);
+  }
   const binaryPath = await requireBinary(options);
   if (upstream === "workbuddy") {
-    if (!options.chooseWorkBuddyRegion && !process.stdin.isTTY) {
-      throw new UserFacingError("WorkBuddy needs an interactive terminal to choose its region.", [
-        `Run it in your terminal, or name the build: ${source_default.cyan("workbuddy-ai")} (international).`
-      ]);
-    }
     upstream = await (options.chooseWorkBuddyRegion ?? (() => esm_default5({
       message: "WorkBuddy region",
       choices: [

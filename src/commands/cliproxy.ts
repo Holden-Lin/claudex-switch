@@ -375,15 +375,16 @@ async function createAntigravityAlias(
 async function createSubscriptionAlias(alias: string, upstream: SubscriptionUpstream, options: CLIProxyResolveOptions): Promise<AliasEntry> {
   const rejection = checkAlias(await loadAliases(), alias);
   if (rejection) throw new UserFacingError(describeAliasRejection(rejection, alias));
+  // Before anything is looked up or installed: the questions below need answers.
+  if (upstream === "workbuddy" && !options.chooseWorkBuddyRegion && !process.stdin.isTTY) {
+    throw new UserFacingError("WorkBuddy needs an interactive terminal to choose its region.", [
+      `Run it in your terminal, or name the build: ${chalk.cyan("workbuddy-ai")} (international).`,
+    ]);
+  }
   const binaryPath = await requireBinary(options);
   // Bare `workbuddy` names the product, not a build: an international account
   // cannot sign in on the China build's page, so ask which one.
   if (upstream === "workbuddy") {
-    if (!options.chooseWorkBuddyRegion && !process.stdin.isTTY) {
-      throw new UserFacingError("WorkBuddy needs an interactive terminal to choose its region.", [
-        `Run it in your terminal, or name the build: ${chalk.cyan("workbuddy-ai")} (international).`,
-      ]);
-    }
     upstream = await (options.chooseWorkBuddyRegion ?? (() => select<SubscriptionUpstream>({
       message: "WorkBuddy region",
       choices: [
