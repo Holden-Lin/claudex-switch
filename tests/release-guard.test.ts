@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "child_process";
+import { readFileSync } from "fs";
 import {
   copyFile,
   mkdtemp,
@@ -244,5 +245,18 @@ describe("pre-push hook", () => {
     } finally {
       await rm(rootDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("release workflow", () => {
+  test("queues every pending tag instead of replacing it", () => {
+    // Releases share one concurrency group because each updates Formula on main.
+    // GitHub's default queue (`single`) cancels a pending release when the next
+    // tag arrives, so that tag would never be published.
+    const workflow = readFileSync(resolve(process.cwd(), ".github/workflows/release.yml"), "utf8");
+    const block = workflow.match(/^concurrency:\n((?:[ \t]+.*\n)+)/m)?.[1] ?? "";
+    expect(block).toMatch(/^\s+group: release$/m);
+    expect(block).toMatch(/^\s+queue: max$/m);
+    expect(block).not.toMatch(/cancel-in-progress: true/);
   });
 });

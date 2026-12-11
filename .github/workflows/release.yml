@@ -6,9 +6,12 @@ on:
       - "v*"
 
 concurrency:
-  # Different tags all update Formula on main.
+  # Different tags all update Formula on main, so releases run one at a time.
+  # queue: max keeps every pending tag (default `single` would replace a pending
+  # release with the next one, and the replaced tag would never be published).
   group: release
   cancel-in-progress: false
+  queue: max
 
 env:
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0"
