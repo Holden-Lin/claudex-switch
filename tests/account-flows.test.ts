@@ -12,7 +12,7 @@
 // where an alias's snapshot and its --run store are one file).
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { homedir, tmpdir, userInfo } from "os";
 import { dirname, join } from "path";
 import * as prompts from "@inquirer/prompts";
@@ -23,7 +23,8 @@ import { runAliasSession } from "../src/commands/run";
 import { createClaudeApiKeyAccount } from "../src/accounts/create";
 import { TEST_HOME, resetTestHome } from "./helpers";
 import { loadAliases } from "../src/alias/store";
-import { SETTINGS_FILE, claudeProfileAccountFile } from "../src/lib/paths";
+import { SETTINGS_FILE, claudeProfileAccountFile, codexAccountAuthFile } from "../src/lib/paths";
+import { withJsonLock } from "../src/lib/fs";
 import { PROBE_ALIAS, stagedLoginProbe } from "../scripts/verify-claude-staged-login";
 
 const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-cli");
@@ -642,6 +643,102 @@ describe("account flows (codex)", () => {
     expectWorksAs(plainCodex(), "A");
   });
 
+  test("codex same-alias processes observe each other's rotated token; a second launch never replaces live auth", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const first = await startRun("b");
+    const authPath = join(first.env.CODEX_HOME!, "auth.json");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(first, "B");
+    const rotated = readFileSync(authPath, "utf8");
+    const inode = statSync(authPath).ino;
+    const second = await startRun("b");
+    expect(second.env.CODEX_HOME).toBe(first.env.CODEX_HOME);
+    expect(readFileSync(authPath, "utf8")).toBe(rotated);
+    expect(statSync(authPath).ino).toBe(inode);
+    expectWorksAs(second, "B");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(second, "B");
+    expectWorksAs(first, "B");
+  });
+
+  test("codex refresh B publishes the new grant only to B; A snapshot, run home and global bytes stay unchanged", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    const runA = await startRun("a");
+    await use("a");
+    const runB = await startRun("b");
+    const pathsA = [
+      codexAccountAuthFile(`${CODEX.A.userId}::${CODEX.A.accountId}`),
+      join(runA.env.CODEX_HOME!, "auth.json"),
+      join(TEST_HOME, ".codex", "auth.json"),
+    ];
+    const before = pathsA.map((path) => readFileSync(path, "utf8"));
+    const bPath = join(runB.env.CODEX_HOME!, "auth.json");
+    const oldB = readFileSync(bPath, "utf8");
+    await refreshCodex("b", "B");
+    expect(pathsA.map((path) => readFileSync(path, "utf8"))).toEqual(before);
+    const savedB = readFileSync(codexAccountAuthFile(`${CODEX.B.userId}::${CODEX.B.accountId}`), "utf8");
+    expect(readFileSync(bPath, "utf8")).toBe(savedB);
+    expect(savedB).not.toBe(oldB);
+    expectWorksAs(runA, "A");
+    expectWorksAs(runB, "B");
+  });
+
+  test("codex refresh A does not retarget B selected while A's browser login was pending", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const barrier = join(TEST_HOME, "finish-codex-login");
+    writeServer({ ...server(), codexLoginBarrier: barrier });
+    const pending = refreshCodex("a", "A");
+    try {
+      const deadline = Date.now() + 5000;
+      while (!server().log.some((entry: { op: string }) => entry.op === "login-waiting")) {
+        if (Date.now() > deadline) throw new Error("fake login did not reach its barrier");
+        await Bun.sleep(10);
+      }
+      await use("b");
+      const pathB = join(TEST_HOME, ".codex", "auth.json");
+      const before = readFileSync(pathB, "utf8");
+      writeFileSync(barrier, "");
+      await pending;
+      expect(readFileSync(pathB, "utf8")).toBe(before);
+      expectWorksAs(plainCodex(), "B");
+    } finally {
+      writeFileSync(barrier, "");
+      await pending;
+    }
+  });
+
+  test.each([null, "refresh", "HTTP 403 Forbidden", "authorization service unavailable"])("codex list access-only quota (%s) keeps the running grant and renders quota or usage n/a", async (failure) => {
+    await addCodex("b", "B");
+    const runB = await startRun("b");
+    const authPath = join(runB.env.CODEX_HOME!, "auth.json");
+    const before = readFileSync(authPath, "utf8");
+    const grants = JSON.stringify(server().codexGrants);
+    writeServer({ ...server(), codexQuotaFailure: failure });
+    const lines: string[] = [];
+    const log = spyOn(console, "log").mockImplementation((...values) => { lines.push(values.join(" ")); });
+    try {
+      const { list } = await import("../src/commands/list");
+      await list({ json: true });
+      const row = JSON.parse(lines.join("\n")).accounts[0];
+      expect(row.usage?.fiveHourUsedPercent ?? null).toBe(failure ? null : 25);
+      lines.length = 0;
+      await list();
+    } finally {
+      log.mockRestore();
+    }
+    expect(lines.join("\n")).toContain(failure ? "usage n/a" : "75%");
+    expect(lines.join("\n")).not.toContain("login expired");
+    expect(server().log).toContainEqual({ op: "quota-access-only", cli: "codex", hasAuthFile: false });
+    expect(JSON.stringify(server().codexGrants)).toBe(grants);
+    expect(readFileSync(authPath, "utf8")).toBe(before);
+    expectWorksAs(runB, "B");
+  });
+
   test("codex 3 A running privately while the default switches: A keeps its identity", async () => {
     await addCodex("a", "A");
     await addCodex("b", "B");
@@ -827,6 +924,48 @@ describe("account flows (codex)", () => {
     await runA.stop(); // the run never refreshed: nothing newer to hand over
     expect((await readActiveAuth())?.last_refresh).toBe(global?.last_refresh);
     expectWorksAs(plain, "A");
+  });
+
+  test("codex restarting private B after plain Codex rotated B while default uses the newer snapshot", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const runB = await startRun("b");
+    const authPath = join(runB.env.CODEX_HOME!, "auth.json");
+    const oldAuth = readFileSync(authPath, "utf8");
+    await runB.stop();
+    await use("b");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(plainCodex(), "B");
+    await use("a");
+    const newSnapshot = readFileSync(codexAccountAuthFile(`${CODEX.B.userId}::${CODEX.B.accountId}`), "utf8");
+    expect(newSnapshot).not.toBe(oldAuth);
+    expect(readFileSync(authPath, "utf8")).toBe(oldAuth);
+    const restarted = await startRun("b");
+    expectWorksAs(restarted, "B");
+    expect(readFileSync(authPath, "utf8")).toBe(newSnapshot);
+    expectWorksAs(plainCodex(), "A");
+  });
+
+  test("codex startup waiting for its auth lock keeps the rotated token and lock when the previous session exits", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const first = await startRun("b");
+    const authPath = join(first.env.CODEX_HOME!, "auth.json");
+    const { pending, rotated, inode } = await withJsonLock(authPath, async () => {
+      const pending = startRun("b");
+      await Bun.sleep(100);
+      advanceClock(2 * 3600_000);
+      expectWorksAs(first, "B");
+      await first.stop();
+      expect(existsSync(join(TEST_HOME, ".codex", "auth.json.lock"))).toBe(false);
+      return { pending, rotated: readFileSync(authPath, "utf8"), inode: statSync(authPath).ino };
+    });
+    const second = await pending;
+    expect(readFileSync(authPath, "utf8")).toBe(rotated);
+    expect(statSync(authPath).ino).toBe(inode);
+    expectWorksAs(second, "B");
   });
 
   test("codex 5 rotation inside `A --run` while A became the default, exit, switch away and back: no dead token comes back", async () => {

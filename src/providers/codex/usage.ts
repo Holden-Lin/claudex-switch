@@ -62,7 +62,10 @@ export async function fetchCodexUsage(
       );
     }
     const message = err instanceof Error ? err.message : String(err);
-    const expired = /auth|login|refresh.token|unauthorized|forbidden/i.test(
+    // A quota timeout, 403, or an expired access token does not establish
+    // that the saved refresh token is revoked. Only explicit permanent
+    // credential failures justify telling the user to sign in again.
+    const expired = /refresh_token_(?:reused|invalidated|expired)|refresh token (?:was |has been |is )?(?:revoked|already used)|please (?:log out and |)sign in again/i.test(
       message,
     );
     return { usage: null, note: expired ? "login expired" : "usage n/a" };

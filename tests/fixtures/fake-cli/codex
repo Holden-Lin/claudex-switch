@@ -90,12 +90,29 @@ if (args[0] === "--version") {
   if (!signIn()) process.exit(1);
 } else if (args[0] === "app-server") {
   const send = (message) => console.log(JSON.stringify(message));
+  let externalAccess;
   for await (const line of console) {
     const { id, method, params } = JSON.parse(line);
     if (method === "initialize") send({ id, result: { userAgent: "fake" } });
+    else if (method === "account/login/start" && params?.type === "chatgptAuthTokens") {
+      externalAccess = params.accessToken;
+      (s.log ??= []).push({ op: "quota-access-only", cli: "codex", hasAuthFile: existsSync(authFile) });
+      save();
+      send({ id, result: { type: "chatgptAuthTokens" } });
+    } else if (method === "account/rateLimits/read" && externalAccess) {
+      if (s.codexQuotaFailure === "refresh") send({ id: "refresh-1", method: "account/chatgptAuthTokens/refresh", params: { reason: "unauthorized" } });
+      else if (s.codexQuotaFailure) send({ id, error: { code: -32000, message: s.codexQuotaFailure } });
+      else send({ id, result: { rateLimits: { primary: { usedPercent: 25, windowDurationMins: 300 } } } });
+    }
     else if (method === "account/login/start" && s.codexAppServer !== "unsupported" && params?.type === "chatgpt") {
       send({ id, result: { type: "chatgpt", loginId: "login-1", authUrl: "https://auth.openai.com/oauth/authorize?state=fake" } });
       if (s.codexLogins[0] === "hang") continue;
+      if (s.codexLoginBarrier) {
+        (s.log ??= []).push({ op: "login-waiting", cli: "codex" });
+        save();
+        while (!existsSync(s.codexLoginBarrier)) await Bun.sleep(10);
+        Object.assign(s, JSON.parse(readFileSync(serverFile, "utf8")));
+      }
       const success = signIn();
       send({ method: "account/login/completed", params: { loginId: "login-1", success, error: success ? null : "Login was not completed", onboardingEntrypoint: null } });
     } else if (id !== undefined) send({ id, error: { code: -32601, message: `unknown method ${method}` } });

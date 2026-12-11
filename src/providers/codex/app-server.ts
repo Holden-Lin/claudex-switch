@@ -4,8 +4,8 @@ import type { CodexAuthFile } from "../../types";
 import {
   cleanupIsolatedCodexHome,
   prepareIsolatedCodexHome,
-  readIsolatedCodexAuth,
 } from "./isolated-home";
+import { decodeCodexPlan } from "./auth";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_CONCURRENT_SERVERS = 3;
@@ -82,17 +82,21 @@ export async function readCodexRateLimits(
   const release = await acquireServerSlot();
   let codexHome: string | null = null;
   try {
-    codexHome = await prepareIsolatedCodexHome(auth);
+    // Target: an empty throw-away file store, with no copied config or
+    // injected auth. Only an access token is sent over stdin. No refresh
+    // token reaches this process, so a quota read cannot rotate a running
+    // session's grant (Codex's refresh semaphore is only process-local).
+    codexHome = await prepareIsolatedCodexHome(null, { copyConfig: false });
     try {
-      const response = await requestRateLimits(codexHome, spawnAppServer);
+      const response = await requestRateLimits(codexHome, auth, spawnAppServer);
       return {
         response,
-        refreshedAuth: await readIsolatedCodexAuth(codexHome),
+        refreshedAuth: null,
       };
     } catch (err) {
       throw new CodexRateLimitsReadError(
         err instanceof Error ? err.message : String(err),
-        await readIsolatedCodexAuth(codexHome),
+        null,
       );
     }
   } finally {
@@ -106,6 +110,7 @@ export async function readCodexRateLimits(
 
 async function requestRateLimits(
   codexHome: string,
+  auth: CodexAuthFile,
   spawnAppServer: SpawnAppServer,
 ): Promise<CodexRateLimitsResponse> {
   const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: codexHome };
@@ -176,7 +181,30 @@ async function requestRateLimits(
           return;
         }
         send({ method: "initialized" });
+        send({
+          id: 2,
+          method: "account/login/start",
+          params: {
+            type: "chatgptAuthTokens",
+            accessToken: auth.tokens?.access_token,
+            chatgptAccountId: auth.tokens?.account_id,
+            chatgptPlanType: auth.tokens ? decodeCodexPlan(auth.tokens) : null,
+          },
+        });
+        return;
+      }
+
+      if (message.id === 2) {
+        if (message.error) {
+          finish(new Error(jsonRpcErrorMessage(message.error)));
+          return;
+        }
         send({ id: 1, method: "account/rateLimits/read" });
+        return;
+      }
+
+      if (message.method === "account/chatgptAuthTokens/refresh") {
+        finish(new Error("usage access token expired; quota checks never refresh credentials"));
         return;
       }
 
