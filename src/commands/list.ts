@@ -615,7 +615,8 @@ function renderSection(infos: ListAccountInfo[]): void {
       ? info.usage?.groups?.find((group) => group.name === "Gemini")?.usage ?? null
       : info.usage, info.section === "Cursor" && !info.usage ? "无用量数据" : info.usageNote);
     const balance = formatBalance(info.balance);
-    const quota = usage || balance;
+    const quota = usage || balance ||
+      (info.provider === "codex" && info.usageNote === "usage n/a" ? chalk.dim(info.usageNote) : "");
     const age =
       quota && info.quotaAt && Date.now() - info.quotaAt >= 60_000
         ? chalk.dim(` · ${formatAge(Date.now() - info.quotaAt)}`)

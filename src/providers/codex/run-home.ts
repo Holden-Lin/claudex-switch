@@ -12,7 +12,7 @@ import {
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { CLAUDEX_DIR, CODEX_DIR, codexRunHome } from "../../lib/paths";
-import { fileExists, readJson, writeJsonSecure } from "../../lib/fs";
+import { fileExists, readJson, withJsonLock, writeJsonSecure } from "../../lib/fs";
 import {
   authMatchesAccount,
   isNotOlderAuth,
@@ -78,7 +78,14 @@ export async function prepareCodexRunHome(
   if (!auth) {
     throw new Error(`Auth file not found for account: ${account.account_key}`);
   }
-  await writeJsonSecure(join(home, AUTH_FILE), normalizeAuthForCodexCli(auth));
+  // Every launch of this account uses the same writable file. Never replace
+  // it on a subsequent launch: another Codex process can rotate it between
+  // our read and write. Explicit re-login updates it via replaceCodexRunAuth.
+  await withJsonLock(join(home, AUTH_FILE), async () => {
+    if (auth.auth_mode === "apikey" || !await fileExists(join(home, AUTH_FILE))) {
+      await writeJsonSecure(join(home, AUTH_FILE), normalizeAuthForCodexCli(auth));
+    }
+  });
   await chmod(join(home, AUTH_FILE), 0o600);
 
   const privateConfig = await renderCodexRunConfig(
@@ -98,6 +105,15 @@ export async function prepareCodexRunHome(
 
   await linkSharedEntries(home);
   return home;
+}
+
+/** Commit an explicit re-login to this account's existing session store. */
+export async function replaceCodexRunAuth(accountKey: string, auth: CodexAuthFile): Promise<void> {
+  const file = join(codexRunHome(accountKey), AUTH_FILE);
+  if (!await fileExists(file)) return;
+  await withJsonLock(file, async () => {
+    await writeJsonSecure(file, normalizeAuthForCodexCli(auth));
+  });
 }
 
 /** Fold tokens a run refreshed back into the account snapshot. */

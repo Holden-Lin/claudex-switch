@@ -14185,10 +14185,10 @@ import { chmod as chmod9, copyFile as copyFile3, mkdtemp as mkdtemp2, readFile a
 import { tmpdir as tmpdir4 } from "os";
 import { join as join15 } from "path";
 var AUTH_FILE_NAME = "auth.json";
-async function prepareIsolatedCodexHome(auth = null) {
+async function prepareIsolatedCodexHome(auth = null, options = {}) {
   const home = await mkdtemp2(join15(tmpdir4(), "claudex-codex-"));
   await chmod9(home, 448);
-  if (await fileExists(CODEX_CONFIG_FILE())) {
+  if (options.copyConfig !== false && await fileExists(CODEX_CONFIG_FILE())) {
     await copyFile3(CODEX_CONFIG_FILE(), join15(home, "config.toml"));
   }
   if (auth) {
@@ -14243,15 +14243,15 @@ async function readCodexRateLimits(auth, spawnAppServer = spawn3) {
   const release = await acquireServerSlot();
   let codexHome = null;
   try {
-    codexHome = await prepareIsolatedCodexHome(auth);
+    codexHome = await prepareIsolatedCodexHome(null, { copyConfig: false });
     try {
-      const response = await requestRateLimits(codexHome, spawnAppServer);
+      const response = await requestRateLimits(codexHome, auth, spawnAppServer);
       return {
         response,
-        refreshedAuth: await readIsolatedCodexAuth(codexHome)
+        refreshedAuth: null
       };
     } catch (err) {
-      throw new CodexRateLimitsReadError(err instanceof Error ? err.message : String(err), await readIsolatedCodexAuth(codexHome));
+      throw new CodexRateLimitsReadError(err instanceof Error ? err.message : String(err), null);
     }
   } finally {
     try {
@@ -14262,7 +14262,7 @@ async function readCodexRateLimits(auth, spawnAppServer = spawn3) {
     }
   }
 }
-async function requestRateLimits(codexHome, spawnAppServer) {
+async function requestRateLimits(codexHome, auth, spawnAppServer) {
   const env = { ...process.env, CODEX_HOME: codexHome };
   delete env.OPENAI_API_KEY;
   delete env.CODEX_API_KEY;
@@ -14319,7 +14319,28 @@ async function requestRateLimits(codexHome, spawnAppServer) {
           return;
         }
         send({ method: "initialized" });
+        send({
+          id: 2,
+          method: "account/login/start",
+          params: {
+            type: "chatgptAuthTokens",
+            accessToken: auth.tokens?.access_token,
+            chatgptAccountId: auth.tokens?.account_id,
+            chatgptPlanType: auth.tokens ? decodeCodexPlan(auth.tokens) : null
+          }
+        });
+        return;
+      }
+      if (message.id === 2) {
+        if (message.error) {
+          finish(new Error(jsonRpcErrorMessage(message.error)));
+          return;
+        }
         send({ id: 1, method: "account/rateLimits/read" });
+        return;
+      }
+      if (message.method === "account/chatgptAuthTokens/refresh") {
+        finish(new Error("usage access token expired; quota checks never refresh credentials"));
         return;
       }
       if (message.id === 1) {
@@ -16896,7 +16917,11 @@ async function prepareCodexRunHome(account) {
   if (!auth) {
     throw new Error(`Auth file not found for account: ${account.account_key}`);
   }
-  await writeJsonSecure(join19(home, AUTH_FILE), normalizeAuthForCodexCli(auth));
+  await withJsonLock(join19(home, AUTH_FILE), async () => {
+    if (auth.auth_mode === "apikey" || !await fileExists(join19(home, AUTH_FILE))) {
+      await writeJsonSecure(join19(home, AUTH_FILE), normalizeAuthForCodexCli(auth));
+    }
+  });
   await chmod12(join19(home, AUTH_FILE), 384);
   const privateConfig = await renderCodexRunConfig(account.auth_mode === "apikey" ? account.api_provider : null, auth.auth_mode === "apikey" ? auth.OPENAI_API_KEY ?? undefined : undefined);
   const configPath = join19(home, CONFIG_FILE);
@@ -16911,6 +16936,14 @@ async function prepareCodexRunHome(account) {
   }
   await linkSharedEntries(home);
   return home;
+}
+async function replaceCodexRunAuth(accountKey, auth) {
+  const file = join19(codexRunHome(accountKey), AUTH_FILE);
+  if (!await fileExists(file))
+    return;
+  await withJsonLock(file, async () => {
+    await writeJsonSecure(file, normalizeAuthForCodexCli(auth));
+  });
 }
 async function syncCodexRunAuth(account) {
   if (account.auth_mode !== "chatgpt")
@@ -19435,7 +19468,7 @@ async function fetchCodexUsage(accountKey, isActive, rateLimitsReader = readCode
       await persistRefreshedAuth(accountKey, isActive, auth, err.refreshedAuth);
     }
     const message = err instanceof Error ? err.message : String(err);
-    const expired = /auth|login|refresh.token|unauthorized|forbidden/i.test(message);
+    const expired = /refresh_token_(?:reused|invalidated|expired)|refresh token (?:was |has been |is )?(?:revoked|already used)|please (?:log out and |)sign in again/i.test(message);
     return { usage: null, note: expired ? "login expired" : "usage n/a" };
   }
 }
@@ -19886,7 +19919,7 @@ function renderSection(infos) {
     const model = info.provider !== "opencode" && info.defaultModel ? source_default.dim(info.defaultModel) : "";
     const usage = formatUsage(info.section === "Antigravity" ? info.usage?.groups?.find((group) => group.name === "Gemini")?.usage ?? null : info.usage, info.section === "Cursor" && !info.usage ? "无用量数据" : info.usageNote);
     const balance = formatBalance(info.balance);
-    const quota = usage || balance;
+    const quota = usage || balance || (info.provider === "codex" && info.usageNote === "usage n/a" ? source_default.dim(info.usageNote) : "");
     const age = quota && info.quotaAt && Date.now() - info.quotaAt >= 60000 ? source_default.dim(` · ${formatAge(Date.now() - info.quotaAt)}`) : "";
     const details = [type, plan, email, apiProvider, linkedClient, model, quota ? `${quota}${age}` : ""].filter(Boolean).join("  ");
     console.log(`  ${icon} ${paddedName}  ${details}`);
@@ -20806,7 +20839,7 @@ async function refreshCodex(alias, accountKey) {
   const userId = tokenInfo?.chatgpt_user_id ?? "unknown";
   const accountId = tokenInfo?.chatgpt_account_id ?? auth.tokens.account_id ?? "unknown";
   const refreshedKey = `${userId}::${accountId}`;
-  const wasActive = reg.active_account_key === accountKey;
+  const wasActive = (await loadRegistry()).active_account_key === accountKey;
   let oldKey = null;
   if (refreshedKey !== accountKey) {
     const savedEmail = account.email?.toLowerCase();
@@ -20834,6 +20867,7 @@ async function refreshCodex(alias, accountKey) {
     account.chatgpt_account_id = accountId;
   }
   await saveAccountAuth(accountKey, auth);
+  await replaceCodexRunAuth(accountKey, auth);
   account.email = tokenInfo?.email ?? account.email;
   account.chatgpt_user_id = userId;
   account.chatgpt_account_id = accountId;

@@ -9,11 +9,12 @@ const AUTH_FILE_NAME = "auth.json";
 
 export async function prepareIsolatedCodexHome(
   auth: CodexAuthFile | null = null,
+  options: { copyConfig?: boolean } = {},
 ): Promise<string> {
   const home = await mkdtemp(join(tmpdir(), "claudex-codex-"));
   await chmod(home, 0o700);
 
-  if (await fileExists(CODEX_CONFIG_FILE())) {
+  if (options.copyConfig !== false && await fileExists(CODEX_CONFIG_FILE())) {
     await copyFile(CODEX_CONFIG_FILE(), join(home, "config.toml"));
   }
 

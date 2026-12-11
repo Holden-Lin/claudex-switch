@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import { replaceCodexRunAuth } from "../providers/codex/run-home";
 import { randomUUID } from "node:crypto";
 import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -495,7 +496,9 @@ async function refreshCodex(
   const userId = tokenInfo?.chatgpt_user_id ?? "unknown";
   const accountId = tokenInfo?.chatgpt_account_id ?? auth.tokens.account_id ?? "unknown";
   const refreshedKey = `${userId}::${accountId}`;
-  const wasActive = reg.active_account_key === accountKey;
+  // The browser login can outlive a `use` in another terminal. Its original
+  // registry must not switch that terminal's newly selected account back.
+  const wasActive = (await loadRegistry()).active_account_key === accountKey;
   let oldKey: string | null = null;
 
   if (refreshedKey !== accountKey) {
@@ -546,6 +549,7 @@ async function refreshCodex(
   }
 
   await saveAccountAuth(accountKey, auth);
+  await replaceCodexRunAuth(accountKey, auth);
 
   account.email = tokenInfo?.email ?? account.email;
   account.chatgpt_user_id = userId;

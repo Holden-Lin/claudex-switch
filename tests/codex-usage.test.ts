@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "events";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir, readdir, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import { PassThrough } from "stream";
 import type { ChildProcess } from "child_process";
-import { CODEX_AUTH_FILE } from "../src/lib/paths";
+import { CODEX_AUTH_FILE, CODEX_CONFIG_FILE } from "../src/lib/paths";
 import {
   readActiveAuth,
   readAccountAuth,
@@ -126,11 +126,12 @@ describe("Codex App Server usage", () => {
     ).toMatch(/wk .*60%.* .*Wed16/);
   });
 
-  test("uses the official initialize and account/rateLimits protocol in isolation", async () => {
+  test("quota protocol sends only an access token; no refresh token or inherited config enters app-server", async () => {
     const oldAuth = makeAuth("refresh-old");
-    const refreshedAuth = makeAuth("refresh-new");
     const requests: Array<Record<string, unknown>> = [];
     let isolatedHome = "";
+    await mkdir(dirname(CODEX_CONFIG_FILE()), { recursive: true });
+    await writeFile(CODEX_CONFIG_FILE(), 'model_provider = "unrelated-provider"\n');
 
     const result = await readCodexRateLimits(
       oldAuth,
@@ -170,11 +171,11 @@ describe("Codex App Server usage", () => {
             requests.push(request);
             if (request.id === 0) {
               stdout.write(`${JSON.stringify({ id: 0, result: {} })}\n`);
+            } else if (request.id === 2) {
+              stdout.write(`${JSON.stringify({ id: 2, result: { type: "chatgptAuthTokens" } })}\n`);
             } else if (request.id === 1) {
-              void writeFile(
-                join(isolatedHome, "auth.json"),
-                JSON.stringify(refreshedAuth, null, 2),
-              ).then(() => {
+              void readdir(isolatedHome).then((files) => {
+                expect(files).toEqual([]);
                 stdout.write(
                   `${JSON.stringify({ id: 1, result: rateLimits })}\n`,
                 );
@@ -189,10 +190,30 @@ describe("Codex App Server usage", () => {
     expect(requests).toEqual([
       expect.objectContaining({ id: 0, method: "initialize" }),
       { method: "initialized" },
+      { id: 2, method: "account/login/start", params: {
+        type: "chatgptAuthTokens", accessToken: oldAuth.tokens!.access_token,
+        chatgptAccountId: "acct-1", chatgptPlanType: "plus",
+      } },
       { id: 1, method: "account/rateLimits/read" },
     ]);
-    expect(result).toEqual({ response: rateLimits, refreshedAuth });
+    expect(JSON.stringify(requests)).not.toContain("refresh-old");
+    expect(result).toEqual({ response: rateLimits, refreshedAuth: null });
     await expect(Bun.file(isolatedHome).exists()).resolves.toBe(false);
+  });
+
+  test.each([
+    ["authorization service unavailable", "usage n/a"],
+    ["HTTP 403 Forbidden", "usage n/a"],
+    ["usage access token expired; quota checks never refresh credentials", "usage n/a"],
+    ["Your refresh token was revoked. Please log out and sign in again.", "login expired"],
+    ["refresh_token_reused", "login expired"],
+  ])("quota failure %s displays %s and keeps saved credentials", async (message, note) => {
+    const auth = makeAuth("saved-refresh");
+    await saveAccountAuth(accountKey, auth);
+    await saveRegistry(registry());
+    const result = await fetchCodexUsage(accountKey, false, async () => { throw new Error(message); });
+    expect(result).toEqual({ usage: null, note });
+    expect(await readAccountAuth(accountKey)).toEqual(auth);
   });
 
   test("persists App Server token rotation to the snapshot and active auth", async () => {

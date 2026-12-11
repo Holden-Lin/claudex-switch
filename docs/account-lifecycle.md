@@ -46,11 +46,13 @@
 |---|---|---|
 | 全局登录 | `~/.codex/auth.json` | `switchToAccount` auth.ts:35（add.ts:674、refresh.ts:460 仅当原为默认、use.ts:161、usage.ts:109、create.ts:170）；普通 `codex` 与默认账号的 `--run` 直接用它 |
 | 账号快照 | `~/.codex/accounts/<key>.auth.json` | `saveAccountAuth`（add、refresh、usage、run-home、create）；`syncActiveAuthSnapshot` auth.ts:266（add.ts:651、use.ts:158、list.ts:314、run.ts:763）|
-| 非默认账号的 run home | `~/.claudex-switch/codex-run/<key>/auth.json` | 启动时由快照写入 run-home.ts:72，退出时 `syncCodexRunAuth` run-home.ts:101 折回（有 `last_refresh` 防倒退）|
+| 非默认账号的 run home | `~/.claudex-switch/codex-run/<key>/auth.json` | 同账号的所有会话共用；首次启动从快照原子初始化，后续启动不重写 OAuth 凭据；`refresh` 只向目标账号已有的 run-home 原子发布新登录；退出时 `syncCodexRunAuth` 折回（有 `last_refresh` 防倒退）|
 | 注册表 `active_account_key` | `~/.codex/accounts/registry.json` | add.ts:671、refresh.ts:459/464、use.ts:166 |
 | 默认账号 `--run` 租约 | `~/.claudex-switch/codex-default-sessions/<pid>-<uuid>.json` | run.ts 启动默认账号会话时写、退出时删（`acquireCodexDefaultSessionLease`）；`use` 切到其他 Codex 账号前读（`liveCodexDefaultSessions`，进程已不在的租约删掉）|
 
-子进程：`codex app-server` 的 `account/login/start`（login.ts）在 0700 临时 `CODEX_HOME` 里登录，由 claudex-switch 在无痕窗口打开返回的登录页；App Server 不支持时才退回 `codex login`，并提示可能是普通窗口。两者都去掉 `OPENAI_API_KEY` / `CODEX_API_KEY` / `CODEX_ACCESS_TOKEN`，不写全局；额度用 `codex app-server` 在临时 `CODEX_HOME` 的副本上刷新再写回快照（usage.ts:64-110）。全仓库无 Codex logout / revoke 调用。
+子进程：`codex app-server` 的 `account/login/start`（login.ts）在 0700 临时 `CODEX_HOME` 里登录，由 claudex-switch 在无痕窗口打开返回的登录页；App Server 不支持时才退回 `codex login`，并提示可能是普通窗口。两者都去掉 `OPENAI_API_KEY` / `CODEX_API_KEY` / `CODEX_ACCESS_TOKEN`。额度查询另开空的临时 `CODEX_HOME`，不复制配置和凭据，以 `chatgptAuthTokens` 只发送 access token、account ID、plan；不发送 refresh token，也不响应刷新请求。access token 过期、403、网络错误及旧 CLI 不支持该协议时显示 `usage n/a`，只有明确的永久凭据失效错误才显示 `login expired`。全仓库无 Codex logout / revoke 调用。
+
+并发边界（2026-12-11，Codex 0.174.0）：`AuthManager.refresh_lock` 是进程内 `Semaphore`，不是跨进程文件锁。共用 run-home 能让后续重读看到新凭据，不能阻止两个 Codex 进程同时从内存中的旧 refresh token 发起刷新；普通 `codex`、审批会话及子代理都可能参与。claudex-switch 的文件锁只串行化自身的初始化与显式登录发布，Codex 不遵守这个锁，不能宣称刷新已串行化。ROOT 决定保留多进程；上游令牌轮换重用或撤销仍可能要求重新登录。已确认的本地风险是临时副本独立刷新和启动重写，不能据此认定 OpenAI 已对这次事故执行整族令牌撤销。真实账号登录、登出和刷新均未用于验证。
 
 并发更新：注册表的运行时修改统一走 `updateRegistry`，在同一进程间锁内读取最新内容、修改并备份，再用同目录临时文件加 `rename` 替换原文件。`saveRegistry` 只用于完整初始化；不要用旧快照执行运行时修改。模型迁移也走同一入口。`aliases.json` 的增删改使用同样的锁；Claude / OpenCode profile 的模型修改与共享 JSON 写函数也已改为原子替换。
 
@@ -95,8 +97,8 @@
 | X2 | use.ts:157-161 | R3 | `use A` 未先折回 A 的 run home 里更新的 token，把较旧快照写进全局 | 已修 3752d68（测试 codex 5） |
 | X3 | auth.ts:266-279 | R3 | `syncActiveAuthSnapshot` 无 `last_refresh` 防倒退（`syncCodexRunAuth` 有），较旧的全局 auth 可覆盖较新的快照 | 已修 3752d68（测试 codex 5） |
 | X4 | refresh.ts:419-453 | R1 R2 | 同邮箱另一组织登录时把 A 的 key 迁到已被 B 占用的 key，覆盖 B 的快照 | 已修 b926e3f（测试 codex 4b，合成同用户双组织） |
-| X5 | usage.ts:36-110 | R2 R5 | 额度刷新在快照副本上轮换 refresh token，正在运行的私有 `B --run` 持旧副本 | 已修 1b4ae4c（先折回 run home，刷新后把新 token 交给仍持旧版本的 run home；测试 codex 5b） |
-| X6 | refresh.ts:452 + run-home.ts:112-118 | R3 | `refresh A` 期间 A 在私有 run 中，退出时较旧授权按 `last_refresh` 覆盖新登录 | 排除（机制）：Codex 登录不吊销旧授权（全仓无 logout/revoke），会话里的旧授权仍有效；作废的授权无法再刷新，`last_refresh` 不会更新，不会被折回。测试 codex 2（refresh A 时 A 在跑，之后会话与重启都正常）验证 |
+| X5 | usage.ts / app-server.ts | R2 R5 | 额度刷新在快照副本上轮换 refresh token，正在运行的私有 `B --run` 持旧副本 | 1b4ae4c 的事后同步仍有刷新竞态；本轮改为额度进程只接收 access token，永不刷新。流程测试 `codex list access-only quota` 覆盖成功、刷新请求、403 和服务不可用 |
+| X6 | refresh.ts + run-home.ts | R3 | `refresh A` 后私有 run 仍持旧登录，之后折回快照 | 本轮在保存新登录后原子更新目标已有的 run-home，测试 `codex refresh B publishes the new grant only to B` 校验新凭据发布和其他账号字节不变。真实重新登录是否影响旧服务端授权未验证；无 logout/revoke 调用不能证明服务端不撤销旧授权 |
 | X7 | accounts/purge.ts:70-92 | R5 R4 | Codex purge 不查运行中会话；错误被吞后仍删别名 | 排除（机制）：purge 只作用于用户明确要删除的这个别名，不碰其他别名或全局；吞错时注册表项与快照留在原处（凭据未丢，`import` 可重建别名），不违反 R4「不丢失原本有效的凭据」 |
 | X8 | refresh.ts:433-464 | R4 | 非原子：中途崩溃时全局 auth 已切、注册表仍旧 | 排除（机制）：每个中间状态都保留同一账号的有效授权——同 key 时先写新授权（旧授权不被吊销）；迁移 key 时旧快照直到最后一步才删，崩溃后 `use` 恢复旧快照即可用 |
 | O1 | refresh.ts:163-176 | R4 | V1 refresh 在原 auth.json 上让 TUI 改，失败 / 改坏无法回滚 | 已修 2871e01（TUI 在一次性 profile 副本上运行，干净退出且有新 Go 凭据才原子提交；测试 OpenCode 4） |
