@@ -5,6 +5,17 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  # Different tags all update Formula on main, so releases run one at a time.
+  # queue: max keeps every pending tag (default `single` would replace a pending
+  # release with the next one, and the replaced tag would never be published).
+  group: release
+  cancel-in-progress: false
+  queue: max
+
+env:
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0"
+
 permissions:
   contents: write
 
@@ -22,7 +33,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

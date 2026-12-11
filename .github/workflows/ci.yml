@@ -1,10 +1,18 @@
 name: ci
 
+# ci-lint: allow no-paths -- release:guard compares every tracked path against the release tag
 on:
   push:
     branches:
       - main
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0"
 
 permissions:
   contents: read
@@ -12,6 +20,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -22,7 +31,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version-file: .bun-version
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -30,8 +39,10 @@ jobs:
       - name: Run verification
         run: bun run verify
 
+      # Also on PRs into main: a PR merged on GitHub never runs the local pre-push hook, so its
+      # missing version bump would otherwise first show up as a red main.
       - name: Enforce release prep on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main')
         run: bun run release:guard
 
   opencode-v2-runtime:
@@ -55,7 +66,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version-file: .bun-version
 
       - name: Install dependencies for the bundle build
         run: bun install --frozen-lockfile

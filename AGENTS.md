@@ -1,5 +1,7 @@
 When there is a push, check if a new release is necessary.
 
+Checks: `bun run verify` (docs, tests, build, smoke) is what CI runs; `bun run release:guard` is the release policy (any change to main needs a `package.json` bump; only the generated Formula is exempt). Enable the hook once per clone with `git config core.hooksPath .githooks`: a push to main then runs `scripts/pre-push-check.sh`, which refuses a local Bun other than `.bun-version` (the Bun CI runs) and runs release:guard on the exact commit being pushed, so a missing bump fails before the push instead of as a red main. Bump `.bun-version` only in its own commit; both workflows read it.
+
 For Claude Code auto-mode startup failures or unusable tool permission verdicts through a proxied provider, read [proxy-auto-mode](skills/proxy-auto-mode/SKILL.md). It covers classifier capture, model routing, transport, reasoning budgets, and live verification.
 
 ## Account invariants (all commands, all providers, every new feature)
