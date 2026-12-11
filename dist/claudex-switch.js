@@ -16894,7 +16894,7 @@ import { join as join19 } from "path";
 import { randomUUID as randomUUID13 } from "crypto";
 var AUTH_FILE = "auth.json";
 var CONFIG_FILE = "config.toml";
-var PRIVATE_ENTRIES = new Set([AUTH_FILE, CONFIG_FILE, "accounts"]);
+var PRIVATE_ENTRIES = new Set([AUTH_FILE, `${AUTH_FILE}.lock`, CONFIG_FILE, "accounts"]);
 async function isDefaultCodexAccount(reg, account) {
   if (reg.active_account_key !== account.account_key)
     return false;
@@ -16912,15 +16912,17 @@ async function prepareCodexRunHome(account) {
   await mkdir19(home, { recursive: true, mode: 448 });
   await chmod12(home, 448);
   await mkdir19(CODEX_DIR(), { recursive: true });
-  await syncCodexRunAuth(account);
-  const auth = await readAccountAuth(account.account_key);
-  if (!auth) {
-    throw new Error(`Auth file not found for account: ${account.account_key}`);
-  }
-  await withJsonLock(join19(home, AUTH_FILE), async () => {
-    if (auth.auth_mode === "apikey" || !await fileExists(join19(home, AUTH_FILE))) {
-      await writeJsonSecure(join19(home, AUTH_FILE), normalizeAuthForCodexCli(auth));
+  const auth = await withJsonLock(join19(home, AUTH_FILE), async () => {
+    await syncCodexRunAuth(account);
+    const snapshot = await readAccountAuth(account.account_key);
+    if (!snapshot) {
+      throw new Error(`Auth file not found for account: ${account.account_key}`);
     }
+    const live = await readJson(join19(home, AUTH_FILE), null);
+    if (snapshot.auth_mode === "apikey" || !live || !isNotOlderAuth(live, snapshot)) {
+      await writeJsonSecure(join19(home, AUTH_FILE), normalizeAuthForCodexCli(snapshot));
+    }
+    return snapshot;
   });
   await chmod12(join19(home, AUTH_FILE), 384);
   const privateConfig = await renderCodexRunConfig(account.auth_mode === "apikey" ? account.api_provider : null, auth.auth_mode === "apikey" ? auth.OPENAI_API_KEY ?? undefined : undefined);

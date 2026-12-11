@@ -24,6 +24,7 @@ import { createClaudeApiKeyAccount } from "../src/accounts/create";
 import { TEST_HOME, resetTestHome } from "./helpers";
 import { loadAliases } from "../src/alias/store";
 import { SETTINGS_FILE, claudeProfileAccountFile, codexAccountAuthFile } from "../src/lib/paths";
+import { withJsonLock } from "../src/lib/fs";
 import { PROBE_ALIAS, stagedLoginProbe } from "../scripts/verify-claude-staged-login";
 
 const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-cli");
@@ -923,6 +924,48 @@ describe("account flows (codex)", () => {
     await runA.stop(); // the run never refreshed: nothing newer to hand over
     expect((await readActiveAuth())?.last_refresh).toBe(global?.last_refresh);
     expectWorksAs(plain, "A");
+  });
+
+  test("codex restarting private B after plain Codex rotated B while default uses the newer snapshot", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const runB = await startRun("b");
+    const authPath = join(runB.env.CODEX_HOME!, "auth.json");
+    const oldAuth = readFileSync(authPath, "utf8");
+    await runB.stop();
+    await use("b");
+    advanceClock(2 * 3600_000);
+    expectWorksAs(plainCodex(), "B");
+    await use("a");
+    const newSnapshot = readFileSync(codexAccountAuthFile(`${CODEX.B.userId}::${CODEX.B.accountId}`), "utf8");
+    expect(newSnapshot).not.toBe(oldAuth);
+    expect(readFileSync(authPath, "utf8")).toBe(oldAuth);
+    const restarted = await startRun("b");
+    expectWorksAs(restarted, "B");
+    expect(readFileSync(authPath, "utf8")).toBe(newSnapshot);
+    expectWorksAs(plainCodex(), "A");
+  });
+
+  test("codex startup waiting for its auth lock keeps the rotated token and lock when the previous session exits", async () => {
+    await addCodex("a", "A");
+    await addCodex("b", "B");
+    await use("a");
+    const first = await startRun("b");
+    const authPath = join(first.env.CODEX_HOME!, "auth.json");
+    const { pending, rotated, inode } = await withJsonLock(authPath, async () => {
+      const pending = startRun("b");
+      await Bun.sleep(100);
+      advanceClock(2 * 3600_000);
+      expectWorksAs(first, "B");
+      await first.stop();
+      expect(existsSync(join(TEST_HOME, ".codex", "auth.json.lock"))).toBe(false);
+      return { pending, rotated: readFileSync(authPath, "utf8"), inode: statSync(authPath).ino };
+    });
+    const second = await pending;
+    expect(readFileSync(authPath, "utf8")).toBe(rotated);
+    expect(statSync(authPath).ino).toBe(inode);
+    expectWorksAs(second, "B");
   });
 
   test("codex 5 rotation inside `A --run` while A became the default, exit, switch away and back: no dead token comes back", async () => {

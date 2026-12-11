@@ -43,7 +43,7 @@ import type {
 const AUTH_FILE = "auth.json";
 const CONFIG_FILE = "config.toml";
 // `accounts` holds every other account's login snapshot; a run never needs it.
-const PRIVATE_ENTRIES = new Set([AUTH_FILE, CONFIG_FILE, "accounts"]);
+const PRIVATE_ENTRIES = new Set([AUTH_FILE, `${AUTH_FILE}.lock`, CONFIG_FILE, "accounts"]);
 
 /** The default account runs on ~/.codex itself; nothing to isolate. */
 export async function isDefaultCodexAccount(
@@ -72,19 +72,20 @@ export async function prepareCodexRunHome(
   await chmod(home, 0o700);
   await mkdir(CODEX_DIR(), { recursive: true });
 
-  // A previous run may have refreshed tokens after the snapshot was taken.
-  await syncCodexRunAuth(account);
-  const auth = await readAccountAuth(account.account_key);
-  if (!auth) {
-    throw new Error(`Auth file not found for account: ${account.account_key}`);
-  }
-  // Every launch of this account uses the same writable file. Never replace
-  // it on a subsequent launch: another Codex process can rotate it between
-  // our read and write. Explicit re-login updates it via replaceCodexRunAuth.
-  await withJsonLock(join(home, AUTH_FILE), async () => {
-    if (auth.auth_mode === "apikey" || !await fileExists(join(home, AUTH_FILE))) {
-      await writeJsonSecure(join(home, AUTH_FILE), normalizeAuthForCodexCli(auth));
+  // Re-read both stores after waiting for other launchers / explicit login.
+  // Plain Codex may have advanced the snapshot since this home last ran;
+  // an equal or newer live version must keep its file, including its inode.
+  const auth = await withJsonLock(join(home, AUTH_FILE), async () => {
+    await syncCodexRunAuth(account);
+    const snapshot = await readAccountAuth(account.account_key);
+    if (!snapshot) {
+      throw new Error(`Auth file not found for account: ${account.account_key}`);
     }
+    const live = await readJson<CodexAuthFile | null>(join(home, AUTH_FILE), null);
+    if (snapshot.auth_mode === "apikey" || !live || !isNotOlderAuth(live, snapshot)) {
+      await writeJsonSecure(join(home, AUTH_FILE), normalizeAuthForCodexCli(snapshot));
+    }
+    return snapshot;
   });
   await chmod(join(home, AUTH_FILE), 0o600);
 

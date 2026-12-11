@@ -46,7 +46,7 @@
 |---|---|---|
 | 全局登录 | `~/.codex/auth.json` | `switchToAccount` auth.ts:35（add.ts:674、refresh.ts:460 仅当原为默认、use.ts:161、usage.ts:109、create.ts:170）；普通 `codex` 与默认账号的 `--run` 直接用它 |
 | 账号快照 | `~/.codex/accounts/<key>.auth.json` | `saveAccountAuth`（add、refresh、usage、run-home、create）；`syncActiveAuthSnapshot` auth.ts:266（add.ts:651、use.ts:158、list.ts:314、run.ts:763）|
-| 非默认账号的 run home | `~/.claudex-switch/codex-run/<key>/auth.json` | 同账号的所有会话共用；首次启动从快照原子初始化，后续启动不重写 OAuth 凭据；`refresh` 只向目标账号已有的 run-home 原子发布新登录；退出时 `syncCodexRunAuth` 折回（有 `last_refresh` 防倒退）|
+| 非默认账号的 run home | `~/.claudex-switch/codex-run/<key>/auth.json` | 同账号的所有会话共用；启动在初始化锁内重读快照和 live 凭据：首次原子初始化，同版本或较新的 live 不重写，较新快照更新落后的 live（例如普通 Codex 在账号为默认时已轮换）；`refresh` 只向目标账号已有的 run-home 原子发布新登录；退出时 `syncCodexRunAuth` 折回（有 `last_refresh` 防倒退）|
 | 注册表 `active_account_key` | `~/.codex/accounts/registry.json` | add.ts:671、refresh.ts:459/464、use.ts:166 |
 | 默认账号 `--run` 租约 | `~/.claudex-switch/codex-default-sessions/<pid>-<uuid>.json` | run.ts 启动默认账号会话时写、退出时删（`acquireCodexDefaultSessionLease`）；`use` 切到其他 Codex 账号前读（`liveCodexDefaultSessions`，进程已不在的租约删掉）|
 
