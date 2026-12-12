@@ -31,7 +31,7 @@ const MODEL_EFFORT_LEVELS = new Set([
 
 // Named aliases track the newest generation of each tier; older ids remain reachable verbatim.
 const CODEX_NAMED_ALIASES: Record<string, string> = {
-  astra: "gpt-6.2-astra",
+  astra: "gpt-6.3-astra",
   sol: "gpt-6.2-sol",
   terra: "gpt-6.1-terra",
   luna: "gpt-6-luna",

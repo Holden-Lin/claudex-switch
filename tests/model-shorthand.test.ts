@@ -77,7 +77,7 @@ describe("resolveModelShorthand", () => {
   });
 
   test("named codex aliases track the newest generation of each tier", () => {
-    expect(resolveModelShorthand("codex", "astra")).toBe("gpt-6.2-astra");
+    expect(resolveModelShorthand("codex", "astra")).toBe("gpt-6.3-astra");
     expect(resolveModelShorthand("codex", "sol")).toBe("gpt-6.2-sol");
     expect(resolveModelShorthand("codex", "Sol")).toBe("gpt-6.2-sol");
     expect(resolveModelShorthand("codex", "luna")).toBe("gpt-6-luna");
@@ -89,9 +89,10 @@ describe("resolveModelShorthand", () => {
   });
 
   test("latest astra and sol aliases preserve older full model ids", () => {
-    expect(resolveModelShorthand("codex", "Astra")).toBe("gpt-6.2-astra");
+    expect(resolveModelShorthand("codex", "Astra")).toBe("gpt-6.3-astra");
     expect(resolveModelShorthand("codex", "sol")).toBe("gpt-6.2-sol");
     expect(resolveModelShorthand("codex", "gpt-6-astra")).toBe("gpt-6-astra");
+    expect(resolveModelShorthand("codex", "gpt-6.2-astra")).toBe("gpt-6.2-astra");
     expect(resolveModelShorthand("codex", "gpt-6.1-sol")).toBe("gpt-6.1-sol");
   });
 

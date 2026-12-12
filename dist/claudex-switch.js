@@ -2624,7 +2624,7 @@ var CLI_PROXY_API_UPSTREAMS = {
     callbackPort: 1455,
     authType: "codex",
     defaults: {
-      fableModel: "gpt-6.2-astra",
+      fableModel: "gpt-6.3-astra",
       sonnetModel: "gpt-6.1-terra",
       opusModel: "gpt-6.1-terra",
       haikuModel: "gpt-6-luna"
@@ -17805,7 +17805,7 @@ var MODEL_EFFORT_LEVELS = new Set([
   ...CODEX_EFFORT_LEVELS
 ]);
 var CODEX_NAMED_ALIASES = {
-  astra: "gpt-6.2-astra",
+  astra: "gpt-6.3-astra",
   sol: "gpt-6.2-sol",
   terra: "gpt-6.1-terra",
   luna: "gpt-6-luna"
@@ -20933,7 +20933,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.34.2",
+  version: "1.34.3",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -23286,7 +23286,7 @@ var HELP = `
     claudex-switch use <alias> --force  Switch Codex even while a default-account --run session is open (that session follows the switch)
     claudex-switch list [--json] [--no-usage] [--cached]  List accounts with remaining quota (--cached: instant, for shell startup)
     claudex-switch rename <from> <to>  Rename an alias
-    claudex-switch model <alias> <model>  Update an account's default model (Claude: 5.5, sonnet5, fable; Codex: astra → gpt-6.2-astra, sol → gpt-6.2-sol, terra → gpt-6.1-terra, luna; OpenCode: provider/model)
+    claudex-switch model <alias> <model>  Update an account's default model (Claude: 5.5, sonnet5, fable; Codex: astra → gpt-6.3-astra, sol → gpt-6.2-sol, terra → gpt-6.1-terra, luna; OpenCode: provider/model)
     claudex-switch remove <alias>      Remove an alias only
     claudex-switch purge <alias>       Delete an account and all linked aliases
     claudex-switch refresh <alias> [--cliproxy claudecode]  Refresh a login (AGY defaults to native)
