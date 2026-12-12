@@ -12780,8 +12780,8 @@ async function aliasSection(entry) {
 }
 
 // src/index.ts
-import { existsSync, readFileSync as readFileSync3 } from "fs";
-import { basename as basename5, dirname as dirname11, join as join28, resolve as resolve4 } from "path";
+import { existsSync as existsSync2, readFileSync as readFileSync4 } from "fs";
+import { basename as basename5, dirname as dirname12, join as join29, resolve as resolve4 } from "path";
 
 // src/alias/store.ts
 import { mkdir as mkdir9 } from "fs/promises";
@@ -20933,7 +20933,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.34.3",
+  version: "1.34.4",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -21268,6 +21268,265 @@ async function update() {
       blank();
       return;
   }
+}
+
+// src/commands/sync-check.ts
+import { spawnSync as spawnSync11 } from "child_process";
+import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync3, writeFileSync as writeFileSync2 } from "fs";
+import { homedir as homedir5 } from "os";
+import { dirname as dirname11, join as join28 } from "path";
+
+// src/lib/sync-check.ts
+function parseVersion(text) {
+  return text.split(/[.-]/).map((part) => Number(part)).filter((n) => Number.isFinite(n));
+}
+function compareVersions2(a, b) {
+  for (let i = 0;i < Math.max(a.length, b.length); i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0)
+      return diff;
+  }
+  return 0;
+}
+var CODEX_ID = /^gpt-(\d+(?:\.\d+)*)-([a-z]+)$/;
+var CLAUDE_ID = /^claude-([a-z]+)-(\d+(?:-\d+)*)$/;
+function parseModelId(provider, id) {
+  const match = id.match(provider === "codex" ? CODEX_ID : CLAUDE_ID);
+  if (!match)
+    return null;
+  return provider === "codex" ? { family: match[2], version: parseVersion(match[1]), id } : { family: match[1], version: parseVersion(match[2]), id };
+}
+function newestByFamily(provider, ids) {
+  const out = new Map;
+  for (const id of ids) {
+    const parsed = parseModelId(provider, id);
+    if (!parsed)
+      continue;
+    const current = out.get(parsed.family);
+    if (!current || compareVersions2(parsed.version, current.version) > 0)
+      out.set(parsed.family, parsed);
+  }
+  return out;
+}
+function checkAliases(pins, catalog, usable) {
+  const findings = [];
+  for (const pin of pins) {
+    const base = { provider: pin.provider, alias: pin.alias, target: pin.target };
+    const pinned = parseModelId(pin.provider, pin.target);
+    const newest = newestByFamily(pin.provider, catalog).get(pin.alias);
+    if (!pinned) {
+      findings.push({ ...base, status: "ESCALATE", note: "target is not a plain family id; check by hand" });
+      continue;
+    }
+    if (!catalog.has(pin.target) && !usable?.has(pin.target)) {
+      findings.push({ ...base, status: "ESCALATE", note: "target missing from the public catalog and the CLI list (retired?)" });
+      continue;
+    }
+    if (!newest || compareVersions2(newest.version, pinned.version) <= 0) {
+      const note = usable && !usable.has(pin.target) ? `the ${pin.provider} CLI model list lacks ${pin.target} (CLI too old?)` : undefined;
+      findings.push({ ...base, status: "OK", ...note ? { note } : {} });
+      continue;
+    }
+    if (usable && !usable.has(newest.id)) {
+      findings.push({ ...base, status: "OK", note: `newer ${newest.id} published; waiting until the ${pin.provider} CLI lists it` });
+      continue;
+    }
+    if (newest.version[0] !== pinned.version[0]) {
+      findings.push({ ...base, status: "ESCALATE", to: newest.id, note: "major version change; check by hand" });
+      continue;
+    }
+    findings.push({ ...base, status: "AUTO_BUMP", to: newest.id });
+  }
+  return findings;
+}
+function newFamilies(provider, catalog, known, since, released) {
+  const out = [];
+  for (const [family, newest] of newestByFamily(provider, catalog)) {
+    if (known.includes(family))
+      continue;
+    if ((released.get(newest.id) ?? "") < since)
+      continue;
+    out.push(newest.id);
+  }
+  return out.sort();
+}
+function planCli(cli) {
+  if (!cli.installed || !cli.latest)
+    return { ...cli, status: "UNKNOWN", note: "version unreadable" };
+  const have = parseVersion(cli.installed);
+  const want = parseVersion(cli.latest);
+  if (compareVersions2(want, have) <= 0)
+    return { ...cli, status: "OK" };
+  if (want[0] !== have[0])
+    return { ...cli, status: "ESCALATE", note: `major ${have[0]} → ${want[0]}; check by hand` };
+  if (cli.updater === "none")
+    return { ...cli, status: "ESCALATE", note: "no updater known" };
+  if (cli.updater === "in-place" && cli.running > 0) {
+    return { ...cli, status: "DEFERRED", note: `${cli.running} running process(es) use this binary; retry next run` };
+  }
+  return { ...cli, status: "UPGRADE" };
+}
+function escalations(cli, models, families, sourceErrors) {
+  return [
+    ...sourceErrors,
+    ...cli.filter((c) => c.status === "ESCALATE").map((c) => `cli ${c.name} ${c.installed} → ${c.latest}: ${c.note}`),
+    ...models.filter((m) => m.status === "ESCALATE").map((m) => `${m.provider} ${m.alias} ${m.target}${m.to ? ` → ${m.to}` : ""}: ${m.note}`),
+    ...families.map((id) => `new model family ${id}: no alias follows it; decide whether to add one`)
+  ];
+}
+function renderReport(report) {
+  const lines = [`claudex-switch sync-check ${report.at}  (${Object.entries(report.sources).map(([k, v]) => `${k} ${v}`).join(" · ")})`, "CLI"];
+  for (const c of report.cli) {
+    lines.push(`  ${c.name.padEnd(9)} ${String(c.installed ?? "?").padEnd(9)} → latest ${String(c.latest ?? "?").padEnd(9)} ${c.status}${c.note ? `: ${c.note}` : ""}`);
+  }
+  lines.push("MODELS (alias → target)");
+  for (const m of report.models) {
+    lines.push(`  ${m.provider} ${m.alias.padEnd(6)} ${m.target.padEnd(18)} ${m.status}${m.to ? ` → ${m.to}` : ""}${m.note ? ` · ${m.note}` : ""}`);
+  }
+  if (report.escalations.length) {
+    lines.push("ESCALATE (ROOT)");
+    for (const e of report.escalations)
+      lines.push(`  - ${e}`);
+  }
+  const bumps = report.models.filter((m) => m.status === "AUTO_BUMP").length;
+  lines.push(`result: ${bumps} auto bump(s), ${report.cli.filter((c) => c.status === "UPGRADE").length} CLI upgrade(s), ` + `${report.cli.filter((c) => c.status === "DEFERRED").length} deferred, ${report.escalations.length} escalation(s)`);
+  return lines.join(`
+`);
+}
+
+// src/commands/sync-check.ts
+var CLIS = [
+  { name: "claude", pkg: "@anthropic-ai/claude-code", updater: "self", update: ["claude", "update"] },
+  { name: "codex", pkg: "@openai/codex", updater: "self", update: ["codex", "update"] },
+  { name: "opencode", pkg: "@opencode/cli", updater: "in-place", update: ["bun", "add", "-g", "@opencode/cli@{latest}"] }
+];
+var MAX_AGE_HOURS = 48;
+function run2(command, args, timeout = 60000) {
+  const result = spawnSync11(command, args, { encoding: "utf-8", timeout, killSignal: "SIGTERM" });
+  return { ok: result.status === 0 && !result.error, out: `${result.stdout ?? ""}${result.stderr ?? ""}`.trim() };
+}
+function firstVersion(text) {
+  return text.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+}
+function runningUsers(binary) {
+  const which = run2("which", [binary], 5000);
+  if (!which.ok)
+    return 0;
+  let root;
+  try {
+    root = dirname11(realpathSync3(which.out.split(`
+`)[0]));
+  } catch {
+    return 0;
+  }
+  const ps = run2("ps", ["-axo", "pid=,command="], 1e4);
+  return ps.out.split(`
+`).filter((line) => line.includes(root) && !line.includes("sync-check")).length;
+}
+function stateDir(env = process.env) {
+  return env.CLAUDEX_SYNC_STATE_DIR || join28(homedir5(), ".local", "state", "claudex-switch", "sync");
+}
+async function fetchCatalog(env) {
+  try {
+    const base = (env.OPENCODE_MODELS_URL || "https://models.opencode.ai").replace(/\/$/, "");
+    const response = await fetch(`${base}/api.json`, { signal: AbortSignal.timeout(15000), redirect: "error" });
+    if (!response.ok)
+      return null;
+    const data = await response.json();
+    const released = new Map;
+    const ids = (provider) => {
+      const models = data[provider]?.models ?? {};
+      for (const [id, meta] of Object.entries(models))
+        released.set(id, meta?.release_date ?? "");
+      return new Set(Object.keys(models));
+    };
+    const openai = ids("openai");
+    const anthropic = ids("anthropic");
+    return openai.size && anthropic.size ? { openai, anthropic, released } : null;
+  } catch {
+    return null;
+  }
+}
+function codexModelList() {
+  try {
+    const data = JSON.parse(readFileSync3(join28(homedir5(), ".codex", "models_cache.json"), "utf-8"));
+    const models = Array.isArray(data) ? data : data.models ?? [];
+    const ids = new Set(models.map((m) => m.slug ?? m.id ?? "").filter(Boolean));
+    return ids.size ? { ids, fetched: String(data.fetched_at ?? "?") } : null;
+  } catch {
+    return null;
+  }
+}
+async function buildReport(apply, env = process.env) {
+  const now = new Date;
+  const sourceErrors = [];
+  const sources = {};
+  const cli = [];
+  for (const spec of CLIS) {
+    const installed = firstVersion(run2(spec.name, ["--version"], 15000).out);
+    const latest = firstVersion(run2("npm", ["view", spec.pkg, "version"], 60000).out);
+    let status = planCli({ name: spec.name, installed, latest, running: runningUsers(spec.name), updater: spec.updater });
+    if (apply && status.status === "UPGRADE") {
+      const [command, ...args] = spec.update.map((part) => part.replace("{latest}", latest ?? "latest"));
+      const result = run2(command, args, 600000);
+      const after = firstVersion(run2(spec.name, ["--version"], 15000).out);
+      status = result.ok ? { ...status, status: "OK", note: `upgraded ${installed} → ${after ?? "?"}` } : { ...status, status: "ESCALATE", note: `updater failed: ${result.out.split(`
+`).slice(-1)[0]?.slice(0, 160)}` };
+    }
+    cli.push(status);
+  }
+  const catalog = await fetchCatalog(env);
+  const codexList = codexModelList();
+  sources.catalog = catalog ? `models.opencode.ai ${now.toISOString().slice(0, 16)}Z` : "UNREACHABLE";
+  sources.codex_models = codexList ? `models_cache ${codexList.fetched.slice(0, 16)}` : "UNREADABLE";
+  if (!catalog)
+    sourceErrors.push("public model catalog unreachable; model aliases not checked");
+  const codexPins = Object.entries(CODEX_NAMED_ALIASES).map(([alias, target]) => ({ provider: "codex", alias, target }));
+  const claudePins = [{ provider: "claude", alias: "fable", target: CLAUDE_LATEST_FABLE }];
+  const models = catalog ? [...checkAliases(codexPins, catalog.openai, codexList?.ids ?? null), ...checkAliases(claudePins, catalog.anthropic, null)] : [];
+  const since = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+  const families = catalog ? [
+    ...newFamilies("codex", catalog.openai, Object.keys(CODEX_NAMED_ALIASES), since, catalog.released),
+    ...newFamilies("claude", catalog.anthropic, ["opus", "sonnet", "haiku", "fable"], since, catalog.released)
+  ] : [];
+  return { at: now.toISOString().slice(0, 16) + "Z", sources, cli, models, newFamilies: families, escalations: escalations(cli, models, families, sourceErrors) };
+}
+function writeReport(report, env = process.env) {
+  const dir = stateDir(env);
+  mkdirSync2(dir, { recursive: true });
+  const text = JSON.stringify(report, null, 2) + `
+`;
+  writeFileSync2(join28(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeFileSync2(join28(dir, "latest.json"), text);
+  return join28(dir, "latest.json");
+}
+function health(env = process.env, now = new Date) {
+  const path = join28(stateDir(env), "latest.json");
+  if (!existsSync(path))
+    return { code: 1, text: `claudex-switch sync: no report yet (${path}); run claudex-switch sync-check --apply` };
+  const report = JSON.parse(readFileSync3(path, "utf-8"));
+  const age = (now.getTime() - Date.parse(report.at)) / 3600000;
+  const head = `claudex-switch sync ${report.at}: ${report.escalations.length} escalation(s)`;
+  if (age > MAX_AGE_HOURS)
+    return { code: 1, text: `${head}
+report is ${Math.round(age)}h old (> ${MAX_AGE_HOURS}h): the daily run is not running` };
+  if (report.escalations.length)
+    return { code: 1, text: [head, ...report.escalations.map((e) => `  - ${e}`), `report: ${path}`].join(`
+`) };
+  return { code: 0, text: `${head} OK` };
+}
+async function syncCheck(args) {
+  if (args.includes("--health")) {
+    const result = health();
+    console.log(result.text);
+    process.exitCode = result.code;
+    return;
+  }
+  const report = await buildReport(args.includes("--apply"));
+  const path = writeReport(report);
+  console.log(args.includes("--json") ? JSON.stringify(report, null, 2) : `${renderReport(report)}
+report: ${path}`);
+  process.exitCode = report.escalations.length ? 1 : 0;
 }
 
 // src/webconfig/server.ts
@@ -23295,6 +23554,7 @@ var HELP = `
     claudex-switch current             Show active accounts
     claudex-switch import              Import existing accounts
     claudex-switch update              Upgrade to the latest release
+    claudex-switch sync-check [--apply] [--json] [--health]  Compare agent CLIs and model aliases with what was published
     claudex-switch --version           Show version and auto-update to the latest release
     claudex-switch help                Show this help
 
@@ -23317,20 +23577,20 @@ function isRepoLocalEntrypoint(scriptPath) {
     return false;
   const entry = resolve4(scriptPath);
   const entryName = basename5(entry);
-  const parentName = basename5(dirname11(entry));
+  const parentName = basename5(dirname12(entry));
   let root = null;
   if (parentName === "src" && entryName === "index.ts") {
-    root = dirname11(dirname11(entry));
+    root = dirname12(dirname12(entry));
   } else if (parentName === "dist" && (entryName === "claudex-switch.js" || entryName === "claudex-switch")) {
-    root = dirname11(dirname11(entry));
+    root = dirname12(dirname12(entry));
   }
   if (!root)
     return false;
-  const packageFile = join28(root, "package.json");
-  if (!existsSync(packageFile))
+  const packageFile = join29(root, "package.json");
+  if (!existsSync2(packageFile))
     return false;
   try {
-    const pkg = JSON.parse(readFileSync3(packageFile, "utf-8"));
+    const pkg = JSON.parse(readFileSync4(packageFile, "utf-8"));
     return pkg.name === "claudex-switch";
   } catch {
     return false;
@@ -23423,7 +23683,7 @@ async function interactivePicker() {
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   const shortcutIndex = command === "use" ? 1 : 0;
-  if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "current"].includes(command)) && args[shortcutIndex] === "cc") {
+  if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "sync-check", "current"].includes(command)) && args[shortcutIndex] === "cc") {
     args.splice(shortcutIndex, 1, "--run", "--cliproxy", "claudecode");
   }
   try {
@@ -23601,6 +23861,9 @@ async function main() {
         break;
       case "update":
         await update();
+        break;
+      case "sync-check":
+        await syncCheck(args);
         break;
       case "help":
       case "--help":

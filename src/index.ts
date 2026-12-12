@@ -26,6 +26,7 @@ import { refresh } from "./commands/refresh";
 import { model } from "./commands/model";
 import { version } from "./commands/version";
 import { update } from "./commands/update";
+import { syncCheck } from "./commands/sync-check";
 import { webconfig } from "./commands/webconfig";
 import { doctor } from "./commands/doctor";
 import { blank, error, hint } from "./lib/ui";
@@ -55,6 +56,7 @@ const HELP = `
     claudex-switch current             Show active accounts
     claudex-switch import              Import existing accounts
     claudex-switch update              Upgrade to the latest release
+    claudex-switch sync-check [--apply] [--json] [--health]  Compare agent CLIs and model aliases with what was published
     claudex-switch --version           Show version and auto-update to the latest release
     claudex-switch help                Show this help
 
@@ -226,7 +228,7 @@ async function interactivePicker(): Promise<void> {
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   const shortcutIndex = command === "use" ? 1 : 0;
-  if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "current"].includes(command)) && args[shortcutIndex] === "cc") {
+  if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "sync-check", "current"].includes(command)) && args[shortcutIndex] === "cc") {
     args.splice(shortcutIndex, 1, "--run", "--cliproxy", "claudecode");
   }
 
@@ -426,6 +428,10 @@ async function main(): Promise<void> {
 
       case "update":
         await update();
+        break;
+
+      case "sync-check":
+        await syncCheck(args);
         break;
 
       case "help":

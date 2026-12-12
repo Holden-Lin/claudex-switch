@@ -30,7 +30,7 @@ const MODEL_EFFORT_LEVELS = new Set([
 ]);
 
 // Named aliases track the newest generation of each tier; older ids remain reachable verbatim.
-const CODEX_NAMED_ALIASES: Record<string, string> = {
+export const CODEX_NAMED_ALIASES: Record<string, string> = {
   astra: "gpt-6.3-astra",
   sol: "gpt-6.2-sol",
   terra: "gpt-6.1-terra",
@@ -38,7 +38,7 @@ const CODEX_NAMED_ALIASES: Record<string, string> = {
 };
 
 // A bare `fable` follows the latest Fable release.
-const CLAUDE_LATEST_FABLE = "claude-fable-5-2";
+export const CLAUDE_LATEST_FABLE = "claude-fable-5-2";
 
 export function isModelEffort(value: string | undefined): value is string {
   return value !== undefined && MODEL_EFFORT_LEVELS.has(value.toLowerCase());
