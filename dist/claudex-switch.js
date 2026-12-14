@@ -16894,7 +16894,8 @@ import { join as join19 } from "path";
 import { randomUUID as randomUUID13 } from "crypto";
 var AUTH_FILE = "auth.json";
 var CONFIG_FILE = "config.toml";
-var PRIVATE_ENTRIES = new Set([AUTH_FILE, `${AUTH_FILE}.lock`, CONFIG_FILE, "accounts"]);
+var DAEMON_DIR = "app-server-daemon";
+var PRIVATE_ENTRIES = new Set([AUTH_FILE, `${AUTH_FILE}.lock`, CONFIG_FILE, "accounts", DAEMON_DIR]);
 async function isDefaultCodexAccount(reg, account) {
   if (reg.active_account_key !== account.account_key)
     return false;
@@ -16936,8 +16937,16 @@ async function prepareCodexRunHome(account) {
     await writeFile12(configPath, privateConfig, { mode: 384 });
     await chmod12(configPath, 384);
   }
+  await ensurePrivateDir2(join19(home, DAEMON_DIR));
   await linkSharedEntries(home);
   return home;
+}
+async function ensurePrivateDir2(path) {
+  try {
+    if ((await lstat2(path)).isSymbolicLink())
+      await unlink6(path);
+  } catch {}
+  await mkdir19(path, { recursive: true, mode: 448 });
 }
 async function replaceCodexRunAuth(accountKey, auth) {
   const file = join19(codexRunHome(accountKey), AUTH_FILE);
@@ -20933,7 +20942,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.34.4",
+  version: "1.34.5",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
