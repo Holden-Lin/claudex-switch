@@ -5,6 +5,8 @@
 // (tests/fixtures/fake-cli/opencode), and asserts only what a user would see:
 // which account each running session sends requests as, whether it still
 // can, and which alias is the default. Keep them unchanged across refactors.
+// Each sequence starts several CLI/broker processes; its explicit 30s budget
+// covers the whole flow rather than Bun's default 5s for an individual test.
 //
 // Go API keys run against both OpenCode families: V1 injects the key per
 // process; V2 keeps it in an alias-private SQLite store. Console
@@ -266,7 +268,7 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     h.expectWorksAs(a, "A");
     h.expectWorksAs(await h.startRun("go-b"), "B");
     expect(await h.defaultAlias()).toBe("go-a");
-  });
+  }, 30_000);
 
   test("2 refresh B: a running `A --run` is unaffected; B restarts with its new key", async () => {
     h.issueKey("key-a", "A");
@@ -279,7 +281,7 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     h.expectWorksAs(a, "A");
     h.revokeKey("key-b");
     h.expectWorksAs(await h.startRun("go-b"), "B");
-  });
+  }, 30_000);
 
   test("3 A and B running, default switched back and forth: both keep their identity; a plain `opencode` keeps its own login", async () => {
     h.issueKey("key-a", "A");
@@ -297,7 +299,7 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
       h.expectWorksAs(b, "B");
       if (!v2) h.expectWorksAs(h.plainSession(), "C");
     }
-  });
+  }, 30_000);
 
   test("4 refresh B cancelled or rejected: B keeps its working key and the default is unchanged", async () => {
     h.issueKey("key-a", "A");
@@ -321,7 +323,7 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     }
     expect(await h.defaultAlias()).toBe("go-a");
     h.expectWorksAs(await h.startRun("go-b"), "B");
-  });
+  }, 30_000);
 
   test("4b refresh B succeeds: the default account is unchanged", async () => {
     h.issueKey("key-a", "A");
@@ -332,7 +334,7 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     await use("go-a");
     await refreshGo("go-b", "key-b2");
     expect(await h.defaultAlias()).toBe("go-a");
-  });
+  }, 30_000);
 
   test("5 a second `A --run`, also after A's key was replaced: the first session keeps working", async () => {
     h.issueKey("key-a", "A");
@@ -350,7 +352,7 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
     for (const session of [first, second, third]) await session.stop();
     h.revokeKey("key-a");
     expect(h.request(await h.startRun("go-a"))).toMatchObject({ ok: true, key: "key-a2" });
-  });
+  }, 30_000);
 
   test("6 purge A while `A --run` runs: the running session keeps working (V2 refuses until it exits)", async () => {
     h.issueKey("key-a", "A");
@@ -368,7 +370,7 @@ describe.each([["V1", "1.18.30"], ["V2", "2.0.32"]] as const)("account flows (op
       h.expectWorksAs(a, "A");
     }
     expect((await loadAliases()).aliases).toEqual([]);
-  });
+  }, 30_000);
 });
 
 // ---- Console subscription (browser login, V2 only) ----
@@ -390,7 +392,7 @@ describe("account flows (opencode Console subscription)", () => {
     h.expectWorksAs(a, "A");
     h.expectWorksAs(await h.startRun("sub-b"), "B");
     expect(await h.defaultAlias()).toBe("sub-a");
-  });
+  }, 30_000);
 
   test("console 2+3 refresh B and switch the default while A and B run: both keep their identity", async () => {
     await h.addConsole("sub-a", "A");
@@ -404,7 +406,7 @@ describe("account flows (opencode Console subscription)", () => {
       h.expectWorksAs(a, "A");
       h.expectWorksAs(b, "B");
     }
-  });
+  }, 30_000);
 
   test("console 4 refresh B cancelled or signed in as someone else: B keeps its grant; the default is unchanged", async () => {
     await h.addConsole("sub-a", "A");
@@ -421,7 +423,7 @@ describe("account flows (opencode Console subscription)", () => {
     await refreshConsole("sub-b", "B");
     expect(await h.defaultAlias()).toBe("sub-a");
     h.expectWorksAs(await h.startRun("sub-b"), "B");
-  });
+  }, 30_000);
 
   test("console 5 rotation inside `A --run`, exit, restart: the rotated token is used, never the dead one", async () => {
     await h.addConsole("sub-a", "A");
@@ -429,7 +431,7 @@ describe("account flows (opencode Console subscription)", () => {
     expect(h.request(first, true)).toMatchObject({ ok: true, account: email("A") });
     await first.stop();
     h.expectWorksAs(await h.startRun("sub-a"), "A");
-  });
+  }, 30_000);
 
   test("console 6 three windows of A stay independent when the first exits; quota works and refresh/purge name the owner", async () => {
     await h.addConsole("sub-a", "A");
