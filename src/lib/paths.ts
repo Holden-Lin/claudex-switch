@@ -183,7 +183,7 @@ export function openCodeProfileV2CredentialStateFile(profileId: string): string 
   return join(openCodeProfileV2RuntimeDir(profileId), "credentials.json");
 }
 
-// One lease file per running V2 Go-key `--run` of this alias.
+// One lease file per running V2 Go-key or Console `--run` of this alias.
 export function openCodeProfileV2SessionsDir(profileId: string): string {
   return join(openCodeProfileV2RuntimeDir(profileId), "sessions");
 }

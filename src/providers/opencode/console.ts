@@ -2,7 +2,9 @@ import { spawn } from "child_process";
 import { chmod, mkdir } from "fs/promises";
 import { join } from "path";
 import { cleanupOpenShimDir, createOpenShimDir } from "../../lib/browser";
-import { OPENCODE_LOCKS_DIR, openCodeProfileConsoleLock, openCodeProfileV2DatabaseFile, openCodeProfileV2DataHome, openCodeProfileV2RuntimeDir } from "../../lib/paths";
+import { OPENCODE_LOCKS_DIR, openCodeProfileConsoleLock, openCodeProfileV2DatabaseFile, openCodeProfileV2DataHome, openCodeProfileV2RuntimeDir, openCodeProfileV2SessionsDir } from "../../lib/paths";
+import { assertNoOpenCodeSessions } from "./lock";
+import { acquireConsoleSession, consoleUpstream, installConsoleRefreshPlugin, stopConsoleProxy, watchConsoleProxy } from "./console-proxy";
 import type { OpenCodeGoProfileData, UsageFetchResult, UsageInfo } from "../../types";
 import { readOpenCodeConsoleCredentials, type OpenCodeConsoleCredential } from "./native";
 import { fetchOpenCodeGoCatalogIds, prepareOpenCodeModelCatalog } from "./catalog";
@@ -36,7 +38,7 @@ export async function openCodeConsoleEnvironment(profileId: string): Promise<Nod
 }
 
 function consoleUrl(credential: OpenCodeConsoleCredential, path: string): URL {
-  const url = new URL(`${credential.value.metadata.server.replace(/\/$/, "")}${path}`);
+  const url = new URL(`${consoleUpstream(credential.value).replace(/\/$/, "")}${path}`);
   // Native OpenCode supports self-hosted Consoles. HTTP is local-test only.
   if (url.username || url.password || url.search || url.hash ||
       (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)))) {
@@ -118,7 +120,7 @@ async function nativeModels(env: NodeJS.ProcessEnv, credentialId: string): Promi
             throw new ConsoleReconnectError("OpenCode subscription authorization needs reconnecting.");
           }
           const stored = (await readOpenCodeConsoleCredentials(env.OPENCODE_DB!)).find((item) => item.id === credentialId);
-          if (stored && stored.value.expires > Date.now() + 5 * 60_000 && record(integration) &&
+          if (stored && stored.value.expires > Date.now() && record(integration) &&
               Array.isArray(integration.connections) && record(integration.connections[0]) &&
               integration.connections[0].id === credentialId && !integration.connections[0].status) {
             const nextSignature = JSON.stringify(models);
@@ -228,6 +230,18 @@ export function buildOpenCodeConsoleConfig(source: string | undefined, model: st
 
 /** Login into a disposable native store; publish only a verified account/workspace. */
 export async function loginOpenCodeConsole(profileId: string, previous?: OpenCodeGoProfileData): Promise<OpenCodeGoProfileData> {
+  await mkdir(OPENCODE_LOCKS_DIR(), { recursive: true, mode: 0o700 });
+  const release = await acquireProfileLock(openCodeProfileConsoleLock(profileId), "subscription account", 100);
+  try {
+    // Hold admission through login: a new grant can revoke the old one even
+    // before we publish locally, so refuse before opening its browser.
+    await assertNoOpenCodeSessions(openCodeProfileV2SessionsDir(profileId));
+    await stopConsoleProxy(profileId);
+    return await stageOpenCodeConsoleLogin(profileId, previous);
+  } finally { await release(); }
+}
+
+async function stageOpenCodeConsoleLogin(profileId: string, previous?: OpenCodeGoProfileData): Promise<OpenCodeGoProfileData> {
   const stagedId = createOpenCodeProfileId();
   const stagedEnv = await openCodeConsoleEnvironment(stagedId);
   stagedEnv.OPENCODE_CONFIG_CONTENT = "{}";
@@ -267,8 +281,7 @@ export async function loginOpenCodeConsole(profileId: string, previous?: OpenCod
     env.OPENCODE_CONFIG_PROJECT_DISABLE = "1";
     delete env.OPENCODE_CONFIG;
     delete env.OPENCODE_CONFIG_DIR;
-    const release = await acquireProfileLock(openCodeProfileConsoleLock(profileId), "subscription account");
-    try {
+    {
       if (previous?.console) {
         const current = await getOpenCodeProfileData(profileId);
         if (current.console?.credentialId !== previous.console.credentialId) {
@@ -293,7 +306,7 @@ export async function loginOpenCodeConsole(profileId: string, previous?: OpenCod
           throw error;
         }
       });
-    } finally { await release(); }
+    }
     return profile;
   } finally {
     cleanupOpenShimDir(shimDir);
@@ -301,13 +314,15 @@ export async function loginOpenCodeConsole(profileId: string, previous?: OpenCod
   }
 }
 
-/** Keep the native refresh writer exclusive until the TUI exits. */
+/** Serialize admission; native windows share only leases and the refresh broker. */
 export async function prepareOpenCodeConsoleRun(profileId: string, selectedModel?: string): Promise<{ env: NodeJS.ProcessEnv; release: () => Promise<void>; compactionGuard?: OpenCodeCompactionGuard }> {
   const env = await openCodeConsoleEnvironment(profileId);
-  const release = await acquireProfileLock(openCodeProfileConsoleLock(profileId), "subscription account");
+  const releaseAdmission = await acquireProfileLock(openCodeProfileConsoleLock(profileId), "subscription account");
+  let releaseLease: (() => Promise<void>) | undefined;
   try {
     const profile = await getOpenCodeProfileData(profileId);
     const credential = await readPinnedConsoleCredential(profileId, profile);
+    releaseLease = await acquireConsoleSession(profileId, credential.id);
     const source = env.OPENCODE_CONFIG_CONTENT;
     env.OPENCODE_CONFIG_CONTENT = "{}";
     const models = await nativeModels(env, credential.id);
@@ -341,8 +356,11 @@ export async function prepareOpenCodeConsoleRun(profileId: string, selectedModel
       const provider = response.ok ? locationData(await response.json()) : null;
       if (!record(provider) || provider.integrationID !== "opencode") throw new Error("OpenCode Console is not using this alias's subscription integration.");
     });
-    return { env, release, compactionGuard };
-  } catch (error) { await release(); throw error; }
+    await installConsoleRefreshPlugin(env, profileId, credential.id);
+    const unwatch = watchConsoleProxy(profileId, credential.id);
+    return { env, release: async () => { unwatch(); await releaseLease?.(); }, compactionGuard };
+  } catch (error) { await releaseLease?.(); throw error; }
+  finally { await releaseAdmission(); }
 }
 
 export async function fetchOpenCodeConsoleUsage(profileId: string): Promise<UsageFetchResult> {
@@ -352,13 +370,18 @@ export async function fetchOpenCodeConsoleUsage(profileId: string): Promise<Usag
       const env = await openCodeConsoleEnvironment(profileId);
       env.OPENCODE_CONFIG_CONTENT = "{}";
       const release = await acquireProfileLock(openCodeProfileConsoleLock(profileId), "subscription account");
-      try { await nativeModels(env, credential.id); credential = await readPinnedConsoleCredential(profileId); }
-      finally { await release(); }
+      let releaseLease: (() => Promise<void>) | undefined;
+      try {
+        releaseLease = await acquireConsoleSession(profileId, credential.id);
+        await nativeModels(env, credential.id); credential = await readPinnedConsoleCredential(profileId);
+      }
+      finally { await releaseLease?.(); await release(); }
     }
     const response = await consoleGet(credential, "/api/go/status");
     if (response.status === 401 || response.status === 403) return { usage: null, note: "reconnect required" };
     if (!response.ok) return { usage: null, note: "quota unavailable" };
     const status = parseOpenCodeConsoleStatus(await response.json());
     return { usage: status.usage, note: !status.active ? "Go subscription required" : status.usage ? null : "quota unavailable" };
-  } catch (error) { return { usage: null, note: error instanceof ConsoleReconnectError ? "reconnect required" : "quota unavailable" }; }
+  } catch (error) { return { usage: null, note: error instanceof ConsoleReconnectError ? "reconnect required"
+    : error instanceof Error && error.message.includes("refresh proxy") ? "local refresh proxy unavailable; retry list" : "quota unavailable" }; }
 }

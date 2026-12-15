@@ -48,6 +48,7 @@ function db() {
   }
   mkdirSync(dirname(path), { recursive: true });
   const database = new Database(path);
+  database.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=10000");
   database.exec("CREATE TABLE IF NOT EXISTS credential (id text PRIMARY KEY, integration_id text, label text, value text, active integer, created integer)");
   return database;
 }
@@ -155,7 +156,7 @@ function consoleLogin() {
   insert(database, "opencode", `cred_${randomUUID()}`, "OpenCode Console", {
     type: "oauth", methodID: "device", access: grant.access, refresh: grant.refresh,
     expires: Date.now() + 24 * 3600_000,
-    metadata: { server: "https://opencode.ai/console", accountID: next.account, email: next.email, orgID: next.org, orgName: next.org },
+    metadata: { server: process.env.FAKE_CONSOLE_URL || "https://opencode.ai/console", accountID: next.account, email: next.email, orgID: next.org, orgName: next.org },
   });
   database.close();
 }
@@ -189,7 +190,7 @@ function resolveSessionCredential() {
   return key ? { store: "env", key } : null;
 }
 
-function request(state, rotate) {
+async function request(state, rotate) {
   if (!state) return { ok: false, reason: "no credential" };
   let value;
   if (state.store === "env") {
@@ -211,6 +212,16 @@ function request(state, rotate) {
   if (!entry) return { ok: false, reason: "refresh token rotated out" };
   const [id, grant] = entry;
   if (rotate) {
+    if (value.metadata.claudexUpstream) {
+      const response = await fetch(value.metadata.server + "/auth/device/token", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ grant_type: "refresh_token", refresh_token: value.refresh, client_id: "opencode-cli" }) });
+      if (!response.ok) return { ok: false, reason: "refresh unavailable" };
+      const token = await response.json();
+      const database = db();
+      database.prepare("UPDATE credential SET value=? WHERE id=?").run(JSON.stringify({ ...value, access: token.access_token, refresh: token.refresh_token, expires: Date.now() + token.expires_in * 1000 }), state.id);
+      database.close();
+      return { ok: true, account: grant.email, org: grant.org };
+    }
     // Native refresh: new tokens in the session's own row; the old refresh
     // token stops working.
     update((next) => {
@@ -227,7 +238,31 @@ function request(state, rotate) {
   return { ok: true, account: grant.email, org: grant.org };
 }
 
-if (args[0] === "--version") {
+if (args[0] === "__console-auth-server") {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path === "/auth/device/token") {
+      const body = await req.json();
+      const token = update((s) => {
+        const entry = Object.entries(s.consoleGrants).find(([, grant]) => grant.refresh === body.refresh_token);
+        if (!entry) return null;
+        const [id, grant] = entry;
+        grant.gen++;
+        grant.access = `access-${id}-${grant.gen}`; grant.refresh = `refresh-${id}-${grant.gen}`;
+        return { access_token: grant.access, refresh_token: grant.refresh, expires_in: 3600, org_id: grant.org };
+      });
+      return token ? Response.json(token) : Response.json({ error: "invalid_grant" }, { status: 400 });
+    }
+    if (path === "/api/v2/config") return Response.json({ providers: { "opencode-go": { models: {} } } });
+    const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+    const grant = Object.values(readServer().consoleGrants).find((g) => g.access === bearer);
+    if (!grant) return new Response("", { status: 401 });
+    return Response.json({ access: { endsAt: "2099-01-01T00:00:00Z", meters: {
+      fiveHour: { limitMicroCents: "100", usedMicroCents: grant.email === "a@example.com" ? "10" : "20", resetsAt: null },
+    } } });
+  } });
+  console.log(server.url.toString().replace(/\/$/, ""));
+} else if (args[0] === "--version") {
   console.log(`opencode v${readServer().version}`);
 } else if (args[0] === "serve") {
   serve();
@@ -238,7 +273,7 @@ if (args[0] === "--version") {
 } else if (args[0] === "__request") {
   const stateFile = process.env.FAKE_SESSION_STATE;
   const state = stateFile && existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf-8")) : null;
-  const result = request(state, args.includes("--rotate"));
+  const result = await request(state, args.includes("--rotate"));
   console.log(JSON.stringify(result));
   process.exit(result.ok ? 0 : 1);
 } else {

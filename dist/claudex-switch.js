@@ -33,7 +33,369 @@ var __toESM = (mod, isNodeMode, target) => {
   return to;
 };
 var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
+var __esm = (fn, res, err) => () => {
+  if (fn)
+    try {
+      res = fn(fn = 0);
+    } catch (e) {
+      err = [e];
+    }
+  if (err)
+    throw err[0];
+  return res;
+};
 var __require = /* @__PURE__ */ createRequire(import.meta.url);
+
+// src/lib/home-guard.ts
+import { spawnSync } from "child_process";
+import { tmpdir, userInfo } from "os";
+import { resolve, sep } from "path";
+function isTestRuntime() {
+  return Boolean(process.env.CLAUDEX_TEST_HOME) || false;
+}
+function realHomeDir() {
+  if (realHomeCache !== undefined)
+    return realHomeCache;
+  realHomeCache = null;
+  if (typeof Bun === "undefined") {
+    try {
+      realHomeCache = userInfo().homedir || null;
+    } catch {}
+    return realHomeCache;
+  }
+  try {
+    const result = spawnSync("/bin/sh", ["-c", 'eval echo ~"$(id -un)"'], {
+      encoding: "utf-8",
+      timeout: 5000
+    });
+    const home = result.status === 0 ? result.stdout.trim() : "";
+    realHomeCache = home.startsWith("/") ? home : null;
+  } catch {}
+  return realHomeCache;
+}
+function isInside(path, root) {
+  const target = resolve(path);
+  const base = resolve(root);
+  return target === base || target.startsWith(base.endsWith(sep) ? base : base + sep);
+}
+function refusal(what, realHome) {
+  return new Error(`Refusing to ${what}: this is a test run (CLAUDEX_TEST_HOME or NODE_ENV=test) ` + `and the path is inside the real home ${realHome}. ` + "Set CLAUDEX_TEST_HOME=$(mktemp -d) before the run; paths are resolved per call, " + "so setting it after import also works.");
+}
+function assertTestHomeIsolated(home) {
+  if (!isTestRuntime())
+    return home;
+  const realHome = realHomeDir();
+  if (realHome && resolve(home) === resolve(realHome)) {
+    throw refusal(`use ${home} as HOME`, realHome);
+  }
+  return home;
+}
+function assertTestWriteTarget(path) {
+  if (!isTestRuntime())
+    return;
+  const realHome = realHomeDir();
+  if (!realHome || !isInside(path, realHome))
+    return;
+  const testHome = process.env.CLAUDEX_TEST_HOME;
+  if (testHome && resolve(testHome) !== resolve(realHome) && isInside(path, testHome))
+    return;
+  if (!isInside(realHome, tmpdir()) && isInside(path, tmpdir()))
+    return;
+  throw refusal(`write ${path}`, realHome);
+}
+var realHomeCache;
+var init_home_guard = () => {};
+
+// src/lib/paths.ts
+import { homedir } from "os";
+import { join } from "path";
+function homeDir() {
+  return assertTestHomeIsolated(process.env.CLAUDEX_TEST_HOME || process.env.HOME || homedir());
+}
+function openCodeProfileConsoleLock(profileId) {
+  return join(OPENCODE_LOCKS_DIR(), `${profileId}.lock`);
+}
+function claudeProfileDir(name) {
+  return join(CLAUDE_PROFILES_DIR(), name);
+}
+function claudeProfileCredentials(name) {
+  return join(claudeProfileDir(name), ".credentials.json");
+}
+function claudeProfileConfigDir(name) {
+  return join(claudeProfileDir(name), "config");
+}
+function claudeProfileSecureStorageDir(name) {
+  return join(claudeProfileDir(name), "secure-storage");
+}
+function claudeProfileConfigJson(name) {
+  return join(claudeProfileConfigDir(name), ".claude.json");
+}
+function claudeProfileDataFile(name) {
+  return join(claudeProfileDir(name), "profile.json");
+}
+function claudeProfileAccountFile(name) {
+  return join(claudeProfileDir(name), "account.json");
+}
+function claudeProfileClaudeSettingsFile(name) {
+  return join(claudeProfileDir(name), "claude-settings.json");
+}
+function cliProxyAPIProfileDir(profileId) {
+  return join(CLI_PROXY_API_DIR(), profileId);
+}
+function cliProxyAPIAuthDir(profileId) {
+  return join(cliProxyAPIProfileDir(profileId), "auth");
+}
+function cliProxyAPIEnvFile(profileId) {
+  return join(cliProxyAPIProfileDir(profileId), ".env");
+}
+function cliProxyAPIConfigFile(profileId) {
+  return join(cliProxyAPIProfileDir(profileId), "runtime.yaml");
+}
+function cliProxyAPIClaudeSettingsFile(profileId) {
+  return join(cliProxyAPIProfileDir(profileId), "claude-settings.json");
+}
+function cliProxyAPISessionsDir(profileId) {
+  return join(cliProxyAPIProfileDir(profileId), "sessions");
+}
+function cliProxyAPIStateFile(profileId) {
+  return join(cliProxyAPIProfileDir(profileId), "state.json");
+}
+function cliProxyAPIStartupLock(profileId) {
+  return join(CLI_PROXY_API_DIR(), "locks", `${profileId}.lock`);
+}
+function openCodeProfileDir(profileId) {
+  return join(OPENCODE_PROFILES_DIR(), profileId);
+}
+function openCodeProfileDataHome(profileId) {
+  return join(openCodeProfileDir(profileId), "data");
+}
+function openCodeProfileV2RuntimeDir(profileId) {
+  return join(openCodeProfileDir(profileId), "v2-runtime");
+}
+function openCodeProfileV2DataHome(profileId) {
+  return join(openCodeProfileV2RuntimeDir(profileId), "data");
+}
+function openCodeProfileV2DatabaseFile(profileId) {
+  return join(openCodeProfileV2DataHome(profileId), "opencode", "opencode.db");
+}
+function openCodeProfileV2ModelInventoryFile(profileId) {
+  return join(openCodeProfileV2RuntimeDir(profileId), "models.json");
+}
+function openCodeProfileV2CredentialStateFile(profileId) {
+  return join(openCodeProfileV2RuntimeDir(profileId), "credentials.json");
+}
+function openCodeProfileV2SessionsDir(profileId) {
+  return join(openCodeProfileV2RuntimeDir(profileId), "sessions");
+}
+function openCodeProfileAuthFile(profileId) {
+  return join(openCodeProfileDataHome(profileId), "opencode", "auth.json");
+}
+function openCodeProfileDataFile(profileId) {
+  return join(openCodeProfileDir(profileId), "profile.json");
+}
+function codexAccountFileKey(accountKey) {
+  const needsEncoding = !accountKey || accountKey === "." || accountKey === ".." || [...accountKey].some((ch) => !/[a-zA-Z0-9\-_.]/.test(ch));
+  return needsEncoding ? Buffer.from(accountKey).toString("base64url") : accountKey;
+}
+function codexAccountAuthFile(accountKey) {
+  return join(CODEX_ACCOUNTS_DIR(), `${codexAccountFileKey(accountKey)}.auth.json`);
+}
+function codexRunHome(accountKey) {
+  return join(CLAUDEX_DIR(), "codex-run", codexAccountFileKey(accountKey));
+}
+var CLAUDE_DIR = () => join(homeDir(), ".claude"), CLAUDE_JSON = () => join(homeDir(), ".claude.json"), CREDENTIALS_FILE = () => join(CLAUDE_DIR(), ".credentials.json"), SETTINGS_FILE = () => join(CLAUDE_DIR(), "settings.json"), CLAUDE_PROFILES_DIR = () => join(homeDir(), ".claude-profiles"), CLAUDE_STATE_FILE = () => join(CLAUDE_PROFILES_DIR(), "state.json"), CODEX_DIR = () => join(homeDir(), ".codex"), CODEX_AUTH_FILE = () => join(CODEX_DIR(), "auth.json"), CODEX_CONFIG_FILE = () => join(CODEX_DIR(), "config.toml"), CODEX_ACCOUNTS_DIR = () => join(CODEX_DIR(), "accounts"), CODEX_REGISTRY_FILE = () => join(CODEX_ACCOUNTS_DIR(), "registry.json"), CLAUDEX_DIR = () => join(homeDir(), ".claudex-switch"), ALIAS_REGISTRY_FILE = () => join(CLAUDEX_DIR(), "aliases.json"), ALIAS_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "aliases"), CODEX_REGISTRY_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "codex-registry"), RELAYS_FILE = () => join(CLAUDEX_DIR(), "relays.json"), MANAGED_ENV_FILE = () => join(CLAUDEX_DIR(), "managed-env.json"), USAGE_CACHE_FILE = () => join(CLAUDEX_DIR(), "usage-cache.json"), USAGE_REFRESH_LOCK = () => join(CLAUDEX_DIR(), "usage-refresh.lock"), ACTIVITY_CACHE_FILE = () => join(CLAUDEX_DIR(), "activity-cache.json"), CLI_PROXY_API_DIR = () => join(CLAUDEX_DIR(), "cliproxyapi"), CLI_PROXY_API_LINKS_FILE = () => join(CLAUDEX_DIR(), "cliproxy-links.json"), CLI_PROXY_API_LOGIN_LOCK = () => join(CLI_PROXY_API_DIR(), "login.lock"), OPENCODE_PROFILES_DIR = () => join(CLAUDEX_DIR(), "opencode", "profiles"), OPENCODE_STATE_FILE = () => join(CLAUDEX_DIR(), "opencode", "state.json"), OPENCODE_LOCKS_DIR = () => join(CLAUDEX_DIR(), "opencode", "locks"), OPENCODE_GLOBAL_DATA_DIR = () => join(process.env.XDG_DATA_HOME ?? join(homeDir(), ".local", "share"), "opencode"), OPENCODE_GLOBAL_AUTH_FILE = () => join(OPENCODE_GLOBAL_DATA_DIR(), "auth.json");
+var init_paths = __esm(() => {
+  init_home_guard();
+});
+
+// src/lib/file-lock.ts
+import { randomUUID } from "crypto";
+import { open, readFile, rm, stat } from "fs/promises";
+async function acquireFileLock(lockPath, resourceName, timeoutMs = 1e4, product = "OpenCode") {
+  const timeoutAt = Date.now() + timeoutMs;
+  const token = randomUUID();
+  let ownerPid;
+  while (Date.now() < timeoutAt) {
+    try {
+      const handle = await open(lockPath, "wx", 384);
+      await handle.writeFile(JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }));
+      await handle.close();
+      return async () => {
+        try {
+          const current = JSON.parse(await readFile(lockPath, "utf8"));
+          if (current.token === token)
+            await rm(lockPath, { force: true });
+        } catch {}
+      };
+    } catch (error) {
+      if (error.code !== "EEXIST") {
+        throw new Error(`Could not lock this alias's private ${product} ${resourceName}.`);
+      }
+    }
+    try {
+      const owner = JSON.parse(await readFile(lockPath, "utf8"));
+      if (typeof owner.pid === "number" && Number.isInteger(owner.pid)) {
+        ownerPid = owner.pid;
+        try {
+          process.kill(owner.pid, 0);
+        } catch (error) {
+          if (error.code === "ESRCH") {
+            await rm(lockPath, { force: true });
+            continue;
+          }
+        }
+      } else {
+        const age = Date.now() - (await stat(lockPath)).mtimeMs;
+        if (age > 30000) {
+          await rm(lockPath, { force: true });
+          continue;
+        }
+      }
+    } catch {
+      try {
+        if (Date.now() - (await stat(lockPath)).mtimeMs > 30000) {
+          await rm(lockPath, { force: true });
+        }
+      } catch {}
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Timed out waiting for this alias's private ${product} ${resourceName} lock${ownerPid ? ` (PID ${ownerPid})` : ""}; exit the owning operation, then retry.`);
+}
+var init_file_lock = () => {};
+
+// src/lib/fs.ts
+import { readFile as readFile2, writeFile, access, rename, unlink, stat as stat2, mkdir, realpath } from "fs/promises";
+import { dirname, join as join2, basename } from "path";
+import { randomUUID as randomUUID2 } from "crypto";
+async function fileExists(path) {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function readJson(path, fallback, strict = false) {
+  try {
+    const content = await readFile2(path, "utf-8");
+    return JSON.parse(content);
+  } catch (error) {
+    if (strict && error.code !== "ENOENT") {
+      throw new Error(`Cannot read JSON store ${path}. The file was not changed. Restore a known-good backup before retrying.`, { cause: error });
+    }
+    return fallback;
+  }
+}
+async function writeJson(path, data) {
+  await writeJsonAtomic(path, data);
+}
+async function writeJsonSecure(path, data) {
+  await writeJsonAtomic(path, data, 384);
+}
+async function writeJsonAtomic(path, data, mode) {
+  assertTestWriteTarget(path);
+  path = await realpath(path).catch((error) => {
+    if (error.code === "ENOENT")
+      return path;
+    throw error;
+  });
+  assertTestWriteTarget(path);
+  const existingMode = mode ?? await stat2(path).then((s) => s.mode & 511).catch((error) => {
+    if (error.code === "ENOENT")
+      return 384;
+    throw error;
+  });
+  const temporary = join2(dirname(path), `.${basename(path)}.${randomUUID2()}.tmp`);
+  try {
+    await writeFile(temporary, JSON.stringify(data, null, 2), { mode: existingMode, flag: "wx" });
+    await rename(temporary, path);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+}
+async function withJsonLock(path, action) {
+  assertTestWriteTarget(path);
+  await mkdir(dirname(path), { recursive: true });
+  const release = await acquireFileLock(`${path}.lock`, path, 1e4, "JSON store");
+  try {
+    return await action();
+  } finally {
+    await release();
+  }
+}
+var init_fs = __esm(() => {
+  init_home_guard();
+  init_file_lock();
+});
+
+// src/providers/opencode/lock.ts
+import { randomUUID as randomUUID4 } from "crypto";
+import { mkdir as mkdir3, readdir as readdir3, readFile as readFile4, rm as rm3, stat as stat4, writeFile as writeFile2 } from "fs/promises";
+import { join as join7 } from "path";
+async function acquireSessionLease(directory) {
+  await mkdir3(directory, { recursive: true, mode: 448 });
+  const leasePath = join7(directory, `${randomUUID4()}.json`);
+  await writeFile2(leasePath, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), {
+    mode: 384,
+    flag: "wx"
+  });
+  return async () => {
+    await rm3(leasePath, { force: true });
+  };
+}
+async function hasLiveSessionLeases(directory) {
+  return (await liveSessionOwners(directory)).length > 0;
+}
+async function assertNoOpenCodeSessions(directory) {
+  const owners = await liveSessionOwners(directory);
+  if (owners.length) {
+    throw new Error(`This OpenCode account is running in another terminal (${owners.map((pid) => pid ? `PID ${pid}` : "session starting").join(", ")}); exit those sessions, then retry.`);
+  }
+}
+async function liveSessionOwners(directory) {
+  let names;
+  try {
+    names = await readdir3(directory);
+  } catch {
+    return [];
+  }
+  const live = new Set;
+  for (const name of names) {
+    if (!name.endsWith(".json"))
+      continue;
+    const leasePath = join7(directory, name);
+    try {
+      const owner = JSON.parse(await readFile4(leasePath, "utf8"));
+      if (typeof owner.pid === "number" && Number.isInteger(owner.pid) && owner.pid > 0) {
+        try {
+          process.kill(owner.pid, 0);
+          live.add(owner.pid);
+          continue;
+        } catch (error) {
+          if (error.code !== "ESRCH") {
+            live.add(owner.pid);
+            continue;
+          }
+        }
+      }
+    } catch {
+      try {
+        if (Date.now() - (await stat4(leasePath)).mtimeMs < 30000) {
+          live.add(0);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+    }
+    await rm3(leasePath, { force: true });
+  }
+  return [...live];
+}
+var init_lock = __esm(() => {
+  init_file_lock();
+});
 
 // node_modules/yoctocolors-cjs/index.js
 var require_yoctocolors_cjs = __commonJS(function(exports, module) {
@@ -1562,7 +1924,478 @@ var require_lib = __commonJS(function(exports, module) {
   module.exports = MuteStream;
 });
 
+// src/providers/opencode/native.ts
+import { execFile as execFile2 } from "child_process";
+import { promisify } from "util";
+import { join as join13 } from "path";
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function nativeOpenCodeDatabaseFile() {
+  const override = process.env.OPENCODE_DB?.trim();
+  if (override)
+    return override;
+  return join13(OPENCODE_GLOBAL_DATA_DIR(), "opencode.db");
+}
+async function queryRows(dbPath, sql) {
+  try {
+    const mod = await import(["bun", "sqlite"].join(":"));
+    const db = new mod.Database(dbPath, { readonly: true });
+    try {
+      return db.prepare(sql).all();
+    } finally {
+      db.close();
+    }
+  } catch {}
+  try {
+    const { stdout } = await execFileAsync("sqlite3", [
+      "-readonly",
+      "-json",
+      dbPath,
+      sql
+    ]);
+    const parsed = JSON.parse(stdout.trim() || "[]");
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {}
+  if (!process.versions.bun) {
+    try {
+      const { stdout } = await execFileAsync(process.execPath, [
+        "--disable-warning=ExperimentalWarning",
+        "--input-type=module",
+        "-e",
+        `import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync(process.argv[1], { readOnly: true });
+try { process.stdout.write(JSON.stringify(db.prepare(process.argv[2]).all())); }
+finally { db.close(); }`,
+        dbPath,
+        sql
+      ]);
+      const parsed = JSON.parse(stdout.trim() || "[]");
+      return Array.isArray(parsed) ? parsed : null;
+    } catch {}
+  }
+  return null;
+}
+async function readOpenCodeConsoleCredentials(dbPath) {
+  if (!await fileExists(dbPath))
+    return [];
+  const rows = await queryRows(dbPath, "SELECT id, label, value, active FROM credential WHERE integration_id = 'opencode'");
+  if (!rows)
+    throw new Error("Could not read OpenCode's private subscription credentials.");
+  return rows.flatMap((row) => {
+    try {
+      const value = JSON.parse(String(row.value));
+      const metadata = value.metadata;
+      if (typeof row.id !== "string" || value.type !== "oauth" || typeof value.access !== "string" || !value.access || typeof value.refresh !== "string" || !value.refresh || typeof value.expires !== "number" || !Number.isFinite(value.expires) || typeof value.methodID !== "string" || !isRecord(metadata) || typeof metadata.server !== "string" || typeof metadata.accountID !== "string" || !metadata.accountID || typeof metadata.email !== "string" || typeof metadata.orgID !== "string" || !metadata.orgID)
+        return [];
+      return [{ id: row.id, label: String(row.label), active: row.active === 1 || row.active === true, value }];
+    } catch {
+      return [];
+    }
+  });
+}
+function parseCredentialRows(rows) {
+  const credentials = [];
+  for (const row of rows) {
+    if (typeof row.id !== "string" || row.id.length === 0 || typeof row.value !== "string") {
+      continue;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(row.value);
+    } catch {
+      continue;
+    }
+    if (!isRecord(parsed) || typeof parsed.key !== "string" || !parsed.key) {
+      continue;
+    }
+    credentials.push({
+      id: row.id,
+      label: typeof row.label === "string" && row.label ? row.label : "OpenCode Go",
+      key: parsed.key,
+      active: row.active === 1 || row.active === true
+    });
+  }
+  return credentials.toSorted((left, right) => Number(right.active) - Number(left.active) || left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
+}
+async function readNativeOpenCodeGoCredentials() {
+  const dbFile = nativeOpenCodeDatabaseFile();
+  if (!await fileExists(dbFile))
+    return { status: "ok", credentials: [] };
+  const rows = await queryRows(dbFile, "SELECT id, label, value, active FROM credential WHERE integration_id = 'opencode-go'");
+  if (!rows)
+    return { status: "unavailable" };
+  return { status: "ok", credentials: parseCredentialRows(rows) };
+}
+var execFileAsync;
+var init_native = __esm(() => {
+  init_paths();
+  init_fs();
+  execFileAsync = promisify(execFile2);
+});
+
+// src/providers/opencode/console-proxy.ts
+import { spawn as spawn2 } from "child_process";
+import { randomBytes as randomBytes5 } from "crypto";
+import { createServer as createServer4 } from "http";
+import { mkdir as mkdir12, readFile as readFile10, rm as rm7, writeFile as writeFile7 } from "fs/promises";
+import { join as join14 } from "path";
+import { fileURLToPath } from "url";
+function validateProxyTarget(profileId, credentialId) {
+  if (!/^go-[0-9a-f-]{36}$/i.test(profileId) || !credentialId)
+    throw new Error("Invalid private OpenCode refresh proxy target.");
+}
+function proxyCommand(args) {
+  const entry = import.meta.url.includes("/$bunfs/") ? null : import.meta.url.endsWith(".ts") ? fileURLToPath(new URL("../../index.ts", import.meta.url)) : fileURLToPath(import.meta.url);
+  return [entry ? "bun" : process.execPath, ...entry ? [entry] : [], ...args];
+}
+function proxyWorker(profileId, credentialId, recover = false) {
+  const [command, ...args] = proxyCommand(["__opencode-console-proxy", profileId, credentialId, ...recover ? ["--recover"] : []]);
+  return spawn2(command, args, { detached: true, stdio: "ignore", env: process.env, cwd: openCodeProfileV2RuntimeDir(profileId) });
+}
+async function installConsoleRefreshPlugin(env, profileId, credentialId) {
+  const directory = join14(openCodeProfileV2RuntimeDir(profileId), "console-refresh-plugin");
+  await mkdir12(directory, { recursive: true, mode: 448 });
+  const command = proxyCommand(["__opencode-console-proxy-ensure", profileId, credentialId]);
+  const source = `import {execFile} from "node:child_process";
+import {promisify} from "node:util";
+const command=${JSON.stringify(command)};
+export default {id:"claudex.console-refresh",async setup(ctx){
+ await ctx.integration.transform(editor=>{
+  const method=editor.method.list("opencode").find(item=>item.id==="device");
+  if(!method)throw new Error("OpenCode Console device refresh is unavailable; retry after updating claudex-switch.");
+  editor.method.update({integrationID:"opencode",method,
+   authorize:async()=>{throw new Error("This account is running. Exit its windows, then run claudex-switch refresh <alias>.")},
+   refresh:async value=>{
+    try{await promisify(execFile)(command[0],command.slice(1),{timeout:15000,cwd:${JSON.stringify(openCodeProfileV2RuntimeDir(profileId))}})}
+    catch{throw new Error("Local OpenCode refresh proxy could not start; retry this request or claudex-switch <alias> --run. Direct upstream refresh is disabled.")}
+    const response=await fetch(value.metadata.server+"/auth/device/token",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({grant_type:"refresh_token",refresh_token:value.refresh,client_id:"opencode-cli"}),signal:AbortSignal.timeout(20000),redirect:"error"});
+    if(!response.ok)throw new Error("Local OpenCode refresh proxy could not renew this account; retry this request or claudex-switch list.");
+    const token=await response.json();
+    return {...value,access:token.access_token,refresh:token.refresh_token,expires:Date.now()+token.expires_in*1000};
+   }});
+ });
+}};
+`;
+  for (const [name, content] of [["package.json", JSON.stringify({ name: "claudex-console-refresh", type: "module", exports: { "./server": "./server.mjs" } })], ["server.mjs", source]]) {
+    const path = join14(directory, name);
+    if (await readFile10(path, "utf8").catch(() => "") !== content)
+      await writeFile7(path, content, { mode: 384 });
+  }
+  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? "{}");
+  if (config.plugins !== undefined && !Array.isArray(config.plugins))
+    throw new Error("Invalid OpenCode plugins configuration.");
+  config.plugins = [...(config.plugins ?? []).filter((item) => item !== directory), directory];
+  env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+}
+function consoleUpstream(value) {
+  return typeof value.metadata.claudexUpstream === "string" ? value.metadata.claudexUpstream : value.metadata.server;
+}
+async function acquireConsoleSession(profileId, credentialId) {
+  if (!await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId)))
+    await stopConsoleProxy(profileId);
+  const release = await acquireSessionLease(openCodeProfileV2SessionsDir(profileId));
+  try {
+    await ensureConsoleProxy(profileId, credentialId);
+    await refreshConsoleProxy(profileId, credentialId);
+    return release;
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+async function ensureConsoleProxy(profileId, credentialId) {
+  validateProxyTarget(profileId, credentialId);
+  const release = await acquireFileLock(proxyLock(profileId), "subscription refresh proxy");
+  try {
+    const state = await readJson(stateFile(profileId), null);
+    if (state && state.credentialId === credentialId) {
+      try {
+        const response = await fetch(`http://127.0.0.1:${state.port}/${state.secret}/health`, { signal: AbortSignal.timeout(1000), redirect: "error" });
+        if (response.ok)
+          return;
+      } catch {}
+    }
+    const child = proxyWorker(profileId, credentialId);
+    let spawnFailed = false;
+    child.once("error", () => {
+      spawnFailed = true;
+    });
+    child.unref();
+    const deadline = Date.now() + 1e4;
+    while (!spawnFailed && Date.now() < deadline) {
+      const next = await readJson(stateFile(profileId), null);
+      if (next && child.pid && next.pid === child.pid) {
+        const response = await fetch(`http://127.0.0.1:${next.port}/${next.secret}/health`, { signal: AbortSignal.timeout(1000) }).catch(() => null);
+        if (response?.ok)
+          return;
+      }
+      if (child.exitCode !== null)
+        break;
+      await delay2(50);
+    }
+    child.kill();
+    throw new Error("Could not start this account's local OpenCode refresh proxy; retry --run or list. Direct upstream refresh is disabled.");
+  } finally {
+    await release();
+  }
+}
+function watchConsoleProxy(profileId, credentialId) {
+  let running = false;
+  const timer = setInterval(async () => {
+    if (running)
+      return;
+    running = true;
+    try {
+      await ensureConsoleProxy(profileId, credentialId);
+    } catch {} finally {
+      running = false;
+    }
+  }, 1000);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+async function refreshConsoleProxy(profileId, credentialId) {
+  const credential = (await readOpenCodeConsoleCredentials(openCodeProfileV2DatabaseFile(profileId))).find((item) => item.id === credentialId);
+  const state = await readJson(stateFile(profileId), null);
+  if (!credential || !state || credential.value.metadata.server !== `http://127.0.0.1:${state.port}/${state.secret}`) {
+    throw new Error("OpenCode local refresh proxy is unavailable; retry --run or list. Direct upstream refresh is disabled.");
+  }
+  if (credential.value.expires > Date.now() + 5 * 60000)
+    return;
+  const response = await fetch(`${credential.value.metadata.server}/auth/device/token`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ grant_type: "refresh_token", refresh_token: credential.value.refresh, client_id: "opencode-cli" }),
+    signal: AbortSignal.timeout(20000),
+    redirect: "error"
+  }).catch(() => null);
+  if (!response?.ok)
+    throw new Error("OpenCode local refresh proxy could not renew this account; retry --run or list.");
+  await response.arrayBuffer();
+}
+async function stopConsoleProxy(profileId) {
+  const state = await readJson(stateFile(profileId), null);
+  if (!state)
+    return;
+  let reachable = false;
+  try {
+    await fetch(`http://127.0.0.1:${state.port}/${state.secret}/stop`, { method: "POST", signal: AbortSignal.timeout(3000) });
+    reachable = true;
+  } catch {}
+  if (!reachable) {
+    try {
+      process.kill(state.pid, 0);
+    } catch (error) {
+      if (error.code === "ESRCH") {
+        const child = proxyWorker(profileId, state.credentialId, true);
+        const code = await new Promise((resolve, reject) => {
+          child.once("close", resolve);
+          child.once("error", reject);
+        });
+        if (code === 0)
+          return;
+      }
+    }
+  }
+  for (let attempt = 0;attempt < 60; attempt++) {
+    if (!await readJson(stateFile(profileId), null))
+      return;
+    await delay2(50);
+  }
+  throw new Error(`Could not stop this account's local OpenCode refresh proxy (PID ${state.pid}); retry after that process exits.`);
+}
+async function runConsoleProxy(profileId, credentialId, recoverOnly = false) {
+  validateProxyTarget(profileId, credentialId);
+  const { Database } = await import(["bun", "sqlite"].join(":"));
+  const db = new Database(openCodeProfileV2DatabaseFile(profileId));
+  db.exec("PRAGMA busy_timeout=10000; PRAGMA synchronous=FULL");
+  const previous = await readJson(stateFile(profileId), null);
+  const row = db.query("SELECT value FROM credential WHERE id=? AND integration_id='opencode'").get(credentialId);
+  if (!row)
+    throw new Error("OpenCode subscription credential disappeared.");
+  const initial = JSON.parse(row.value);
+  const upstream = consoleUpstream(initial);
+  const origin = new URL(upstream);
+  if (origin.username || origin.password || origin.search || origin.hash || origin.protocol !== "https:" && !(origin.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname))) {
+    throw new Error("Invalid OpenCode Console issuer.");
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS claudex_console_token (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS claudex_console_no_regression BEFORE UPDATE OF value ON credential
+    WHEN EXISTS (SELECT 1 FROM claudex_console_token WHERE id=NEW.id AND (
+      json_extract(value,'$.refresh') IS NOT json_extract(NEW.value,'$.refresh') OR
+      json_extract(value,'$.access') IS NOT json_extract(NEW.value,'$.access') OR
+      json_extract(value,'$.expires') IS NOT json_extract(NEW.value,'$.expires') OR
+      json_extract(value,'$.metadata.server') IS NOT json_extract(NEW.value,'$.metadata.server')))
+    BEGIN SELECT RAISE(IGNORE); END;`);
+  const canonicalRow = db.query("SELECT value FROM claudex_console_token WHERE id=?").get(credentialId);
+  let current = canonicalRow ? JSON.parse(canonicalRow.value) : initial;
+  const secret = previous?.credentialId === credentialId ? previous.secret : randomBytes5(24).toString("base64url");
+  let state;
+  let closing = false;
+  let queue = Promise.resolve();
+  function persist(value, retire = false) {
+    db.transaction(() => {
+      const serialized = JSON.stringify(value);
+      db.query("INSERT OR REPLACE INTO claudex_console_token VALUES (?,?)").run(credentialId, serialized);
+      const updated = db.query("UPDATE credential SET value=? WHERE id=? RETURNING id").get(serialized, credentialId);
+      if (!updated)
+        throw new Error("OpenCode subscription disappeared during refresh.");
+      if (retire)
+        db.query("DELETE FROM claudex_console_token WHERE id=?").run(credentialId);
+    })();
+    current = value;
+  }
+  if (recoverOnly) {
+    if (await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId)))
+      throw new Error("Cannot recover a live OpenCode account.");
+    const metadata = { ...current.metadata, server: upstream };
+    delete metadata.claudexUpstream;
+    persist({ ...current, metadata }, true);
+    await rm7(stateFile(profileId), { force: true });
+    db.close();
+    return;
+  }
+  async function exchange(body) {
+    if (body.refresh_token === current.refresh || current.expires <= Date.now()) {
+      const response = await fetch(`${upstream.replace(/\/$/, "")}/auth/device/token`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...body, refresh_token: current.refresh }),
+        signal: AbortSignal.timeout(15000),
+        redirect: "error"
+      });
+      if (!response.ok)
+        throw new Error("Console token exchange failed.");
+      const token = await response.json();
+      if (typeof token.access_token !== "string" || !token.access_token || typeof token.refresh_token !== "string" || !token.refresh_token || typeof token.expires_in !== "number" || !Number.isFinite(token.expires_in) || token.expires_in <= 0 || token.org_id != null && token.org_id !== current.metadata.orgID)
+        throw new Error("Invalid Console token exchange response.");
+      persist({ ...current, access: token.access_token, refresh: token.refresh_token, expires: Date.now() + token.expires_in * 1000 });
+    }
+    return {
+      access_token: current.access,
+      refresh_token: current.refresh,
+      expires_in: Math.max(0, Math.floor((current.expires - Date.now()) / 1000)),
+      org_id: current.metadata.orgID
+    };
+  }
+  const server = createServer4(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const prefix = `/${secret}`;
+    if (!url.pathname.startsWith(`${prefix}/`)) {
+      response.writeHead(404).end();
+      return;
+    }
+    const path = url.pathname.slice(prefix.length);
+    if (path === "/health") {
+      response.writeHead(closing ? 503 : 200).end();
+      return;
+    }
+    if (path === "/stop" && request.method === "POST") {
+      if (await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId))) {
+        response.writeHead(409).end();
+        return;
+      }
+      response.writeHead(204).end();
+      close();
+      return;
+    }
+    if (path !== "/auth/device/token") {
+      if (request.method !== "GET" || !CONTROL_PATHS.has(path)) {
+        response.writeHead(404).end();
+        return;
+      }
+      try {
+        const headers = new Headers;
+        for (const name of ["authorization", "x-org-id", "accept", "user-agent"]) {
+          const value = request.headers[name];
+          if (typeof value === "string")
+            headers.set(name, value);
+        }
+        const result = await fetch(`${upstream.replace(/\/$/, "")}${path}${url.search}`, { headers, redirect: "error", signal: AbortSignal.timeout(15000) });
+        response.writeHead(result.status, { "content-type": result.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
+        response.end(Buffer.from(await result.arrayBuffer()));
+      } catch {
+        response.writeHead(503).end();
+      }
+      return;
+    }
+    if (closing || request.method !== "POST") {
+      response.writeHead(503).end();
+      return;
+    }
+    try {
+      let raw = "";
+      for await (const chunk of request) {
+        raw += chunk;
+        if (raw.length > 16384)
+          throw new Error("Oversized exchange.");
+      }
+      const body = JSON.parse(raw);
+      if (body.grant_type !== "refresh_token" || typeof body.refresh_token !== "string")
+        throw new Error("Invalid exchange.");
+      let result;
+      const work = queue.then(async () => {
+        result = await exchange(body);
+      });
+      queue = work.catch(() => {});
+      await work;
+      response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(result));
+    } catch {
+      response.writeHead(503, { "content-type": "application/json" }).end('{"error":"local_refresh_unavailable"}');
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(previous?.credentialId === credentialId ? previous.port : 0, "127.0.0.1", resolve);
+  });
+  const port = server.address().port;
+  state = { pid: process.pid, port, secret, credentialId, upstream };
+  persist({ ...current, metadata: { ...current.metadata, server: `http://127.0.0.1:${port}/${secret}`, claudexUpstream: upstream } });
+  await writeJsonSecure(stateFile(profileId), state);
+  const idleTimer = setInterval(async () => {
+    const release = await acquireFileLock(openCodeProfileConsoleLock(profileId), "subscription account", 100).catch(() => null);
+    if (!release)
+      return;
+    try {
+      if (!await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId)))
+        await close();
+    } finally {
+      await release();
+    }
+  }, 1000);
+  async function close(retire = true) {
+    if (closing)
+      return;
+    closing = true;
+    clearInterval(idleTimer);
+    await queue;
+    if (retire) {
+      const metadata = { ...current.metadata, server: upstream };
+      delete metadata.claudexUpstream;
+      persist({ ...current, metadata }, true);
+      await rm7(stateFile(profileId), { force: true });
+    }
+    server.close(() => {
+      db.close();
+    });
+    server.closeIdleConnections();
+  }
+  process.once("SIGTERM", () => {
+    close(false);
+  });
+}
+var stateFile = (id) => join14(openCodeProfileV2RuntimeDir(id), "console-proxy.json"), proxyLock = (id) => join14(openCodeProfileV2RuntimeDir(id), "console-proxy.lock"), delay2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), CONTROL_PATHS;
+var init_console_proxy = __esm(() => {
+  init_fs();
+  init_paths();
+  init_lock();
+  init_native();
+  CONTROL_PATHS = new Set(["/api/v2/config", "/api/user", "/api/orgs"]);
+});
+
 // src/providers/claude/profiles.ts
+init_paths();
 import {
   chmod as chmod5,
   copyFile,
@@ -1576,317 +2409,14 @@ import {
 } from "fs/promises";
 import { join as join11 } from "path";
 
-// src/lib/paths.ts
-import { homedir } from "os";
-import { join } from "path";
-
-// src/lib/home-guard.ts
-import { spawnSync } from "child_process";
-import { tmpdir, userInfo } from "os";
-import { resolve, sep } from "path";
-function isTestRuntime() {
-  return Boolean(process.env.CLAUDEX_TEST_HOME) || false;
-}
-var realHomeCache;
-function realHomeDir() {
-  if (realHomeCache !== undefined)
-    return realHomeCache;
-  realHomeCache = null;
-  if (typeof Bun === "undefined") {
-    try {
-      realHomeCache = userInfo().homedir || null;
-    } catch {}
-    return realHomeCache;
-  }
-  try {
-    const result = spawnSync("/bin/sh", ["-c", 'eval echo ~"$(id -un)"'], {
-      encoding: "utf-8",
-      timeout: 5000
-    });
-    const home = result.status === 0 ? result.stdout.trim() : "";
-    realHomeCache = home.startsWith("/") ? home : null;
-  } catch {}
-  return realHomeCache;
-}
-function isInside(path, root) {
-  const target = resolve(path);
-  const base = resolve(root);
-  return target === base || target.startsWith(base.endsWith(sep) ? base : base + sep);
-}
-function refusal(what, realHome) {
-  return new Error(`Refusing to ${what}: this is a test run (CLAUDEX_TEST_HOME or NODE_ENV=test) ` + `and the path is inside the real home ${realHome}. ` + "Set CLAUDEX_TEST_HOME=$(mktemp -d) before the run; paths are resolved per call, " + "so setting it after import also works.");
-}
-function assertTestHomeIsolated(home) {
-  if (!isTestRuntime())
-    return home;
-  const realHome = realHomeDir();
-  if (realHome && resolve(home) === resolve(realHome)) {
-    throw refusal(`use ${home} as HOME`, realHome);
-  }
-  return home;
-}
-function assertTestWriteTarget(path) {
-  if (!isTestRuntime())
-    return;
-  const realHome = realHomeDir();
-  if (!realHome || !isInside(path, realHome))
-    return;
-  const testHome = process.env.CLAUDEX_TEST_HOME;
-  if (testHome && resolve(testHome) !== resolve(realHome) && isInside(path, testHome))
-    return;
-  if (!isInside(realHome, tmpdir()) && isInside(path, tmpdir()))
-    return;
-  throw refusal(`write ${path}`, realHome);
-}
-
-// src/lib/paths.ts
-function homeDir() {
-  return assertTestHomeIsolated(process.env.CLAUDEX_TEST_HOME || process.env.HOME || homedir());
-}
-var CLAUDE_DIR = () => join(homeDir(), ".claude");
-var CLAUDE_JSON = () => join(homeDir(), ".claude.json");
-var CREDENTIALS_FILE = () => join(CLAUDE_DIR(), ".credentials.json");
-var SETTINGS_FILE = () => join(CLAUDE_DIR(), "settings.json");
-var CLAUDE_PROFILES_DIR = () => join(homeDir(), ".claude-profiles");
-var CLAUDE_STATE_FILE = () => join(CLAUDE_PROFILES_DIR(), "state.json");
-var CODEX_DIR = () => join(homeDir(), ".codex");
-var CODEX_AUTH_FILE = () => join(CODEX_DIR(), "auth.json");
-var CODEX_CONFIG_FILE = () => join(CODEX_DIR(), "config.toml");
-var CODEX_ACCOUNTS_DIR = () => join(CODEX_DIR(), "accounts");
-var CODEX_REGISTRY_FILE = () => join(CODEX_ACCOUNTS_DIR(), "registry.json");
-var CLAUDEX_DIR = () => join(homeDir(), ".claudex-switch");
-var ALIAS_REGISTRY_FILE = () => join(CLAUDEX_DIR(), "aliases.json");
-var ALIAS_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "aliases");
-var CODEX_REGISTRY_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "codex-registry");
-var RELAYS_FILE = () => join(CLAUDEX_DIR(), "relays.json");
-var MANAGED_ENV_FILE = () => join(CLAUDEX_DIR(), "managed-env.json");
-var USAGE_CACHE_FILE = () => join(CLAUDEX_DIR(), "usage-cache.json");
-var USAGE_REFRESH_LOCK = () => join(CLAUDEX_DIR(), "usage-refresh.lock");
-var ACTIVITY_CACHE_FILE = () => join(CLAUDEX_DIR(), "activity-cache.json");
-var CLI_PROXY_API_DIR = () => join(CLAUDEX_DIR(), "cliproxyapi");
-var CLI_PROXY_API_LINKS_FILE = () => join(CLAUDEX_DIR(), "cliproxy-links.json");
-var CLI_PROXY_API_LOGIN_LOCK = () => join(CLI_PROXY_API_DIR(), "login.lock");
-var OPENCODE_PROFILES_DIR = () => join(CLAUDEX_DIR(), "opencode", "profiles");
-var OPENCODE_STATE_FILE = () => join(CLAUDEX_DIR(), "opencode", "state.json");
-var OPENCODE_LOCKS_DIR = () => join(CLAUDEX_DIR(), "opencode", "locks");
-function openCodeProfileConsoleLock(profileId) {
-  return join(OPENCODE_LOCKS_DIR(), `${profileId}.lock`);
-}
-var OPENCODE_GLOBAL_DATA_DIR = () => join(process.env.XDG_DATA_HOME ?? join(homeDir(), ".local", "share"), "opencode");
-var OPENCODE_GLOBAL_AUTH_FILE = () => join(OPENCODE_GLOBAL_DATA_DIR(), "auth.json");
-function claudeProfileDir(name) {
-  return join(CLAUDE_PROFILES_DIR(), name);
-}
-function claudeProfileCredentials(name) {
-  return join(claudeProfileDir(name), ".credentials.json");
-}
-function claudeProfileConfigDir(name) {
-  return join(claudeProfileDir(name), "config");
-}
-function claudeProfileSecureStorageDir(name) {
-  return join(claudeProfileDir(name), "secure-storage");
-}
-function claudeProfileConfigJson(name) {
-  return join(claudeProfileConfigDir(name), ".claude.json");
-}
-function claudeProfileDataFile(name) {
-  return join(claudeProfileDir(name), "profile.json");
-}
-function claudeProfileAccountFile(name) {
-  return join(claudeProfileDir(name), "account.json");
-}
-function claudeProfileClaudeSettingsFile(name) {
-  return join(claudeProfileDir(name), "claude-settings.json");
-}
-function cliProxyAPIProfileDir(profileId) {
-  return join(CLI_PROXY_API_DIR(), profileId);
-}
-function cliProxyAPIAuthDir(profileId) {
-  return join(cliProxyAPIProfileDir(profileId), "auth");
-}
-function cliProxyAPIEnvFile(profileId) {
-  return join(cliProxyAPIProfileDir(profileId), ".env");
-}
-function cliProxyAPIConfigFile(profileId) {
-  return join(cliProxyAPIProfileDir(profileId), "runtime.yaml");
-}
-function cliProxyAPIClaudeSettingsFile(profileId) {
-  return join(cliProxyAPIProfileDir(profileId), "claude-settings.json");
-}
-function cliProxyAPISessionsDir(profileId) {
-  return join(cliProxyAPIProfileDir(profileId), "sessions");
-}
-function cliProxyAPIStateFile(profileId) {
-  return join(cliProxyAPIProfileDir(profileId), "state.json");
-}
-function cliProxyAPIStartupLock(profileId) {
-  return join(CLI_PROXY_API_DIR(), "locks", `${profileId}.lock`);
-}
-function openCodeProfileDir(profileId) {
-  return join(OPENCODE_PROFILES_DIR(), profileId);
-}
-function openCodeProfileDataHome(profileId) {
-  return join(openCodeProfileDir(profileId), "data");
-}
-function openCodeProfileV2RuntimeDir(profileId) {
-  return join(openCodeProfileDir(profileId), "v2-runtime");
-}
-function openCodeProfileV2DataHome(profileId) {
-  return join(openCodeProfileV2RuntimeDir(profileId), "data");
-}
-function openCodeProfileV2DatabaseFile(profileId) {
-  return join(openCodeProfileV2DataHome(profileId), "opencode", "opencode.db");
-}
-function openCodeProfileV2ModelInventoryFile(profileId) {
-  return join(openCodeProfileV2RuntimeDir(profileId), "models.json");
-}
-function openCodeProfileV2CredentialStateFile(profileId) {
-  return join(openCodeProfileV2RuntimeDir(profileId), "credentials.json");
-}
-function openCodeProfileV2SessionsDir(profileId) {
-  return join(openCodeProfileV2RuntimeDir(profileId), "sessions");
-}
-function openCodeProfileAuthFile(profileId) {
-  return join(openCodeProfileDataHome(profileId), "opencode", "auth.json");
-}
-function openCodeProfileDataFile(profileId) {
-  return join(openCodeProfileDir(profileId), "profile.json");
-}
-function codexAccountFileKey(accountKey) {
-  const needsEncoding = !accountKey || accountKey === "." || accountKey === ".." || [...accountKey].some((ch) => !/[a-zA-Z0-9\-_.]/.test(ch));
-  return needsEncoding ? Buffer.from(accountKey).toString("base64url") : accountKey;
-}
-function codexAccountAuthFile(accountKey) {
-  return join(CODEX_ACCOUNTS_DIR(), `${codexAccountFileKey(accountKey)}.auth.json`);
-}
-function codexRunHome(accountKey) {
-  return join(CLAUDEX_DIR(), "codex-run", codexAccountFileKey(accountKey));
-}
-
 // src/providers/claude/credentials.ts
+init_paths();
+init_fs();
 import { platform } from "os";
 import { createHash } from "crypto";
 import { spawnSync as spawnSync2 } from "child_process";
 import { rm as rm2 } from "fs/promises";
 import { join as join3 } from "path";
-
-// src/lib/fs.ts
-import { readFile as readFile2, writeFile, access, rename, unlink, stat as stat2, mkdir, realpath } from "fs/promises";
-import { dirname, join as join2, basename } from "path";
-import { randomUUID as randomUUID2 } from "crypto";
-
-// src/lib/file-lock.ts
-import { randomUUID } from "crypto";
-import { open, readFile, rm, stat } from "fs/promises";
-async function acquireFileLock(lockPath, resourceName, timeoutMs = 1e4, product = "OpenCode") {
-  const timeoutAt = Date.now() + timeoutMs;
-  const token = randomUUID();
-  while (Date.now() < timeoutAt) {
-    try {
-      const handle = await open(lockPath, "wx", 384);
-      await handle.writeFile(JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }));
-      await handle.close();
-      return async () => {
-        try {
-          const current = JSON.parse(await readFile(lockPath, "utf8"));
-          if (current.token === token)
-            await rm(lockPath, { force: true });
-        } catch {}
-      };
-    } catch (error) {
-      if (error.code !== "EEXIST") {
-        throw new Error(`Could not lock this alias's private ${product} ${resourceName}.`);
-      }
-    }
-    try {
-      const owner = JSON.parse(await readFile(lockPath, "utf8"));
-      if (typeof owner.pid === "number" && Number.isInteger(owner.pid)) {
-        try {
-          process.kill(owner.pid, 0);
-        } catch (error) {
-          if (error.code === "ESRCH") {
-            await rm(lockPath, { force: true });
-            continue;
-          }
-        }
-      } else {
-        const age = Date.now() - (await stat(lockPath)).mtimeMs;
-        if (age > 30000) {
-          await rm(lockPath, { force: true });
-          continue;
-        }
-      }
-    } catch {
-      try {
-        if (Date.now() - (await stat(lockPath)).mtimeMs > 30000) {
-          await rm(lockPath, { force: true });
-        }
-      } catch {}
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`Timed out waiting for this alias's private ${product} ${resourceName} lock.`);
-}
-
-// src/lib/fs.ts
-async function fileExists(path) {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-async function readJson(path, fallback, strict = false) {
-  try {
-    const content = await readFile2(path, "utf-8");
-    return JSON.parse(content);
-  } catch (error) {
-    if (strict && error.code !== "ENOENT") {
-      throw new Error(`Cannot read JSON store ${path}. The file was not changed. Restore a known-good backup before retrying.`, { cause: error });
-    }
-    return fallback;
-  }
-}
-async function writeJson(path, data) {
-  await writeJsonAtomic(path, data);
-}
-async function writeJsonSecure(path, data) {
-  await writeJsonAtomic(path, data, 384);
-}
-async function writeJsonAtomic(path, data, mode) {
-  assertTestWriteTarget(path);
-  path = await realpath(path).catch((error) => {
-    if (error.code === "ENOENT")
-      return path;
-    throw error;
-  });
-  assertTestWriteTarget(path);
-  const existingMode = mode ?? await stat2(path).then((s) => s.mode & 511).catch((error) => {
-    if (error.code === "ENOENT")
-      return 384;
-    throw error;
-  });
-  const temporary = join2(dirname(path), `.${basename(path)}.${randomUUID2()}.tmp`);
-  try {
-    await writeFile(temporary, JSON.stringify(data, null, 2), { mode: existingMode, flag: "wx" });
-    await rename(temporary, path);
-  } finally {
-    await unlink(temporary).catch(() => {});
-  }
-}
-async function withJsonLock(path, action) {
-  assertTestWriteTarget(path);
-  await mkdir(dirname(path), { recursive: true });
-  const release = await acquireFileLock(`${path}.lock`, path, 1e4, "JSON store");
-  try {
-    return await action();
-  } finally {
-    await release();
-  }
-}
-
-// src/providers/claude/credentials.ts
 var KEYCHAIN_SERVICE = "Claude Code-credentials";
 var HEX_PATTERN = /^[0-9a-f]+$/i;
 function keychainEnabled() {
@@ -2008,6 +2538,8 @@ async function deleteIsolatedCredentials(dir) {
 }
 
 // src/providers/claude/account.ts
+init_paths();
+init_fs();
 async function readOAuthAccount() {
   if (!await fileExists(CLAUDE_JSON()))
     return null;
@@ -2024,7 +2556,12 @@ async function writeOAuthAccount(account) {
   await writeJson(CLAUDE_JSON(), data);
 }
 
+// src/providers/claude/profiles.ts
+init_fs();
+
 // src/providers/claude/settings.ts
+init_paths();
+init_fs();
 import { chmod, mkdir as mkdir2, readdir } from "fs/promises";
 import { dirname as dirname2 } from "path";
 
@@ -2446,6 +2983,8 @@ async function getApiConfig() {
 }
 
 // src/providers/cliproxyapi/managed.ts
+init_paths();
+init_fs();
 import { spawn, spawnSync as spawnSync5 } from "child_process";
 import { realpathSync } from "fs";
 import {
@@ -7943,64 +8482,7 @@ import { homedir as homedir4 } from "node:os";
 import { dirname as dirname4, join as join8, resolve as resolve2 } from "node:path";
 import { Readable as Readable2 } from "node:stream";
 import { pipeline as pipeline2 } from "node:stream/promises";
-
-// src/providers/opencode/lock.ts
-import { randomUUID as randomUUID4 } from "crypto";
-import { mkdir as mkdir3, readdir as readdir3, readFile as readFile4, rm as rm3, stat as stat4, writeFile as writeFile2 } from "fs/promises";
-import { join as join7 } from "path";
-async function acquireSessionLease(directory) {
-  await mkdir3(directory, { recursive: true, mode: 448 });
-  const leasePath = join7(directory, `${randomUUID4()}.json`);
-  await writeFile2(leasePath, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), {
-    mode: 384,
-    flag: "wx"
-  });
-  return async () => {
-    await rm3(leasePath, { force: true });
-  };
-}
-async function hasLiveSessionLeases(directory) {
-  let names;
-  try {
-    names = await readdir3(directory);
-  } catch {
-    return false;
-  }
-  let live = false;
-  for (const name of names) {
-    if (!name.endsWith(".json"))
-      continue;
-    const leasePath = join7(directory, name);
-    try {
-      const owner = JSON.parse(await readFile4(leasePath, "utf8"));
-      if (typeof owner.pid === "number" && Number.isInteger(owner.pid) && owner.pid > 0) {
-        try {
-          process.kill(owner.pid, 0);
-          live = true;
-          continue;
-        } catch (error) {
-          if (error.code !== "ESRCH") {
-            live = true;
-            continue;
-          }
-        }
-      }
-    } catch {
-      try {
-        if (Date.now() - (await stat4(leasePath)).mtimeMs < 30000) {
-          live = true;
-          continue;
-        }
-      } catch {
-        continue;
-      }
-    }
-    await rm3(leasePath, { force: true });
-  }
-  return live;
-}
-
-// src/providers/subscription-plugins/index.ts
+init_lock();
 var FACTORIES = { cursor: CursorAuthPlugin, workbuddy: WorkBuddyAuthPlugin, "workbuddy-ai": WorkBuddyAIAuthPlugin };
 var writes = new Map;
 var contexts = new Map;
@@ -10703,6 +11185,7 @@ function formatBalanceSide(side) {
 }
 
 // src/providers/cliproxyapi/managed.ts
+init_home_guard();
 var CLI_PROXY_API_DEFAULTS = {
   ...CLI_PROXY_API_UPSTREAMS.codex.defaults,
   subagentModel: "claudex-terra-max"
@@ -12141,6 +12624,8 @@ async function installCLIProxyAPIWithHomebrew(spawnCommand = spawn) {
 }
 
 // src/providers/cliproxyapi/native-antigravity.ts
+init_fs();
+init_paths();
 import { randomUUID as randomUUID7 } from "node:crypto";
 import { chmod as chmod4, mkdir as mkdir6, readdir as readdir5, readFile as readFile7, rename as rename4, rm as rm5 } from "node:fs/promises";
 import { dirname as dirname6, join as join10 } from "node:path";
@@ -12781,12 +13266,14 @@ async function aliasSection(entry) {
 
 // src/index.ts
 import { existsSync as existsSync2, readFileSync as readFileSync4 } from "fs";
-import { basename as basename5, dirname as dirname12, join as join29, resolve as resolve4 } from "path";
+import { basename as basename5, dirname as dirname12, join as join30, resolve as resolve4 } from "path";
 
 // src/alias/store.ts
+init_paths();
 import { mkdir as mkdir9 } from "fs/promises";
 
 // src/lib/backup.ts
+init_home_guard();
 import { mkdir as mkdir8, readFile as readFile8, readdir as readdir7, unlink as unlink4, writeFile as writeFile5 } from "fs/promises";
 import { join as join12 } from "path";
 var BACKUP_KEEP = 20;
@@ -12839,6 +13326,7 @@ async function backupBeforeWrite(file, next, dir, identity) {
 }
 
 // src/alias/store.ts
+init_fs();
 function emptyRegistry() {
   return { version: 1, aliases: [] };
 }
@@ -13022,9 +13510,13 @@ async function renameAlias(currentAlias, nextAlias) {
 }
 
 // src/providers/codex/registry.ts
+init_paths();
 import { mkdir as mkdir11 } from "fs/promises";
+init_fs();
 
 // src/providers/codex/config.ts
+init_paths();
+init_fs();
 import { chmod as chmod6, mkdir as mkdir10, readFile as readFile9, writeFile as writeFile6 } from "fs/promises";
 import { dirname as dirname7 } from "path";
 
@@ -13212,6 +13704,7 @@ function findCommentStart(line) {
 }
 
 // src/providers/codex/config.ts
+init_home_guard();
 var DEFAULT_CODEX_MODEL = "gpt-5.4";
 function normalizeCodexModel(value) {
   const normalized = value?.trim();
@@ -13562,116 +14055,14 @@ function managedSessionCreators(reg) {
 }
 
 // src/providers/opencode/profiles.ts
-import { chmod as chmod7, mkdir as mkdir12, rename as rename5, rm as rm7, writeFile as writeFile7 } from "fs/promises";
+init_paths();
+init_fs();
+init_native();
+init_lock();
+init_console_proxy();
+import { chmod as chmod7, mkdir as mkdir13, rename as rename5, rm as rm8, writeFile as writeFile8 } from "fs/promises";
 import { randomUUID as randomUUID8 } from "crypto";
 import { dirname as dirname8 } from "path";
-
-// src/providers/opencode/native.ts
-import { execFile as execFile2 } from "child_process";
-import { promisify } from "util";
-import { join as join13 } from "path";
-var execFileAsync = promisify(execFile2);
-function isRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function nativeOpenCodeDatabaseFile() {
-  const override = process.env.OPENCODE_DB?.trim();
-  if (override)
-    return override;
-  return join13(OPENCODE_GLOBAL_DATA_DIR(), "opencode.db");
-}
-async function queryRows(dbPath, sql) {
-  try {
-    const mod = await import(["bun", "sqlite"].join(":"));
-    const db = new mod.Database(dbPath, { readonly: true });
-    try {
-      return db.prepare(sql).all();
-    } finally {
-      db.close();
-    }
-  } catch {}
-  try {
-    const { stdout } = await execFileAsync("sqlite3", [
-      "-readonly",
-      "-json",
-      dbPath,
-      sql
-    ]);
-    const parsed = JSON.parse(stdout.trim() || "[]");
-    return Array.isArray(parsed) ? parsed : null;
-  } catch {}
-  if (!process.versions.bun) {
-    try {
-      const { stdout } = await execFileAsync(process.execPath, [
-        "--disable-warning=ExperimentalWarning",
-        "--input-type=module",
-        "-e",
-        `import { DatabaseSync } from "node:sqlite";
-const db = new DatabaseSync(process.argv[1], { readOnly: true });
-try { process.stdout.write(JSON.stringify(db.prepare(process.argv[2]).all())); }
-finally { db.close(); }`,
-        dbPath,
-        sql
-      ]);
-      const parsed = JSON.parse(stdout.trim() || "[]");
-      return Array.isArray(parsed) ? parsed : null;
-    } catch {}
-  }
-  return null;
-}
-async function readOpenCodeConsoleCredentials(dbPath) {
-  if (!await fileExists(dbPath))
-    return [];
-  const rows = await queryRows(dbPath, "SELECT id, label, value, active FROM credential WHERE integration_id = 'opencode'");
-  if (!rows)
-    throw new Error("Could not read OpenCode's private subscription credentials.");
-  return rows.flatMap((row) => {
-    try {
-      const value = JSON.parse(String(row.value));
-      const metadata = value.metadata;
-      if (typeof row.id !== "string" || value.type !== "oauth" || typeof value.access !== "string" || !value.access || typeof value.refresh !== "string" || !value.refresh || typeof value.expires !== "number" || !Number.isFinite(value.expires) || typeof value.methodID !== "string" || !isRecord(metadata) || typeof metadata.server !== "string" || typeof metadata.accountID !== "string" || !metadata.accountID || typeof metadata.email !== "string" || typeof metadata.orgID !== "string" || !metadata.orgID)
-        return [];
-      return [{ id: row.id, label: String(row.label), active: row.active === 1 || row.active === true, value }];
-    } catch {
-      return [];
-    }
-  });
-}
-function parseCredentialRows(rows) {
-  const credentials = [];
-  for (const row of rows) {
-    if (typeof row.id !== "string" || row.id.length === 0 || typeof row.value !== "string") {
-      continue;
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(row.value);
-    } catch {
-      continue;
-    }
-    if (!isRecord(parsed) || typeof parsed.key !== "string" || !parsed.key) {
-      continue;
-    }
-    credentials.push({
-      id: row.id,
-      label: typeof row.label === "string" && row.label ? row.label : "OpenCode Go",
-      key: parsed.key,
-      active: row.active === 1 || row.active === true
-    });
-  }
-  return credentials.toSorted((left, right) => Number(right.active) - Number(left.active) || left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
-}
-async function readNativeOpenCodeGoCredentials() {
-  const dbFile = nativeOpenCodeDatabaseFile();
-  if (!await fileExists(dbFile))
-    return { status: "ok", credentials: [] };
-  const rows = await queryRows(dbFile, "SELECT id, label, value, active FROM credential WHERE integration_id = 'opencode-go'");
-  if (!rows)
-    return { status: "unavailable" };
-  return { status: "ok", credentials: parseCredentialRows(rows) };
-}
-
-// src/providers/opencode/profiles.ts
 var OPENCODE_GO_PROVIDER_ID = "opencode-go";
 var OPENCODE_V2_MANAGED_PROVIDER_ID = "claudex-switch-opencode-go";
 function emptyState() {
@@ -13685,7 +14076,7 @@ function isOpenCodeAuthInfo(value) {
 }
 async function ensureProfileDir(profileId) {
   const directory = openCodeProfileDir(profileId);
-  await mkdir12(directory, { recursive: true, mode: 448 });
+  await mkdir13(directory, { recursive: true, mode: 448 });
   await chmod7(directory, 448);
 }
 async function writeProfileData2(profileId, data) {
@@ -13706,7 +14097,7 @@ async function readOpenCodeState() {
   return readJson(OPENCODE_STATE_FILE(), emptyState(), true);
 }
 async function writeOpenCodeState(state) {
-  await mkdir12(OPENCODE_PROFILES_DIR(), { recursive: true, mode: 448 });
+  await mkdir13(OPENCODE_PROFILES_DIR(), { recursive: true, mode: 448 });
   await writeJsonSecure(OPENCODE_STATE_FILE(), state);
 }
 async function setActiveOpenCodeProfile(profileId) {
@@ -13784,21 +14175,21 @@ async function saveOpenCodeGoCredential(profileId, credential) {
     throw new Error("The saved OpenCode Go credential is invalid.");
   }
   const authFile = openCodeProfileAuthFile(profileId);
-  await mkdir12(openCodeProfileDataHome(profileId), {
+  await mkdir13(openCodeProfileDataHome(profileId), {
     recursive: true,
     mode: 448
   });
-  await mkdir12(dirname8(authFile), {
+  await mkdir13(dirname8(authFile), {
     recursive: true,
     mode: 448
   });
   const temporaryFile = `${authFile}.${randomUUID8()}.tmp`;
   try {
-    await writeFile7(temporaryFile, JSON.stringify({ [OPENCODE_GO_PROVIDER_ID]: credential }, null, 2), { mode: 384, flag: "wx" });
+    await writeFile8(temporaryFile, JSON.stringify({ [OPENCODE_GO_PROVIDER_ID]: credential }, null, 2), { mode: 384, flag: "wx" });
     await chmod7(temporaryFile, 384);
     await rename5(temporaryFile, authFile);
   } finally {
-    await rm7(temporaryFile, { force: true });
+    await rm8(temporaryFile, { force: true });
   }
 }
 async function readGlobalOpenCodeGoCredential() {
@@ -13814,14 +14205,14 @@ async function removeOpenCodeProfile(profileId) {
   const profile = await readJson(openCodeProfileDataFile(profileId), null);
   let release;
   if (profile?.console) {
-    await mkdir12(OPENCODE_LOCKS_DIR(), { recursive: true, mode: 448 });
+    await mkdir13(OPENCODE_LOCKS_DIR(), { recursive: true, mode: 448 });
     release = await acquireFileLock(openCodeProfileConsoleLock(profileId), "subscription account", 100);
   }
   try {
-    if (await hasLiveSessionLeases(openCodeProfileV2SessionsDir(profileId))) {
-      throw new Error("This OpenCode account is running in another terminal; exit that session, then retry.");
-    }
-    await rm7(directory, { recursive: true, force: true });
+    await assertNoOpenCodeSessions(openCodeProfileV2SessionsDir(profileId));
+    if (profile?.console)
+      await stopConsoleProxy(profileId);
+    await rm8(directory, { recursive: true, force: true });
     const state = await readOpenCodeState();
     if (state.active === profileId) {
       state.active = null;
@@ -13840,11 +14231,14 @@ import { platform as platform5 } from "os";
 import { createHash as createHash7, randomUUID as randomUUID10 } from "crypto";
 
 // src/providers/codex/auth.ts
-import { chmod as chmod8, copyFile as copyFile2, mkdir as mkdir13, readFile as readFile10, rename as rename6, unlink as unlink5, writeFile as writeFile8 } from "fs/promises";
+init_paths();
+init_fs();
+init_home_guard();
+import { chmod as chmod8, copyFile as copyFile2, mkdir as mkdir14, readFile as readFile11, rename as rename6, unlink as unlink5, writeFile as writeFile9 } from "fs/promises";
 import { randomUUID as randomUUID9 } from "crypto";
 import { dirname as dirname9 } from "path";
 async function ensureAccountsDir2() {
-  await mkdir13(CODEX_ACCOUNTS_DIR(), { recursive: true });
+  await mkdir14(CODEX_ACCOUNTS_DIR(), { recursive: true });
 }
 async function readActiveAuth() {
   if (!await fileExists(CODEX_AUTH_FILE()))
@@ -13862,7 +14256,7 @@ async function switchToAccount(accountKey) {
   if (!await fileExists(srcPath)) {
     throw new Error(`Auth file not found for account: ${accountKey}`);
   }
-  const srcContent = await readFile10(srcPath, "utf-8");
+  const srcContent = await readFile11(srcPath, "utf-8");
   const auth = parseAuthContent(srcContent);
   if (auth?.auth_mode === "apikey") {
     const normalized = normalizeAuthForCodexCli(auth);
@@ -13885,7 +14279,7 @@ async function writeAuthFileIfChanged(path, authData) {
 }
 async function writeRawAuthFileIfChanged(path, content) {
   try {
-    if (await readFile10(path, "utf-8") === content) {
+    if (await readFile11(path, "utf-8") === content) {
       await chmod8(path, 384);
       return;
     }
@@ -13894,10 +14288,10 @@ async function writeRawAuthFileIfChanged(path, content) {
 }
 async function writeRawAuthFile(path, content) {
   assertTestWriteTarget(path);
-  await mkdir13(dirname9(path), { recursive: true });
+  await mkdir14(dirname9(path), { recursive: true });
   const tempPath = `${path}.${process.pid}.${randomUUID9()}.tmp`;
   try {
-    await writeFile8(tempPath, content, { mode: 384 });
+    await writeFile9(tempPath, content, { mode: 384 });
     await rename6(tempPath, path);
     await chmod8(path, 384);
   } catch (err) {
@@ -14125,15 +14519,17 @@ async function assertAliasUsable(alias) {
 }
 
 // src/providers/claude/login.ts
-import { spawn as spawn2 } from "child_process";
-import { mkdir as mkdir14, mkdtemp, rm as rm8 } from "fs/promises";
-import { join as join14 } from "path";
+import { spawn as spawn3 } from "child_process";
+import { mkdir as mkdir15, mkdtemp, rm as rm9 } from "fs/promises";
+import { join as join15 } from "path";
+init_fs();
+init_paths();
 async function runStagedClaudeLogin() {
-  const parent = join14(CLAUDEX_DIR(), "claude-login");
-  await mkdir14(parent, { recursive: true, mode: 448 });
-  const staging = await mkdtemp(join14(parent, "login-"));
-  const configDir = join14(staging, "config");
-  await mkdir14(configDir, { recursive: true, mode: 448 });
+  const parent = join15(CLAUDEX_DIR(), "claude-login");
+  await mkdir15(parent, { recursive: true, mode: 448 });
+  const staging = await mkdtemp(join15(parent, "login-"));
+  const configDir = join15(staging, "config");
+  await mkdir15(configDir, { recursive: true, mode: 448 });
   const browserScript = createPrivateBrowserScript();
   const env = globalClaudeAuthEnv();
   env.CLAUDE_SECURESTORAGE_CONFIG_DIR = staging;
@@ -14141,13 +14537,13 @@ async function runStagedClaudeLogin() {
   if (browserScript)
     env.BROWSER = browserScript;
   try {
-    const proc = spawn2("claude", ["auth", "login"], { stdio: "inherit", env });
+    const proc = spawn3("claude", ["auth", "login"], { stdio: "inherit", env });
     const exitCode = await new Promise((resolve, reject) => {
       proc.on("close", resolve);
       proc.on("error", reject);
     });
     const creds = exitCode === 0 ? await readIsolatedCredentials(staging) : null;
-    const account = creds ? (await readJson(join14(configDir, ".claude.json"), {})).oauthAccount ?? null : null;
+    const account = creds ? (await readJson(join15(configDir, ".claude.json"), {})).oauthAccount ?? null : null;
     const identified = Boolean(account?.accountUuid || account?.emailAddress);
     return {
       exitCode,
@@ -14157,7 +14553,7 @@ async function runStagedClaudeLogin() {
   } finally {
     cleanupBrowserScript(browserScript);
     await deleteIsolatedCredentials(staging).catch(() => {});
-    await rm8(staging, { recursive: true, force: true });
+    await rm9(staging, { recursive: true, force: true });
   }
 }
 function loginMatchesAccount(expected, actual) {
@@ -14172,39 +14568,44 @@ function loginMatchesAccount(expected, actual) {
   return "same";
 }
 
+// src/commands/add.ts
+init_paths();
+
 // src/providers/codex/login.ts
-import { spawn as spawn4 } from "child_process";
+import { spawn as spawn5 } from "child_process";
 import { createInterface as createInterface3 } from "readline";
 
 // src/providers/codex/app-server.ts
-import { spawn as spawn3 } from "child_process";
+import { spawn as spawn4 } from "child_process";
 import { createInterface as createInterface2 } from "readline";
 
 // src/providers/codex/isolated-home.ts
-import { chmod as chmod9, copyFile as copyFile3, mkdtemp as mkdtemp2, readFile as readFile11, rm as rm9, writeFile as writeFile9 } from "fs/promises";
+init_paths();
+init_fs();
+import { chmod as chmod9, copyFile as copyFile3, mkdtemp as mkdtemp2, readFile as readFile12, rm as rm10, writeFile as writeFile10 } from "fs/promises";
 import { tmpdir as tmpdir4 } from "os";
-import { join as join15 } from "path";
+import { join as join16 } from "path";
 var AUTH_FILE_NAME = "auth.json";
 async function prepareIsolatedCodexHome(auth = null, options = {}) {
-  const home = await mkdtemp2(join15(tmpdir4(), "claudex-codex-"));
+  const home = await mkdtemp2(join16(tmpdir4(), "claudex-codex-"));
   await chmod9(home, 448);
   if (options.copyConfig !== false && await fileExists(CODEX_CONFIG_FILE())) {
-    await copyFile3(CODEX_CONFIG_FILE(), join15(home, "config.toml"));
+    await copyFile3(CODEX_CONFIG_FILE(), join16(home, "config.toml"));
   }
   if (auth) {
-    await writeFile9(join15(home, AUTH_FILE_NAME), JSON.stringify(auth, null, 2), { mode: 384 });
+    await writeFile10(join16(home, AUTH_FILE_NAME), JSON.stringify(auth, null, 2), { mode: 384 });
   }
   return home;
 }
 async function readIsolatedCodexAuth(home) {
   try {
-    return JSON.parse(await readFile11(join15(home, AUTH_FILE_NAME), "utf-8"));
+    return JSON.parse(await readFile12(join16(home, AUTH_FILE_NAME), "utf-8"));
   } catch {
     return null;
   }
 }
 async function cleanupIsolatedCodexHome(home) {
-  await rm9(home, { recursive: true, force: true });
+  await rm10(home, { recursive: true, force: true });
 }
 
 // src/providers/codex/app-server.ts
@@ -14239,7 +14640,7 @@ async function acquireServerSlot() {
     serverWaiters.shift()?.();
   };
 }
-async function readCodexRateLimits(auth, spawnAppServer = spawn3) {
+async function readCodexRateLimits(auth, spawnAppServer = spawn4) {
   const release = await acquireServerSlot();
   let codexHome = null;
   try {
@@ -14395,7 +14796,7 @@ async function runIsolatedCodexLogin() {
 }
 function loginInPrivateWindow(env) {
   return new Promise((resolve, reject) => {
-    const proc = spawn4("codex", ["app-server", ...FILE_STORE], {
+    const proc = spawn5("codex", ["app-server", ...FILE_STORE], {
       stdio: ["pipe", "pipe", "ignore"],
       env
     });
@@ -14473,7 +14874,7 @@ ${authUrl}
 async function loginWithCodexCommand(env) {
   const shimDir = createOpenShimDir();
   try {
-    const proc = spawn4("codex", ["login", ...FILE_STORE], {
+    const proc = spawn5("codex", ["login", ...FILE_STORE], {
       stdio: "inherit",
       env: shimDir ? { ...env, PATH: `${shimDir}:${env.PATH}` } : env
     });
@@ -14487,7 +14888,9 @@ async function loginWithCodexCommand(env) {
 }
 
 // src/lib/oneapi.ts
-import { mkdir as mkdir15 } from "fs/promises";
+init_paths();
+init_fs();
+import { mkdir as mkdir16 } from "fs/promises";
 import { dirname as dirname10 } from "path";
 var FETCH_TIMEOUT_MS = 4000;
 var UNLIMITED_THRESHOLD_USD = 1e7;
@@ -14539,7 +14942,7 @@ async function getRelayConfig(origin) {
 async function saveRelayConfig(origin, config) {
   const relays = await readJson(RELAYS_FILE(), {});
   relays[origin] = config;
-  await mkdir15(dirname10(RELAYS_FILE()), { recursive: true });
+  await mkdir16(dirname10(RELAYS_FILE()), { recursive: true });
   await writeJsonSecure(RELAYS_FILE(), relays);
 }
 async function detectRelay(origin) {
@@ -14613,8 +15016,8 @@ async function getJson(url, headers) {
 }
 
 // src/providers/opencode/tui.ts
-import { spawn as spawn5, spawnSync as spawnSync6 } from "child_process";
-async function runOpenCodeTui(profileId, spawnCommand = spawn5) {
+import { spawn as spawn6, spawnSync as spawnSync6 } from "child_process";
+async function runOpenCodeTui(profileId, spawnCommand = spawn6) {
   const proc = spawnCommand("opencode", [], {
     stdio: "inherit",
     env: openCodeSetupEnvironment(profileId)
@@ -14658,22 +15061,29 @@ ${result.stderr ?? ""}`);
   }
 }
 
+// src/commands/opencode-key.ts
+init_native();
+
 // src/providers/opencode/console.ts
-import { spawn as spawn7 } from "child_process";
-import { chmod as chmod11, mkdir as mkdir17 } from "fs/promises";
-import { join as join18 } from "path";
+import { spawn as spawn8 } from "child_process";
+import { chmod as chmod11, mkdir as mkdir18 } from "fs/promises";
+import { join as join19 } from "path";
+init_paths();
+init_lock();
+init_console_proxy();
+init_native();
 
 // src/providers/opencode/catalog.ts
 import { createHash as createHash8, randomUUID as randomUUID11 } from "crypto";
-import { link, readFile as readFile12, rename as rename7, rm as rm10, stat as stat6, writeFile as writeFile10 } from "fs/promises";
-import { join as join16 } from "path";
+import { link, readFile as readFile13, rename as rename7, rm as rm11, stat as stat6, writeFile as writeFile11 } from "fs/promises";
+import { join as join17 } from "path";
 var OPENCODE_GO_CATALOG_URL = "https://opencode.ai/zen/go/v1/models";
 async function prepareOpenCodeModelCatalog(env) {
   const offline = env.OPENCODE_DISABLE_MODELS_FETCH;
   env.OPENCODE_DISABLE_MODELS_FETCH = "1";
   if (env.OPENCODE_MODELS_PATH || !env.XDG_CACHE_HOME)
     return;
-  const path = join16(env.XDG_CACHE_HOME, "claudex-models.json");
+  const path = join17(env.XDG_CACHE_HOME, "claudex-models.json");
   let cached;
   let fresh = false;
   const valid = (data) => {
@@ -14683,7 +15093,7 @@ async function prepareOpenCodeModelCatalog(env) {
     return !!provider && typeof provider === "object" && !Array.isArray(provider) && !!provider.models && typeof provider.models === "object" && !Array.isArray(provider.models) && Object.keys(provider.models).length > 0;
   };
   try {
-    const text = await readFile12(path, "utf8");
+    const text = await readFile13(path, "utf8");
     if (valid(JSON.parse(text)))
       cached = text;
     fresh = cached !== undefined && Date.now() - (await stat6(path)).mtimeMs < 5 * 60000;
@@ -14699,21 +15109,21 @@ async function prepareOpenCodeModelCatalog(env) {
       if (response.ok) {
         const text = await response.text();
         if (valid(JSON.parse(text))) {
-          await writeFile10(temporary, text, { mode: 384 });
+          await writeFile11(temporary, text, { mode: 384 });
           await rename7(temporary, path);
           cached = text;
         }
       }
     } catch {} finally {
-      await rm10(temporary, { force: true });
+      await rm11(temporary, { force: true });
     }
   }
   if (cached) {
     const digest = createHash8("sha256").update(cached).digest("hex");
-    const snapshot = join16(env.XDG_CACHE_HOME, `claudex-models-${digest}.json`);
+    const snapshot = join17(env.XDG_CACHE_HOME, `claudex-models-${digest}.json`);
     const temporary = `${path}.${randomUUID11()}.tmp`;
     try {
-      await writeFile10(temporary, cached, { mode: 384 });
+      await writeFile11(temporary, cached, { mode: 384 });
       try {
         await link(temporary, snapshot);
       } catch (error) {
@@ -14722,7 +15132,7 @@ async function prepareOpenCodeModelCatalog(env) {
       }
       env.OPENCODE_MODELS_PATH = snapshot;
     } finally {
-      await rm10(temporary, { force: true });
+      await rm11(temporary, { force: true });
     }
   }
 }
@@ -14756,10 +15166,14 @@ async function resolveOpenCodeGoModel(input) {
 }
 
 // src/providers/opencode/runtime.ts
-import { randomBytes as randomBytes5, randomUUID as randomUUID12 } from "crypto";
-import { spawn as spawn6 } from "child_process";
-import { join as join17 } from "path";
-import { chmod as chmod10, mkdir as mkdir16, readFile as readFile13, rename as rename8, rm as rm11, writeFile as writeFile11 } from "fs/promises";
+init_lock();
+init_lock();
+init_paths();
+init_fs();
+import { randomBytes as randomBytes6, randomUUID as randomUUID12 } from "crypto";
+import { spawn as spawn7 } from "child_process";
+import { join as join18 } from "path";
+import { chmod as chmod10, mkdir as mkdir17, readFile as readFile14, rename as rename8, rm as rm12, writeFile as writeFile12 } from "fs/promises";
 var OPENCODE_NATIVE_GO_KEY_ENV = "OPENCODE_API_KEY";
 var OPENCODE_FREE_PROVIDER_ID = "opencode";
 function isOpenCodeFreeModel(model) {
@@ -14891,7 +15305,7 @@ function restrictOpenCodeProviders(config, providerId) {
 async function readModelInventory(file) {
   let contents;
   try {
-    contents = await readFile13(file, "utf8");
+    contents = await readFile14(file, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return [];
@@ -14915,13 +15329,13 @@ async function readModelInventory(file) {
 async function writeModelInventory(file, models) {
   const temporaryFile = `${file}.${randomUUID12()}.tmp`;
   try {
-    await writeFile11(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
+    await writeFile12(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
     await chmod10(temporaryFile, 384);
     await rename8(temporaryFile, file);
   } catch {
     throw new Error("Could not save this alias's private OpenCode model history.");
   } finally {
-    await rm11(temporaryFile, { force: true });
+    await rm12(temporaryFile, { force: true });
   }
 }
 async function rememberOpenCodeV2Model(profileId, source, selectedModel) {
@@ -14932,7 +15346,7 @@ async function rememberOpenCodeV2Model(profileId, source, selectedModel) {
   }
   const selectedGoModel = `${OPENCODE_GO_PROVIDER_ID}/${managedModel.slice(OPENCODE_V2_MANAGED_PROVIDER_ID.length + 1)}`;
   const runtimeRoot = openCodeProfileV2RuntimeDir(profileId);
-  await mkdir16(runtimeRoot, { recursive: true, mode: 448 });
+  await mkdir17(runtimeRoot, { recursive: true, mode: 448 });
   await chmod10(runtimeRoot, 448);
   const inventoryFile = openCodeProfileV2ModelInventoryFile(profileId);
   const release = await acquireFileLock(`${inventoryFile}.lock`, "model history");
@@ -14949,7 +15363,7 @@ async function rememberOpenCodeV2Model(profileId, source, selectedModel) {
 async function readOwnedCredentialIds(file) {
   let contents;
   try {
-    contents = await readFile13(file, "utf8");
+    contents = await readFile14(file, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return [];
@@ -14969,7 +15383,7 @@ async function readOwnedCredentialIds(file) {
 async function writeOwnedCredentialIds(file, credentialIds) {
   const temporaryFile = `${file}.${randomUUID12()}.tmp`;
   try {
-    await writeFile11(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
+    await writeFile12(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
       flag: "wx",
       mode: 384
     });
@@ -14978,7 +15392,7 @@ async function writeOwnedCredentialIds(file, credentialIds) {
   } catch {
     throw new Error("Could not update this alias's private OpenCode credential index.");
   } finally {
-    await rm11(temporaryFile, { force: true });
+    await rm12(temporaryFile, { force: true });
   }
 }
 function serverUrlFromLine(line) {
@@ -15087,8 +15501,8 @@ async function fetchOpenCodeApi(fetcher, baseUrl, path, password, init = {}) {
     throw new Error("Could not sync the selected OpenCode Go key to this alias's private database.");
   }
 }
-async function withOpenCodePrivateServer(env, callback, spawnCommand = spawn6) {
-  const password = randomBytes5(32).toString("base64url");
+async function withOpenCodePrivateServer(env, callback, spawnCommand = spawn7) {
+  const password = randomBytes6(32).toString("base64url");
   const serverEnv = { ...env };
   delete serverEnv.OPENCODE_AUTH_CONTENT;
   delete serverEnv[OPENCODE_NATIVE_GO_KEY_ENV];
@@ -15351,9 +15765,9 @@ async function waitForManagedIntegrationKeyMethod(fetcher, baseUrl, password) {
   }
   throw new Error("OpenCode V2's managed Go key method did not become ready; refusing to launch.");
 }
-async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, spawnCommand = spawn6, fetcher = fetch) {
+async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, spawnCommand = spawn7, fetcher = fetch) {
   const runtimeRoot = openCodeProfileV2RuntimeDir(profileId);
-  await mkdir16(runtimeRoot, { recursive: true, mode: 448 });
+  await mkdir17(runtimeRoot, { recursive: true, mode: 448 });
   await chmod10(runtimeRoot, 448);
   const credentialStateFile = openCodeProfileV2CredentialStateFile(profileId);
   const release = await acquireFileLock(`${credentialStateFile}.lock`, "credential sync");
@@ -15440,15 +15854,15 @@ async function prepareOpenCodeV2RunEnvironment(profileId, selectedModel, credent
   const selectedManagedModelId = typeof managedConfig.model === "string" && managedConfig.model.startsWith(`${OPENCODE_V2_MANAGED_PROVIDER_ID}/`) ? managedConfig.model.slice(OPENCODE_V2_MANAGED_PROVIDER_ID.length + 1) : undefined;
   const privateRoot = openCodeProfileV2RuntimeDir(profileId);
   const dataHome = openCodeProfileV2DataHome(profileId);
-  const stateHome = join17(privateRoot, "state");
-  const cacheHome = join17(privateRoot, "cache");
-  const legacyAuthFile = join17(dataHome, "opencode", "auth.json");
+  const stateHome = join18(privateRoot, "state");
+  const cacheHome = join18(privateRoot, "cache");
+  const legacyAuthFile = join18(dataHome, "opencode", "auth.json");
   if (await fileExists(legacyAuthFile)) {
     throw new Error("OpenCode V2 found a legacy auth.json in this alias's private runtime data. It will not import that file into this alias's SQLite database; preserve or remove it before retrying.");
   }
-  await mkdir16(privateRoot, { recursive: true, mode: 448 });
+  await mkdir17(privateRoot, { recursive: true, mode: 448 });
   await chmod10(privateRoot, 448);
-  await Promise.all([dataHome, join17(dataHome, "opencode"), stateHome, cacheHome].map((path) => mkdir16(path, { recursive: true, mode: 448 })));
+  await Promise.all([dataHome, join18(dataHome, "opencode"), stateHome, cacheHome].map((path) => mkdir17(path, { recursive: true, mode: 448 })));
   const env = { ...process.env };
   delete env.OPENCODE_AUTH_CONTENT;
   delete env[OPENCODE_NATIVE_GO_KEY_ENV];
@@ -15476,8 +15890,8 @@ function record(value) {
 async function openCodeConsoleEnvironment(profileId) {
   const root = openCodeProfileV2RuntimeDir(profileId);
   const data = openCodeProfileV2DataHome(profileId);
-  for (const path of [root, data, join18(data, "opencode"), join18(root, "state"), join18(root, "cache"), OPENCODE_LOCKS_DIR()]) {
-    await mkdir17(path, { recursive: true, mode: 448 });
+  for (const path of [root, data, join19(data, "opencode"), join19(root, "state"), join19(root, "cache"), OPENCODE_LOCKS_DIR()]) {
+    await mkdir18(path, { recursive: true, mode: 448 });
     await chmod11(path, 448);
   }
   const env = { ...process.env };
@@ -15486,14 +15900,14 @@ async function openCodeConsoleEnvironment(profileId) {
   delete env.OPENCODE_PASSWORD;
   env.OPENCODE_DB = openCodeProfileV2DatabaseFile(profileId);
   env.XDG_DATA_HOME = data;
-  env.XDG_STATE_HOME = join18(root, "state");
-  env.XDG_CACHE_HOME = join18(root, "cache");
+  env.XDG_STATE_HOME = join19(root, "state");
+  env.XDG_CACHE_HOME = join19(root, "cache");
   env.OPENCODE_DISABLE_AUTOUPDATE = "1";
   await prepareOpenCodeModelCatalog(env);
   return env;
 }
 function consoleUrl(credential, path) {
-  const url = new URL(`${credential.value.metadata.server.replace(/\/$/, "")}${path}`);
+  const url = new URL(`${consoleUpstream(credential.value).replace(/\/$/, "")}${path}`);
   if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) {
     throw new Error("Invalid OpenCode Console server address.");
   }
@@ -15575,7 +15989,7 @@ async function nativeModels(env, credentialId) {
             throw new ConsoleReconnectError("OpenCode subscription authorization needs reconnecting.");
           }
           const stored = (await readOpenCodeConsoleCredentials(env.OPENCODE_DB)).find((item) => item.id === credentialId);
-          if (stored && stored.value.expires > Date.now() + 5 * 60000 && record(integration) && Array.isArray(integration.connections) && record(integration.connections[0]) && integration.connections[0].id === credentialId && !integration.connections[0].status) {
+          if (stored && stored.value.expires > Date.now() && record(integration) && Array.isArray(integration.connections) && record(integration.connections[0]) && integration.connections[0].id === credentialId && !integration.connections[0].status) {
             const nextSignature = JSON.stringify(models);
             stable = nextSignature === signature ? stable + 1 : 0;
             signature = nextSignature;
@@ -15678,10 +16092,21 @@ function buildOpenCodeConsoleConfig(source, model, models, go) {
   return restrictOpenCodeProviders(config, OPENCODE_GO_PROVIDER_ID);
 }
 async function loginOpenCodeConsole(profileId, previous) {
+  await mkdir18(OPENCODE_LOCKS_DIR(), { recursive: true, mode: 448 });
+  const release = await acquireFileLock(openCodeProfileConsoleLock(profileId), "subscription account", 100);
+  try {
+    await assertNoOpenCodeSessions(openCodeProfileV2SessionsDir(profileId));
+    await stopConsoleProxy(profileId);
+    return await stageOpenCodeConsoleLogin(profileId, previous);
+  } finally {
+    await release();
+  }
+}
+async function stageOpenCodeConsoleLogin(profileId, previous) {
   const stagedId = createOpenCodeProfileId();
   const stagedEnv = await openCodeConsoleEnvironment(stagedId);
   stagedEnv.OPENCODE_CONFIG_CONTENT = "{}";
-  stagedEnv.XDG_CONFIG_HOME = join18(openCodeProfileV2RuntimeDir(stagedId), "config");
+  stagedEnv.XDG_CONFIG_HOME = join19(openCodeProfileV2RuntimeDir(stagedId), "config");
   stagedEnv.OPENCODE_CONFIG_PROJECT_DISABLE = "1";
   delete stagedEnv.OPENCODE_CONFIG;
   delete stagedEnv.OPENCODE_CONFIG_DIR;
@@ -15689,7 +16114,7 @@ async function loginOpenCodeConsole(profileId, previous) {
   if (shimDir)
     stagedEnv.PATH = `${shimDir}:${stagedEnv.PATH}`;
   try {
-    const child = spawn7("opencode", ["auth", "login", "opencode", "--method", "device", "--standalone"], { stdio: "inherit", env: stagedEnv });
+    const child = spawn8("opencode", ["auth", "login", "opencode", "--method", "device", "--standalone"], { stdio: "inherit", env: stagedEnv });
     const code = await new Promise((resolve, reject) => {
       child.once("close", resolve);
       child.once("error", () => reject(new Error("Could not start OpenCode subscription login.")));
@@ -15727,8 +16152,7 @@ async function loginOpenCodeConsole(profileId, previous) {
     env.OPENCODE_CONFIG_PROJECT_DISABLE = "1";
     delete env.OPENCODE_CONFIG;
     delete env.OPENCODE_CONFIG_DIR;
-    const release = await acquireFileLock(openCodeProfileConsoleLock(profileId), "subscription account");
-    try {
+    {
       if (previous?.console) {
         const current = await getOpenCodeProfileData(profileId);
         if (current.console?.credentialId !== previous.console.credentialId) {
@@ -15757,8 +16181,6 @@ async function loginOpenCodeConsole(profileId, previous) {
           throw error;
         }
       });
-    } finally {
-      await release();
     }
     return profile;
   } finally {
@@ -15768,10 +16190,12 @@ async function loginOpenCodeConsole(profileId, previous) {
 }
 async function prepareOpenCodeConsoleRun(profileId, selectedModel) {
   const env = await openCodeConsoleEnvironment(profileId);
-  const release = await acquireFileLock(openCodeProfileConsoleLock(profileId), "subscription account");
+  const releaseAdmission = await acquireFileLock(openCodeProfileConsoleLock(profileId), "subscription account");
+  let releaseLease;
   try {
     const profile = await getOpenCodeProfileData(profileId);
     const credential = await readPinnedConsoleCredential(profileId, profile);
+    releaseLease = await acquireConsoleSession(profileId, credential.id);
     const source = env.OPENCODE_CONFIG_CONTENT;
     env.OPENCODE_CONFIG_CONTENT = "{}";
     const models = await nativeModels(env, credential.id);
@@ -15800,10 +16224,17 @@ async function prepareOpenCodeConsoleRun(profileId, selectedModel) {
       if (!record(provider) || provider.integrationID !== "opencode")
         throw new Error("OpenCode Console is not using this alias's subscription integration.");
     });
-    return { env, release, compactionGuard };
+    await installConsoleRefreshPlugin(env, profileId, credential.id);
+    const unwatch = watchConsoleProxy(profileId, credential.id);
+    return { env, release: async () => {
+      unwatch();
+      await releaseLease?.();
+    }, compactionGuard };
   } catch (error) {
-    await release();
+    await releaseLease?.();
     throw error;
+  } finally {
+    await releaseAdmission();
   }
 }
 async function fetchOpenCodeConsoleUsage(profileId) {
@@ -15813,10 +16244,13 @@ async function fetchOpenCodeConsoleUsage(profileId) {
       const env = await openCodeConsoleEnvironment(profileId);
       env.OPENCODE_CONFIG_CONTENT = "{}";
       const release = await acquireFileLock(openCodeProfileConsoleLock(profileId), "subscription account");
+      let releaseLease;
       try {
+        releaseLease = await acquireConsoleSession(profileId, credential.id);
         await nativeModels(env, credential.id);
         credential = await readPinnedConsoleCredential(profileId);
       } finally {
+        await releaseLease?.();
         await release();
       }
     }
@@ -15828,7 +16262,7 @@ async function fetchOpenCodeConsoleUsage(profileId) {
     const status = parseOpenCodeConsoleStatus(await response.json());
     return { usage: status.usage, note: !status.active ? "Go subscription required" : status.usage ? null : "quota unavailable" };
   } catch (error) {
-    return { usage: null, note: error instanceof ConsoleReconnectError ? "reconnect required" : "quota unavailable" };
+    return { usage: null, note: error instanceof ConsoleReconnectError ? "reconnect required" : error instanceof Error && error.message.includes("refresh proxy") ? "local refresh proxy unavailable; retry list" : "quota unavailable" };
   }
 }
 
@@ -15993,7 +16427,9 @@ async function promptForKey(message) {
 }
 
 // src/providers/cliproxyapi/links.ts
-import { mkdir as mkdir18 } from "fs/promises";
+init_paths();
+init_fs();
+import { mkdir as mkdir19 } from "fs/promises";
 function linkKey(target) {
   return target.provider === "codex" ? `codex:${target.accountKey}` : `opencode:${target.profileId}`;
 }
@@ -16005,7 +16441,7 @@ async function readLinks() {
   return file;
 }
 async function writeLinks(file) {
-  await mkdir18(CLAUDEX_DIR(), { recursive: true });
+  await mkdir19(CLAUDEX_DIR(), { recursive: true });
   await writeJsonSecure(CLI_PROXY_API_LINKS_FILE(), file);
 }
 async function getLinkedClaudeProfile(target) {
@@ -16878,19 +17314,24 @@ async function promptCodexApiProvider() {
   };
 }
 
+// src/commands/use.ts
+init_paths();
+
 // src/providers/codex/run-home.ts
+init_paths();
+init_fs();
 import {
   chmod as chmod12,
   lstat as lstat2,
-  mkdir as mkdir19,
+  mkdir as mkdir20,
   readdir as readdir8,
   readlink as readlink2,
   rename as rename9,
   symlink as symlink2,
   unlink as unlink6,
-  writeFile as writeFile12
+  writeFile as writeFile13
 } from "fs/promises";
-import { join as join19 } from "path";
+import { join as join20 } from "path";
 import { randomUUID as randomUUID13 } from "crypto";
 var AUTH_FILE = "auth.json";
 var CONFIG_FILE = "config.toml";
@@ -16910,34 +17351,34 @@ async function isDefaultCodexAccount(reg, account) {
 }
 async function prepareCodexRunHome(account) {
   const home = codexRunHome(account.account_key);
-  await mkdir19(home, { recursive: true, mode: 448 });
+  await mkdir20(home, { recursive: true, mode: 448 });
   await chmod12(home, 448);
-  await mkdir19(CODEX_DIR(), { recursive: true });
-  const auth = await withJsonLock(join19(home, AUTH_FILE), async () => {
+  await mkdir20(CODEX_DIR(), { recursive: true });
+  const auth = await withJsonLock(join20(home, AUTH_FILE), async () => {
     await syncCodexRunAuth(account);
     const snapshot = await readAccountAuth(account.account_key);
     if (!snapshot) {
       throw new Error(`Auth file not found for account: ${account.account_key}`);
     }
-    const live = await readJson(join19(home, AUTH_FILE), null);
+    const live = await readJson(join20(home, AUTH_FILE), null);
     if (snapshot.auth_mode === "apikey" || !live || !isNotOlderAuth(live, snapshot)) {
-      await writeJsonSecure(join19(home, AUTH_FILE), normalizeAuthForCodexCli(snapshot));
+      await writeJsonSecure(join20(home, AUTH_FILE), normalizeAuthForCodexCli(snapshot));
     }
     return snapshot;
   });
-  await chmod12(join19(home, AUTH_FILE), 384);
+  await chmod12(join20(home, AUTH_FILE), 384);
   const privateConfig = await renderCodexRunConfig(account.auth_mode === "apikey" ? account.api_provider : null, auth.auth_mode === "apikey" ? auth.OPENAI_API_KEY ?? undefined : undefined);
-  const configPath = join19(home, CONFIG_FILE);
+  const configPath = join20(home, CONFIG_FILE);
   await removeEntry(configPath);
   if (privateConfig === null) {
-    if (await fileExists(join19(CODEX_DIR(), CONFIG_FILE))) {
-      await linkEntry(join19(CODEX_DIR(), CONFIG_FILE), configPath);
+    if (await fileExists(join20(CODEX_DIR(), CONFIG_FILE))) {
+      await linkEntry(join20(CODEX_DIR(), CONFIG_FILE), configPath);
     }
   } else {
-    await writeFile12(configPath, privateConfig, { mode: 384 });
+    await writeFile13(configPath, privateConfig, { mode: 384 });
     await chmod12(configPath, 384);
   }
-  await ensurePrivateDir2(join19(home, DAEMON_DIR));
+  await ensurePrivateDir2(join20(home, DAEMON_DIR));
   await linkSharedEntries(home);
   return home;
 }
@@ -16946,10 +17387,10 @@ async function ensurePrivateDir2(path) {
     if ((await lstat2(path)).isSymbolicLink())
       await unlink6(path);
   } catch {}
-  await mkdir19(path, { recursive: true, mode: 448 });
+  await mkdir20(path, { recursive: true, mode: 448 });
 }
 async function replaceCodexRunAuth(accountKey, auth) {
-  const file = join19(codexRunHome(accountKey), AUTH_FILE);
+  const file = join20(codexRunHome(accountKey), AUTH_FILE);
   if (!await fileExists(file))
     return;
   await withJsonLock(file, async () => {
@@ -16959,7 +17400,7 @@ async function replaceCodexRunAuth(accountKey, auth) {
 async function syncCodexRunAuth(account) {
   if (account.auth_mode !== "chatgpt")
     return;
-  const runAuth = await readJson(join19(codexRunHome(account.account_key), AUTH_FILE), null);
+  const runAuth = await readJson(join20(codexRunHome(account.account_key), AUTH_FILE), null);
   if (!runAuth || !authMatchesAccount(runAuth, account))
     return;
   const snapshot = await readAccountAuth(account.account_key);
@@ -16970,7 +17411,7 @@ async function syncCodexRunAuth(account) {
   await saveAccountAuth(account.account_key, runAuth);
 }
 async function shareRotatedAuthWithRunHome(accountKey, original, rotated) {
-  const file = join19(codexRunHome(accountKey), AUTH_FILE);
+  const file = join20(codexRunHome(accountKey), AUTH_FILE);
   const runAuth = await readJson(file, null);
   if (!runAuth || !sameAuthCredentialVersion(runAuth, original))
     return;
@@ -16997,7 +17438,7 @@ async function handRotatedAuthToDefault(account) {
     return;
   await switchToAccount(account.account_key);
 }
-var defaultSessionsDir = () => join19(CLAUDEX_DIR(), "codex-default-sessions");
+var defaultSessionsDir = () => join20(CLAUDEX_DIR(), "codex-default-sessions");
 function processAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -17008,8 +17449,8 @@ function processAlive(pid) {
 }
 async function acquireCodexDefaultSessionLease(alias, accountKey) {
   const dir = defaultSessionsDir();
-  await mkdir19(dir, { recursive: true, mode: 448 });
-  const file = join19(dir, `${process.pid}-${randomUUID13()}.json`);
+  await mkdir20(dir, { recursive: true, mode: 448 });
+  const file = join20(dir, `${process.pid}-${randomUUID13()}.json`);
   const lease = {
     alias,
     accountKey,
@@ -17017,7 +17458,7 @@ async function acquireCodexDefaultSessionLease(alias, accountKey) {
     startedAt: new Date().toISOString(),
     cwd: process.cwd()
   };
-  await writeFile12(file, JSON.stringify(lease, null, 2), { mode: 384 });
+  await writeFile13(file, JSON.stringify(lease, null, 2), { mode: 384 });
   return async () => {
     await unlink6(file).catch(() => {});
   };
@@ -17034,11 +17475,11 @@ async function liveCodexDefaultSessions() {
   for (const name of names) {
     if (!name.endsWith(".json"))
       continue;
-    const lease = await readJson(join19(dir, name), null);
+    const lease = await readJson(join20(dir, name), null);
     if (lease && typeof lease.pid === "number" && processAlive(lease.pid))
       live.push(lease);
     else
-      await unlink6(join19(dir, name)).catch(() => {});
+      await unlink6(join20(dir, name)).catch(() => {});
   }
   return live;
 }
@@ -17046,17 +17487,17 @@ async function linkSharedEntries(home) {
   for (const entry of await readdir8(home, { withFileTypes: true })) {
     if (PRIVATE_ENTRIES.has(entry.name) || entry.isSymbolicLink())
       continue;
-    const shared = join19(CODEX_DIR(), entry.name);
+    const shared = join20(CODEX_DIR(), entry.name);
     if (await exists2(shared))
       continue;
     try {
-      await rename9(join19(home, entry.name), shared);
+      await rename9(join20(home, entry.name), shared);
     } catch {}
   }
   for (const entry of await readdir8(CODEX_DIR(), { withFileTypes: true })) {
     if (PRIVATE_ENTRIES.has(entry.name))
       continue;
-    await linkEntry(join19(CODEX_DIR(), entry.name), join19(home, entry.name));
+    await linkEntry(join20(CODEX_DIR(), entry.name), join20(home, entry.name));
   }
 }
 async function linkEntry(source, destination) {
@@ -17089,30 +17530,32 @@ async function exists2(path) {
 }
 
 // src/providers/codex/sessions.ts
+init_paths();
+init_fs();
 import { execFile as execFile3 } from "child_process";
 import { createReadStream, createWriteStream } from "fs";
 import {
   open as open3,
   readdir as readdir9,
-  readFile as readFile14,
+  readFile as readFile15,
   realpath as realpath3,
   rename as rename10,
-  rm as rm12,
+  rm as rm13,
   stat as stat7,
   utimes,
-  writeFile as writeFile13
+  writeFile as writeFile14
 } from "fs/promises";
-import { basename as basename4, join as join20 } from "path";
+import { basename as basename4, join as join21 } from "path";
 import { pipeline as pipeline3 } from "stream/promises";
 import { promisify as promisify2 } from "util";
 import zlib from "zlib";
 var SESSION_DIRS = ["sessions", "archived_sessions"];
 var STATE_DB_CANDIDATES = [
-  join20("sqlite", "state_5.sqlite"),
+  join21("sqlite", "state_5.sqlite"),
   "state_5.sqlite"
 ];
 var HISTORY_DB_CANDIDATES = [
-  join20("sqlite", "thread_history_1.sqlite"),
+  join21("sqlite", "thread_history_1.sqlite"),
   "thread_history_1.sqlite"
 ];
 var PLAIN_SUFFIX = ".jsonl";
@@ -17132,7 +17575,7 @@ async function listRolloutFiles(root) {
       continue;
     }
     for (const entry of entries) {
-      const fullPath = join20(dir, entry.name);
+      const fullPath = join21(dir, entry.name);
       if (entry.isDirectory()) {
         stack.push(fullPath);
       } else if (!entry.isFile() || entry.name.startsWith(".")) {
@@ -17383,7 +17826,7 @@ async function replaceFile(filePath, write) {
     await rename10(tmpPath, filePath);
     await utimes(filePath, atime, mtime).catch(() => {});
   } catch (err) {
-    await rm12(tmpPath, { force: true }).catch(() => {});
+    await rm13(tmpPath, { force: true }).catch(() => {});
     throw err;
   }
 }
@@ -17411,7 +17854,7 @@ async function rewritePlainRollout(filePath, options, growBy) {
   return edit;
 }
 async function rewriteCompressedRollout(filePath, options, growBy) {
-  const decoded = zlib.zstdDecompressSync(await readFile14(filePath));
+  const decoded = zlib.zstdDecompressSync(await readFile15(filePath));
   const newline = decoded.indexOf(10);
   if (newline === -1 || newline >= FIRST_LINE_MAX_BYTES)
     return null;
@@ -17424,7 +17867,7 @@ async function rewriteCompressedRollout(filePath, options, growBy) {
     decoded.subarray(first.restOffset)
   ]);
   await replaceFile(filePath, async (tmpPath, mode) => {
-    await writeFile13(tmpPath, zlib.zstdCompressSync(updated), { mode });
+    await writeFile14(tmpPath, zlib.zstdCompressSync(updated), { mode });
   });
   return edit;
 }
@@ -17458,7 +17901,7 @@ function sqlQuote(value) {
 }
 async function findCodexFile(candidates) {
   for (const candidate of candidates) {
-    const fullPath = join20(CODEX_DIR(), candidate);
+    const fullPath = join21(CODEX_DIR(), candidate);
     if (await fileExists(fullPath))
       return fullPath;
   }
@@ -17580,7 +18023,7 @@ async function syncCodexSessions(options) {
   const keepIds = [];
   const candidates = [];
   for (const dirName of SESSION_DIRS) {
-    for (const file of await listRolloutFiles(join20(CODEX_DIR(), dirName))) {
+    for (const file of await listRolloutFiles(join21(CODEX_DIR(), dirName))) {
       if (file.compressed && !canDecompress)
         continue;
       try {
@@ -17787,7 +18230,7 @@ async function syncCodexSessionVisibility(reg, account) {
 }
 
 // src/commands/run.ts
-import { spawn as spawn8, spawnSync as spawnSync9 } from "child_process";
+import { spawn as spawn9, spawnSync as spawnSync9 } from "child_process";
 
 // src/lib/model-shorthand.ts
 var CLAUDE_SHORTHAND = /^(?:(opus|sonnet|haiku|fable)[-]?)?(\d+(?:\.\d+)*)$/i;
@@ -17941,9 +18384,14 @@ async function model(aliasOrName, defaultModel) {
   blank();
 }
 
+// src/commands/run.ts
+init_fs();
+init_paths();
+
 // src/providers/cliproxyapi/native-codebuddy.ts
-import { chmod as chmod13, mkdir as mkdir20 } from "node:fs/promises";
-import { join as join21 } from "node:path";
+init_paths();
+import { chmod as chmod13, mkdir as mkdir21 } from "node:fs/promises";
+import { join as join22 } from "node:path";
 var ACCOUNT_ENV = /^(?:CODEBUDDY_(?:AUTH_|API_KEY|BASE_URL$|CUSTOM_HEADERS$|USER_ID$|CREDENTIALS_IN_MEMORY$|(?:COPILOT_)?INTERNET_ENVIRON?MENT$)|ACC_|ENV_PRODUCT_CLI_ACCOUNT_TYPE$)/;
 function isWorkBuddyUpstream(upstream) {
   return upstream === "workbuddy" || upstream === "workbuddy-ai";
@@ -17963,8 +18411,8 @@ async function prepareNativeCodeBuddy(alias, profileName, profile) {
   }
   if (!auth)
     throw new Error(`WorkBuddy has no independent login. Retry claudex-switch refresh ${alias}.`);
-  const config = join21(directory, "codebuddy-native");
-  await mkdir20(config, { recursive: true, mode: 448 });
+  const config = join22(directory, "codebuddy-native");
+  await mkdir21(config, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
     await chmod13(config, 448);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !ACCOUNT_ENV.test(key)));
@@ -17995,8 +18443,9 @@ async function ownLogin(directory, upstream) {
 }
 
 // src/providers/cliproxyapi/native-cursor.ts
-import { chmod as chmod14, mkdir as mkdir21 } from "node:fs/promises";
-import { join as join22 } from "node:path";
+init_paths();
+import { chmod as chmod14, mkdir as mkdir22 } from "node:fs/promises";
+import { join as join23 } from "node:path";
 async function prepareNativeCursor(alias, profileName, profile, refresh = false) {
   const directory = cliProxyAPIProfileDir(profile.profileId);
   let token = cursorAccessToken(await readSubscriptionAuth(directory, "cursor"));
@@ -18011,8 +18460,8 @@ async function prepareNativeCursor(alias, profileName, profile, refresh = false)
   }
   if (!token)
     throw new Error(`Cursor has no independent login. Retry claudex-switch refresh ${alias}.`);
-  const config = join22(directory, "cursor-native");
-  await mkdir21(config, { recursive: true, mode: 448 });
+  const config = join23(directory, "cursor-native");
+  await mkdir22(config, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
     await chmod14(config, 448);
   const env = { ...process.env };
@@ -18039,7 +18488,7 @@ function cursorAccessToken(auth) {
 }
 
 // src/commands/run.ts
-import { join as join23 } from "path";
+import { join as join24 } from "path";
 var HEADER_FLAGS = new Set(["--attribution-header"]);
 var MODEL_FLAGS = new Set(["-model", "--model"]);
 var CLAUDE_ATTRIBUTION_HEADER_ENV = "CLAUDE_CODE_ATTRIBUTION_HEADER";
@@ -18153,7 +18602,7 @@ function validateOpenCodeV2RunArgs(args) {
   }
   return { ok: true };
 }
-async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = spawn8, openCodeVersionDetector = detectOpenCodeVersion, openCodeCredentialSync) {
+async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = spawn9, openCodeVersionDetector = detectOpenCodeVersion, openCodeCredentialSync) {
   if (forwardedArgs.includes("-run")) {
     error("-run is no longer supported. Use --run instead.");
     return 1;
@@ -18352,7 +18801,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
       localSettingsFile = await prepareLocalCLIProxyAPIClaudeSettings(profile, runtime, {
         inheritModel: inheritProxyModel,
         modelOverride: runOptions.modelOverride ? resolvedModel : undefined,
-        savedModel: (await readJson(join23(configDir, "settings.json"), {})).model
+        savedModel: (await readJson(join24(configDir, "settings.json"), {})).model
       });
     } catch (err) {
       try {
@@ -18851,6 +19300,7 @@ function setOptionalEnv(env, key, value) {
 import { stripVTControlCharacters as stripVTControlCharacters2 } from "util";
 
 // src/providers/claude/usage.ts
+init_paths();
 var USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 var TOKEN_URL = "https://console.anthropic.com/v1/oauth/token";
 var CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
@@ -18991,9 +19441,14 @@ async function refreshOAuthToken(creds) {
   }
 }
 
+// src/commands/list.ts
+init_paths();
+init_fs();
+
 // src/lib/usage-cache.ts
-import { spawn as spawn9 } from "child_process";
-import { mkdir as mkdir22, open as open4, readFile as readFile15, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile14 } from "fs/promises";
+init_paths();
+import { spawn as spawn10 } from "child_process";
+import { mkdir as mkdir23, open as open4, readFile as readFile16, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile15 } from "fs/promises";
 var LOCK_STALE_MS = 2 * 60000;
 var TRANSIENT_NOTES = new Set(["usage n/a", "quota unavailable"]);
 function emptyUsageCache() {
@@ -19001,7 +19456,7 @@ function emptyUsageCache() {
 }
 async function readUsageCache() {
   try {
-    const parsed = JSON.parse(await readFile15(USAGE_CACHE_FILE(), "utf-8"));
+    const parsed = JSON.parse(await readFile16(USAGE_CACHE_FILE(), "utf-8"));
     if (parsed?.version !== 1 || !parsed.entries || typeof parsed.entries !== "object") {
       return emptyUsageCache();
     }
@@ -19011,9 +19466,9 @@ async function readUsageCache() {
   }
 }
 async function writeUsageCache(cache) {
-  await mkdir22(CLAUDEX_DIR(), { recursive: true });
+  await mkdir23(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${USAGE_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile14(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
+  await writeFile15(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
   await rename11(tmp, USAGE_CACHE_FILE());
 }
 async function usageCacheMtime() {
@@ -19069,7 +19524,7 @@ function formatAge(ms) {
   return `${Math.floor(hours / 24)}d ago`;
 }
 async function acquireRefreshLock() {
-  await mkdir22(CLAUDEX_DIR(), { recursive: true });
+  await mkdir23(CLAUDEX_DIR(), { recursive: true });
   for (let attempt = 0;attempt < 2; attempt++) {
     try {
       const handle = await open4(USAGE_REFRESH_LOCK(), "wx", 384);
@@ -19107,7 +19562,7 @@ function spawnBackgroundRefresh() {
   const script = process.argv[1];
   const compiled = !script || script.startsWith("/$bunfs/") || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(script);
   try {
-    const child = spawn9(process.execPath, compiled ? args : [script, ...args], {
+    const child = spawn10(process.execPath, compiled ? args : [script, ...args], {
       detached: true,
       stdio: "ignore",
       env: process.env
@@ -19118,10 +19573,12 @@ function spawnBackgroundRefresh() {
 }
 
 // src/lib/activity.ts
+init_paths();
 import { execFile as execFile4 } from "child_process";
-import { mkdir as mkdir23, readdir as readdir10, readFile as readFile16, realpath as realpath4, rename as rename12, stat as stat9, writeFile as writeFile15 } from "fs/promises";
-import { join as join24 } from "path";
+import { mkdir as mkdir24, readdir as readdir10, readFile as readFile17, realpath as realpath4, rename as rename12, stat as stat9, writeFile as writeFile16 } from "fs/promises";
+import { join as join25 } from "path";
 import { promisify as promisify3 } from "util";
+init_native();
 var ACTIVITY_DAYS = 30;
 var REFRESH_INTERVAL_MS = 10 * 60000;
 var STALE_START_MS = 2 * 60000;
@@ -19164,7 +19621,7 @@ function emptyActivityCache() {
 }
 async function readActivityCache() {
   try {
-    const parsed = JSON.parse(await readFile16(ACTIVITY_CACHE_FILE(), "utf-8"));
+    const parsed = JSON.parse(await readFile17(ACTIVITY_CACHE_FILE(), "utf-8"));
     if (parsed?.version !== 1 || !parsed.days || typeof parsed.days !== "object") {
       return emptyActivityCache();
     }
@@ -19174,9 +19631,9 @@ async function readActivityCache() {
   }
 }
 async function writeActivityCache(cache) {
-  await mkdir23(CLAUDEX_DIR(), { recursive: true });
+  await mkdir24(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${ACTIVITY_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile15(tmp, JSON.stringify(cache), { mode: 384 });
+  await writeFile16(tmp, JSON.stringify(cache), { mode: 384 });
   await rename12(tmp, ACTIVITY_CACHE_FILE());
 }
 function localDay(ms) {
@@ -19235,7 +19692,7 @@ async function recentJsonlFiles(roots, since) {
     seenDirs.add(real);
     const entries = await readdir10(real, { withFileTypes: true }).catch(() => []);
     await Promise.all(entries.map(async (entry) => {
-      const path = join24(real, entry.name);
+      const path = join25(real, entry.name);
       if (entry.isDirectory() || entry.isSymbolicLink()) {
         const info = await stat9(path).catch(() => null);
         if (info?.isDirectory())
@@ -19255,13 +19712,13 @@ async function recentJsonlFiles(roots, since) {
   return [...files];
 }
 async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join24(CLAUDE_DIR(), "projects")];
+  const roots = [join25(CLAUDE_DIR(), "projects")];
   for (const profile of await readdir10(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join24(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+    roots.push(join25(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
   const seen = new Set;
   for (const file of await recentJsonlFiles(roots, since)) {
-    const text = await readFile16(file, "utf-8").catch(() => "");
+    const text = await readFile17(file, "utf-8").catch(() => "");
     for (const line of text.split(`
 `)) {
       if (!line.includes('"usage"'))
@@ -19287,9 +19744,9 @@ async function collectClaudeTokens(since, addTokens, cwds) {
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join24(CODEX_DIR(), "sessions"), join24(CODEX_DIR(), "archived_sessions")], since);
+  const files = await recentJsonlFiles([join25(CODEX_DIR(), "sessions"), join25(CODEX_DIR(), "archived_sessions")], since);
   for (const file of files) {
-    const text = await readFile16(file, "utf-8").catch(() => "");
+    const text = await readFile17(file, "utf-8").catch(() => "");
     let previous = 0;
     for (const line of text.split(`
 `)) {
@@ -19551,8 +20008,9 @@ function parseSnapshot(snapshot) {
 }
 
 // src/providers/cliproxyapi/usage.ts
-import { readFile as readFile17, readdir as readdir11 } from "node:fs/promises";
-import { join as join25 } from "node:path";
+init_paths();
+import { readFile as readFile18, readdir as readdir11 } from "node:fs/promises";
+import { join as join26 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
   if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
@@ -19564,7 +20022,7 @@ async function fetchCLIProxyAPIUsage(profile) {
     const files = (await readdir11(directory)).filter((name) => name.endsWith(".json"));
     if (files.length !== 1)
       return { usage: null, note: "usage n/a" };
-    const auth = JSON.parse(await readFile17(join25(directory, files[0]), "utf8"));
+    const auth = JSON.parse(await readFile18(join26(directory, files[0]), "utf8"));
     if (auth.type !== "antigravity" || typeof auth.access_token !== "string" || !auth.access_token) {
       return { usage: null, note: "usage n/a" };
     }
@@ -20282,7 +20740,9 @@ async function rename13(currentAlias, nextAlias) {
 }
 
 // src/accounts/purge.ts
-import { rm as rm13, unlink as unlink8 } from "fs/promises";
+import { rm as rm14, unlink as unlink8 } from "fs/promises";
+init_fs();
+init_paths();
 async function planPurge(aliasName) {
   const reg = await loadAliases();
   const entry = findAlias(reg, aliasName);
@@ -20316,7 +20776,7 @@ async function purgeAccount(aliasName) {
       if (await fileExists(authFile)) {
         await unlink8(authFile);
       }
-      await rm13(codexRunHome(entry.target.accountKey), {
+      await rm14(codexRunHome(entry.target.accountKey), {
         recursive: true,
         force: true
       });
@@ -20403,7 +20863,9 @@ async function current2() {
 }
 
 // src/commands/import.ts
+init_paths();
 import { readdir as readdir12 } from "fs/promises";
+init_fs();
 async function importAccounts() {
   blank();
   info("Scanning for existing accounts...");
@@ -20519,10 +20981,12 @@ async function importCodexAccounts(reg) {
 }
 
 // src/commands/refresh.ts
-import { spawn as spawn10 } from "child_process";
+import { spawn as spawn11 } from "child_process";
 import { randomUUID as randomUUID14 } from "node:crypto";
-import { rm as rm14, stat as stat10 } from "node:fs/promises";
-import { join as join26 } from "node:path";
+import { rm as rm15, stat as stat10 } from "node:fs/promises";
+import { join as join27 } from "node:path";
+init_fs();
+init_paths();
 async function refresh(aliasOrName, options = {}) {
   blank();
   const aliasReg = await loadAliases();
@@ -20741,7 +21205,7 @@ async function refreshNativeAntigravity(alias, profileName) {
 }
 async function stagedNativeAntigravityLogin(alias, profileName) {
   const live = await prepareNativeAntigravity(profileName);
-  const staging = join26(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
+  const staging = join27(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
   try {
     const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
     const exitCode = await runLoginCommand("agy", args, env);
@@ -20769,7 +21233,7 @@ async function stagedNativeAntigravityLogin(alias, profileName) {
     await commitNativeAntigravityToken(tokenFile, live.tokenFile);
     return { account };
   } finally {
-    await rm14(staging, { recursive: true, force: true });
+    await rm15(staging, { recursive: true, force: true });
   }
 }
 async function refreshLocalCLIProxyAPI(alias, profileName, profile) {
@@ -20920,7 +21384,7 @@ async function runLoginCommand(command, args, extraEnv) {
   const baseEnv = extraEnv ?? process.env;
   const env = browserScript && shimDir ? { ...baseEnv, BROWSER: browserScript, PATH: `${shimDir}:${baseEnv.PATH}` } : extraEnv;
   try {
-    const proc = spawn10(command, args, { stdio: "inherit", env });
+    const proc = spawn11(command, args, { stdio: "inherit", env });
     return await new Promise((resolve, reject) => {
       proc.on("close", resolve);
       proc.on("error", reject);
@@ -20937,12 +21401,12 @@ async function runLoginCommand(command, args, extraEnv) {
 
 // src/lib/update.ts
 import { realpathSync as realpathSync2 } from "fs";
-import { join as join27 } from "path";
+import { join as join28 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.34.5",
+  version: "1.35.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -21071,7 +21535,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join27(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join28(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -21283,7 +21747,7 @@ async function update() {
 import { spawnSync as spawnSync11 } from "child_process";
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync3, writeFileSync as writeFileSync2 } from "fs";
 import { homedir as homedir5 } from "os";
-import { dirname as dirname11, join as join28 } from "path";
+import { dirname as dirname11, join as join29 } from "path";
 
 // src/lib/sync-check.ts
 function parseVersion(text) {
@@ -21433,7 +21897,7 @@ function runningUsers(binary) {
 `).filter((line) => line.includes(root) && !line.includes("sync-check")).length;
 }
 function stateDir(env = process.env) {
-  return env.CLAUDEX_SYNC_STATE_DIR || join28(homedir5(), ".local", "state", "claudex-switch", "sync");
+  return env.CLAUDEX_SYNC_STATE_DIR || join29(homedir5(), ".local", "state", "claudex-switch", "sync");
 }
 async function fetchCatalog(env) {
   try {
@@ -21458,7 +21922,7 @@ async function fetchCatalog(env) {
 }
 function codexModelList() {
   try {
-    const data = JSON.parse(readFileSync3(join28(homedir5(), ".codex", "models_cache.json"), "utf-8"));
+    const data = JSON.parse(readFileSync3(join29(homedir5(), ".codex", "models_cache.json"), "utf-8"));
     const models = Array.isArray(data) ? data : data.models ?? [];
     const ids = new Set(models.map((m) => m.slug ?? m.id ?? "").filter(Boolean));
     return ids.size ? { ids, fetched: String(data.fetched_at ?? "?") } : null;
@@ -21505,12 +21969,12 @@ function writeReport(report, env = process.env) {
   mkdirSync2(dir, { recursive: true });
   const text = JSON.stringify(report, null, 2) + `
 `;
-  writeFileSync2(join28(dir, `${report.at.slice(0, 10)}.json`), text);
-  writeFileSync2(join28(dir, "latest.json"), text);
-  return join28(dir, "latest.json");
+  writeFileSync2(join29(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeFileSync2(join29(dir, "latest.json"), text);
+  return join29(dir, "latest.json");
 }
 function health(env = process.env, now = new Date) {
-  const path = join28(stateDir(env), "latest.json");
+  const path = join29(stateDir(env), "latest.json");
   if (!existsSync(path))
     return { code: 1, text: `claudex-switch sync: no report yet (${path}); run claudex-switch sync-check --apply` };
   const report = JSON.parse(readFileSync3(path, "utf-8"));
@@ -21539,8 +22003,8 @@ report: ${path}`);
 }
 
 // src/webconfig/server.ts
-import { createServer as createServer4 } from "http";
-import { randomBytes as randomBytes6, timingSafeEqual as timingSafeEqual2 } from "crypto";
+import { createServer as createServer5 } from "http";
+import { randomBytes as randomBytes7, timingSafeEqual as timingSafeEqual2 } from "crypto";
 
 // src/webconfig/page.ts
 var PAGE = `<!doctype html>
@@ -22787,6 +23251,10 @@ function renderPage() {
   return PAGE;
 }
 
+// src/webconfig/snapshot.ts
+init_fs();
+init_paths();
+
 // src/webconfig/messages.ts
 var ALIAS_REJECTIONS = {
   empty: "别名不能为空",
@@ -23182,8 +23650,8 @@ function resolveCodexProvider(fields) {
 var MAX_BODY_BYTES2 = 1e6;
 async function startWebConfigServer(options = {}) {
   const host = options.host ?? "127.0.0.1";
-  const token = randomBytes6(32).toString("base64url");
-  const server = createServer4((req, res) => {
+  const token = randomBytes7(32).toString("base64url");
+  const server = createServer5((req, res) => {
     handleRequest(req, res, token, host).catch(() => {
       sendJson(res, 500, { error: "internal error" });
     });
@@ -23595,7 +24063,7 @@ function isRepoLocalEntrypoint(scriptPath) {
   }
   if (!root)
     return false;
-  const packageFile = join29(root, "package.json");
+  const packageFile = join30(root, "package.json");
   if (!existsSync2(packageFile))
     return false;
   try {
@@ -23691,6 +24159,16 @@ async function interactivePicker() {
 }
 async function main() {
   const [command, ...args] = process.argv.slice(2);
+  if (command === "__opencode-console-proxy-ensure") {
+    await Promise.resolve().then(() => init_console_proxy());
+    await ensureConsoleProxy(args[0] ?? "", args[1] ?? "");
+    return;
+  }
+  if (command === "__opencode-console-proxy") {
+    await Promise.resolve().then(() => init_console_proxy());
+    await runConsoleProxy(args[0] ?? "", args[1] ?? "", args[2] === "--recover");
+    return;
+  }
   const shortcutIndex = command === "use" ? 1 : 0;
   if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "sync-check", "current"].includes(command)) && args[shortcutIndex] === "cc") {
     args.splice(shortcutIndex, 1, "--run", "--cliproxy", "claudecode");

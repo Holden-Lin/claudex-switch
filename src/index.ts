@@ -227,6 +227,16 @@ async function interactivePicker(): Promise<void> {
 
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
+  if (command === "__opencode-console-proxy-ensure") {
+    const { ensureConsoleProxy } = await import("./providers/opencode/console-proxy");
+    await ensureConsoleProxy(args[0] ?? "", args[1] ?? "");
+    return;
+  }
+  if (command === "__opencode-console-proxy") {
+    const { runConsoleProxy } = await import("./providers/opencode/console-proxy");
+    await runConsoleProxy(args[0] ?? "", args[1] ?? "", args[2] === "--recover");
+    return;
+  }
   const shortcutIndex = command === "use" ? 1 : 0;
   if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "sync-check", "current"].includes(command)) && args[shortcutIndex] === "cc") {
     args.splice(shortcutIndex, 1, "--run", "--cliproxy", "claudecode");

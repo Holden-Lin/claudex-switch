@@ -9,6 +9,7 @@ export async function acquireFileLock(
 ): Promise<() => Promise<void>> {
   const timeoutAt = Date.now() + timeoutMs;
   const token = randomUUID();
+  let ownerPid: number | undefined;
   while (Date.now() < timeoutAt) {
     try {
       const handle = await open(lockPath, "wx", 0o600);
@@ -35,6 +36,7 @@ export async function acquireFileLock(
         createdAt?: unknown;
       };
       if (typeof owner.pid === "number" && Number.isInteger(owner.pid)) {
+        ownerPid = owner.pid;
         try {
           process.kill(owner.pid, 0);
         } catch (error) {
@@ -61,6 +63,6 @@ export async function acquireFileLock(
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  throw new Error(`Timed out waiting for this alias's private ${product} ${resourceName} lock.`);
+  throw new Error(`Timed out waiting for this alias's private ${product} ${resourceName} lock${ownerPid ? ` (PID ${ownerPid})` : ""}; exit the owning operation, then retry.`);
 }
 

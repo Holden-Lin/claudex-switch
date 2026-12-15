@@ -22,13 +22,24 @@ export async function acquireSessionLease(directory: string): Promise<() => Prom
 
 /** True while a session recorded in `directory` still has a live launcher. */
 export async function hasLiveSessionLeases(directory: string): Promise<boolean> {
+  return (await liveSessionOwners(directory)).length > 0;
+}
+
+export async function assertNoOpenCodeSessions(directory: string): Promise<void> {
+  const owners = await liveSessionOwners(directory);
+  if (owners.length) {
+    throw new Error(`This OpenCode account is running in another terminal (${owners.map((pid) => pid ? `PID ${pid}` : "session starting").join(", ")}); exit those sessions, then retry.`);
+  }
+}
+
+async function liveSessionOwners(directory: string): Promise<number[]> {
   let names: string[];
   try {
     names = await readdir(directory);
   } catch {
-    return false;
+    return [];
   }
-  let live = false;
+  const live = new Set<number>();
   for (const name of names) {
     if (!name.endsWith(".json")) continue;
     const leasePath = join(directory, name);
@@ -37,11 +48,11 @@ export async function hasLiveSessionLeases(directory: string): Promise<boolean> 
       if (typeof owner.pid === "number" && Number.isInteger(owner.pid) && owner.pid > 0) {
         try {
           process.kill(owner.pid, 0);
-          live = true;
+          live.add(owner.pid);
           continue;
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-            live = true;
+            live.add(owner.pid);
             continue;
           }
         }
@@ -50,7 +61,7 @@ export async function hasLiveSessionLeases(directory: string): Promise<boolean> 
       // Being written right now, unless it has stayed unreadable.
       try {
         if (Date.now() - (await stat(leasePath)).mtimeMs < 30_000) {
-          live = true;
+          live.add(0);
           continue;
         }
       } catch {
@@ -60,5 +71,5 @@ export async function hasLiveSessionLeases(directory: string): Promise<boolean> 
     // A crashed launcher cannot release its own lease; drop only stale ones.
     await rm(leasePath, { force: true });
   }
-  return live;
+  return [...live];
 }

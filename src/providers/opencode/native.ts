@@ -98,7 +98,7 @@ export interface OpenCodeConsoleCredential {
     access: string;
     refresh: string;
     expires: number;
-    metadata: { server: string; accountID: string; email: string; orgID: string; orgName?: string };
+    metadata: { server: string; accountID: string; email: string; orgID: string; orgName?: string; claudexUpstream?: string };
   };
 }
 

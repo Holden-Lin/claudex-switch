@@ -63,9 +63,11 @@
 | 状态 | 位置 | 读写者 |
 |---|---|---|
 | Go key（V1/V2） | `~/.claudex-switch/opencode/profiles/<id>/…/auth.json` | add / refresh 写；V1 refresh 由 OpenCode TUI 在**原文件上**改；run 以 `OPENCODE_AUTH_CONTENT` 注入，会话不受后续改动影响 |
-| 订阅（Console） | 每个 profile 私有 SQLite + 私有 XDG 目录 | 登录在暂存目录完成，核对身份后才发布（console.ts:241-296）；运行 / 额度刷新持 profile 锁 |
+| 订阅（Console） | 每个 profile 私有 SQLite + 私有 XDG 目录 | 登录在暂存目录完成，核对身份后才发布；启动 / 登录 / 删除持短期 admission 锁，运行窗口各持 PID 租约；本机刷新进程统一兑换并落盘，额度查询使用原始 Console 地址 |
 | V2 API-key 私有 DB | profile 私有 | 每次 `--run` 同步新凭据并删除本 profile 旧凭据行（runtime.ts:1003-1011），锁只在同步期间持有 |
 | 全局 OpenCode 数据 | `~/.local/share/opencode` | 只读（导入） |
+
+订阅的多窗口机制见[完整说明](./opencode-multi-session.md)。本机进程只监听 `127.0.0.1`；除令牌兑换外，仅转发原始 Console 的 `/api/v2/config`、`/api/user`、`/api/orgs` 三个只读 GET，不跟随跳转。推理地址保持原值。原生多个进程可能在 HTTP 响应之后再次写库，因此兑换结果与 `claudex_console_token` 最新值在同一事务提交；触发器拒绝过期快照写回。最后一个租约退出时，同一事务还原 `metadata.server` 并移除该凭据的写入保护，之后原生登录与刷新可独立工作。进程异常退出或重启后的下一次启动会先处理失效租约和遗留本机地址；其他窗口仍存活时则在原端口恢复刷新进程。
 
 ## 4. Antigravity / Cursor / WorkBuddy
 

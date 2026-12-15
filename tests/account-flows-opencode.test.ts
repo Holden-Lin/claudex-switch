@@ -11,6 +11,7 @@
 // subscriptions (browser login) exist only on V2.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "child_process";
+import { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { homedir, tmpdir, userInfo } from "os";
 import { dirname, join } from "path";
@@ -22,7 +23,9 @@ import { runAliasSession } from "../src/commands/run";
 import { purgeAccount } from "../src/accounts/purge";
 import { loadAliases } from "../src/alias/store";
 import { readOpenCodeState } from "../src/providers/opencode/profiles";
-import { OPENCODE_GLOBAL_AUTH_FILE } from "../src/lib/paths";
+import { OPENCODE_GLOBAL_AUTH_FILE, openCodeProfileV2DatabaseFile, openCodeProfileV2RuntimeDir } from "../src/lib/paths";
+import { readPinnedConsoleCredential } from "../src/providers/opencode/console";
+import { stopConsoleProxy } from "../src/providers/opencode/console-proxy";
 import { TEST_HOME, resetTestHome } from "./helpers";
 
 const FAKE_BIN = join(import.meta.dir, "fixtures", "fake-cli");
@@ -56,6 +59,7 @@ function harness(version: string) {
   let sessionCount = 0;
   const passwords: string[] = [];
   let accountType = "opencode-go";
+  let consoleAuth: ReturnType<typeof Bun.spawn>;
 
   const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
   const updateServer = (fn: (s: any) => void) => {
@@ -82,7 +86,7 @@ function harness(version: string) {
     }) as never).then((code) => { exited = code; return code; });
     const deadline = Date.now() + 30_000;
     while (started() === before) {
-      if (exited !== undefined) throw new Error(`${alias} --run exited with ${exited} before starting`);
+      if (exited !== undefined) throw new Error(`${alias} --run exited with ${exited} before starting: ${(console.error as any).mock.calls.flat().join(" ")}`);
       if (Date.now() > deadline) throw new Error(`${alias} --run did not start`);
       await Bun.sleep(10);
     }
@@ -184,6 +188,11 @@ function harness(version: string) {
     process.env.FAKE_OPENCODE_SERVER = serverFile;
     originalPath = process.env.PATH ?? "";
     process.env.PATH = `${FAKE_BIN}:${originalPath}`;
+    consoleAuth = Bun.spawn([process.execPath, join(FAKE_BIN, "opencode"), "__console-auth-server"], { env: process.env, stdout: "pipe", stderr: "ignore" });
+    const reader = consoleAuth.stdout.getReader();
+    const ready = await reader.read();
+    reader.releaseLock();
+    process.env.FAKE_CONSOLE_URL = new TextDecoder().decode(ready.value).trim();
     process.env.CLAUDEX_DISABLE_AUTO_UPDATE = "1";
     delete process.env.OPENCODE_AUTH_CONTENT;
     delete process.env.OPENCODE_CONFIG_CONTENT;
@@ -210,6 +219,12 @@ function harness(version: string) {
 
   afterEach(async () => {
     for (const session of running) await session.stop().catch(() => {});
+    for (const entry of (await loadAliases()).aliases) {
+      if (entry.target.provider === "opencode") await stopConsoleProxy(entry.target.profileId);
+    }
+    consoleAuth.kill();
+    await consoleAuth.exited;
+    delete process.env.FAKE_CONSOLE_URL;
     globalThis.fetch = originalFetch;
     process.env.PATH = originalPath;
     delete process.env.FAKE_OPENCODE_SERVER;
@@ -415,4 +430,126 @@ describe("account flows (opencode Console subscription)", () => {
     await first.stop();
     h.expectWorksAs(await h.startRun("sub-a"), "A");
   });
+
+  test("console 6 three windows of A stay independent when the first exits; quota works and refresh/purge name the owner", async () => {
+    await h.addConsole("sub-a", "A");
+    const first = await h.startRun("sub-a");
+    const second = await h.startRun("sub-a");
+    const third = await h.startRun("sub-a");
+    for (const session of [first, second, third]) h.expectWorksAs(session, "A");
+    const entry = (await loadAliases()).aliases.find((item) => item.alias === "sub-a")!;
+    if (entry.target.provider !== "opencode") throw new Error("Expected OpenCode account");
+    const { fetchOpenCodeConsoleUsage, loginOpenCodeConsole } = await import("../src/providers/opencode/console");
+    const { getOpenCodeProfileData } = await import("../src/providers/opencode/profiles");
+    expect((await fetchOpenCodeConsoleUsage(entry.target.profileId)).usage?.fiveHourUsedPercent).toBe(10);
+    await expect(loginOpenCodeConsole(entry.target.profileId, await getOpenCodeProfileData(entry.target.profileId)))
+      .rejects.toThrow(`PID ${process.pid}`);
+    await expect(purgeAccount("sub-a")).rejects.toThrow(`PID ${process.pid}`);
+    await first.stop();
+    h.expectWorksAs(second, "A");
+    h.expectWorksAs(third, "A");
+    await second.stop();
+    await third.stop();
+    await purgeAccount("sub-a");
+    expect((await loadAliases()).aliases).toEqual([]);
+  }, 30_000);
+
+  test("console 7 broker persists before reply, coalesces old tokens, rejects stale native writes, restarts and restores the original issuer", async () => {
+    await h.addConsole("sub-a", "A");
+    const entry = (await loadAliases()).aliases.find((item) => item.alias === "sub-a")!;
+    if (entry.target.provider !== "opencode") throw new Error("Expected OpenCode account");
+    const id = entry.target.profileId;
+    const original = await readPinnedConsoleCredential(id);
+    let refresh = original.value.refresh, access = original.value.access, exchanges = 0, fail = false, redirect = false;
+    const controls: { path: string; bearer: string | null }[] = [];
+    const upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/auth/device/token") {
+        const body = await request.json();
+        if (fail) { fail = false; return new Response("", { status: 503 }); }
+        expect(body.refresh_token).toBe(refresh);
+        exchanges++;
+        refresh = `broker-refresh-${exchanges}`; access = `broker-access-${exchanges}`;
+        await Bun.sleep(100);
+        return Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600, org_id: null });
+      }
+      controls.push({ path, bearer: request.headers.get("authorization") });
+      if (redirect) return Response.redirect(`${upstream.url}forbidden`, 302);
+      if (path === "/api/go/status") return Response.json({ access: { endsAt: "2099-01-01T00:00:00Z" } });
+      return Response.json({ providers: { "opencode-go": { models: {} } } });
+    } });
+    try {
+      const db = new Database(openCodeProfileV2DatabaseFile(id));
+      const initial = { ...original.value, expires: 1, metadata: { ...original.value.metadata, server: upstream.url.toString().replace(/\/$/, "") } };
+      db.query("UPDATE credential SET value=? WHERE id=?").run(JSON.stringify(initial), original.id);
+      const first = await h.startRun("sub-a");
+      const endpoint = (await readPinnedConsoleCredential(id)).value.metadata.server;
+      const exchange = (token = original.value.refresh) => originalFetch(`${endpoint}/auth/device/token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grant_type: "refresh_token", refresh_token: token, client_id: "opencode-cli" }) });
+      const responses = await Promise.all([exchange(), exchange(), exchange()]);
+      expect(responses.map((response) => response.status)).toEqual([200, 200, 200]);
+      expect(exchanges).toBe(1);
+      for (const response of responses) expect((await response.json()).refresh_token).toBe(refresh);
+      expect((await readPinnedConsoleCredential(id)).value.refresh).toBe(refresh);
+      // Replay a delayed native writer after the durable result was returned.
+      db.query("UPDATE credential SET value=? WHERE id=?").run(JSON.stringify(initial), original.id);
+      expect((await readPinnedConsoleCredential(id)).value.refresh).toBe(refresh);
+      expect((await exchange()).status).toBe(200);
+      expect(exchanges).toBe(1);
+      const forbidden = await originalFetch(`${endpoint}/api/inference/go`, { headers: { authorization: `Bearer ${access}` } });
+      expect(forbidden.status).toBe(404);
+      expect(controls.some((item) => item.path.includes("inference"))).toBe(false);
+      expect((await originalFetch(`${endpoint}/api/v2/config`, { headers: { authorization: `Bearer ${access}`, "x-org-id": original.value.metadata.orgID } })).status).toBe(200);
+      expect(controls.at(-1)).toEqual({ path: "/api/v2/config", bearer: `Bearer ${access}` });
+      redirect = true;
+      expect((await originalFetch(`${endpoint}/api/v2/config`)).status).toBe(503);
+      expect(controls.some((item) => item.path === "/forbidden")).toBe(false);
+      redirect = false;
+
+      const statePath = join(openCodeProfileV2RuntimeDir(id), "console-proxy.json");
+      const terminated = JSON.parse(readFileSync(statePath, "utf8"));
+      process.kill(terminated.pid, "SIGTERM");
+      for (let attempt = 0; attempt < 100; attempt++) {
+        try { process.kill(terminated.pid, 0); } catch { break; }
+        await Bun.sleep(20);
+      }
+      expect((await readPinnedConsoleCredential(id)).value.metadata.server).toBe(endpoint);
+      expect((db.query("SELECT count(*) AS n FROM claudex_console_token").get() as { n: number }).n).toBe(1);
+      const afterTerm = await h.startRun("sub-a");
+      expect(JSON.parse(readFileSync(statePath, "utf8")).pid).not.toBe(terminated.pid);
+      await afterTerm.stop();
+      const oldState = JSON.parse(readFileSync(statePath, "utf8"));
+      process.kill(oldState.pid, "SIGKILL");
+      const expired = { ...(await readPinnedConsoleCredential(id)).value, expires: 1 };
+      db.transaction(() => {
+        db.query("UPDATE claudex_console_token SET value=? WHERE id=?").run(JSON.stringify(expired), original.id);
+        db.query("UPDATE credential SET value=? WHERE id=?").run(JSON.stringify(expired), original.id);
+      })();
+      const workingPath = process.env.PATH;
+      try {
+        process.env.PATH = FAKE_BIN;
+        expect(await runAliasSession("sub-a", [], (() => { throw new Error("Must not start native without broker"); }) as never,
+          () => ({ major: 2, minor: 0, patch: 32, raw: "2.0.32" }))).toBe(1);
+        expect((console.error as any).mock.calls.flat().join(" ")).toContain("Direct upstream refresh is disabled");
+      } finally { process.env.PATH = workingPath; }
+      const second = await h.startRun("sub-a");
+      expect((await readPinnedConsoleCredential(id)).value.metadata.server).toBe(endpoint);
+      expect(JSON.parse(readFileSync(statePath, "utf8")).pid).not.toBe(oldState.pid);
+      fail = true;
+      const beforeFailure = exchanges;
+      expect((await exchange(refresh)).status).toBe(503);
+      expect((await readPinnedConsoleCredential(id)).value.refresh).toBe(refresh);
+      expect((await exchange(refresh)).status).toBe(200);
+      expect(exchanges).toBe(beforeFailure + 1);
+      expect((await readPinnedConsoleCredential(id)).value.refresh).toBe(refresh);
+      await first.stop();
+      expect((await exchange()).status).toBe(200);
+      await second.stop();
+      for (let attempt = 0; attempt < 100 && (await readPinnedConsoleCredential(id)).value.metadata.claudexUpstream; attempt++) await Bun.sleep(50);
+      const restored = (await readPinnedConsoleCredential(id)).value;
+      expect(restored.metadata.server).toBe(initial.metadata.server);
+      expect(restored.metadata.claudexUpstream).toBeUndefined();
+      expect(restored.refresh).toBe(refresh);
+      db.close();
+    } finally { upstream.stop(true); }
+  }, 30_000);
 });

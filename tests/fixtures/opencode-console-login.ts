@@ -1,5 +1,5 @@
 /** Test-only browser replacement: drive the real native OAuth API, or capture the final TUI launch. */
-import { writeFile } from "node:fs/promises";
+import { stat, writeFile } from "node:fs/promises";
 import {
   fetchOpenCodeApi,
   locationData,
@@ -7,11 +7,20 @@ import {
 } from "../../src/providers/opencode/runtime";
 
 if (process.argv[2] === "capture") {
-  await writeFile(process.env.FAKE_TUI_CAPTURE!, JSON.stringify({
+  const capture = {
     args: process.argv.slice(3),
     database: process.env.OPENCODE_DB,
     config: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? "{}"),
-  }, null, 2));
+  };
+  if (process.env.FAKE_TUI_STOP) {
+    await withOpenCodePrivateServer(process.env, async (baseUrl, password) => {
+      await writeFile(process.env.FAKE_TUI_CAPTURE!, JSON.stringify({ ...capture, baseUrl, password }, null, 2));
+      while (true) {
+        try { await stat(process.env.FAKE_TUI_STOP!); return; } catch {}
+        await Bun.sleep(50);
+      }
+    });
+  } else await writeFile(process.env.FAKE_TUI_CAPTURE!, JSON.stringify(capture, null, 2));
 } else if (process.env.FAKE_LOGIN_MODE === "cancel") {
   process.exitCode = 1;
 } else {
