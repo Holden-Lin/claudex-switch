@@ -752,7 +752,14 @@ function assertProductCapture(fixture, profileId, capture) {
   assert(capture.stateHome === join(expected.root, "v2-runtime", "state"), "The launch used a non-private XDG state root.");
   assert(capture.cacheHome === join(expected.root, "v2-runtime", "cache"), "The launch used a non-private XDG cache root.");
   assert(capture.model === `${PROVIDER_ID}/${MODEL_ID}`, "The launch used an unexpected managed Go model.");
-  assert(capture.providerIds.join(",") === PROVIDER_ID, "The launch exposed an unexpected provider inventory.");
+  assert(capture.providerIds.every((id) => id === PROVIDER_ID || id === "opencode") && capture.providerIds.includes(PROVIDER_ID), "The launch exposed an unexpected provider inventory.");
+  assert(
+    capture.freeProviderOverlay === null ||
+      (Object.keys(capture.freeProviderOverlay).join(",") === "models" &&
+        Object.values(capture.freeProviderOverlay.models).every((model) => Object.keys(model).join(",") === "limit")),
+    "The launch changed more than context limits on native free models.",
+  );
+  assert(capture.contextLimits.every((limit) => limit === 400_000), "The launch wrote a context limit other than the 400k cap.");
   assert(capture.enabledProviders.join(",") === `${PROVIDER_ID},opencode`, "The launch omitted native free models or enabled unrelated providers.");
   assert(capture.modelIds.includes(MODEL_ID), "The launch omitted the selected Go model from its private provider config.");
   assert(capture.args.includes("--standalone") && capture.args.includes("--auto"), "The launcher omitted the V2 standalone/auto flags.");

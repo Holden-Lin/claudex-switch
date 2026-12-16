@@ -59,6 +59,11 @@ const capture = {
   cacheHome: process.env.XDG_CACHE_HOME,
   model: config.model,
   providerIds: Object.keys(config.providers || {}).sort(),
+  // The 400k context cap is the only thing the launcher may set on native free models.
+  freeProviderOverlay: config.providers?.opencode ?? null,
+  contextLimits: Object.values(config.providers || {}).flatMap((provider) =>
+    Object.values(provider.models || {}).flatMap((model) => (model.limit ? [model.limit.context, model.limit.input] : [])),
+  ),
   enabledProviders: config.enabled_providers,
   modelIds,
 };
