@@ -596,6 +596,10 @@ export type OpenCodeV2CompactionRouting = {
 // compact on every turn or never fit. A session-only buffer makes compaction
 // fire at about 90% of the window instead.
 const OPENCODE_COMPACTION_WINDOW_FLOOR = 500_000;
+// A session never grows past this many tokens (user 2026-12-16). The cap is a
+// per-model limit, not one large buffer: the buffer is shared by every model the
+// TUI can switch to, so a 600k buffer would make a 200k model compact every turn.
+const OPENCODE_CONTEXT_CAP = 400_000;
 // OpenCode resolves models without limit metadata to this fallback window
 // itself (`cO` in the v2.0.29 bundle; /api/model reports context 200000).
 const OPENCODE_COMPACTION_FALLBACK_WINDOW = 200_000;
@@ -628,8 +632,44 @@ export type OpenCodeCompactionGuard = {
   managed: boolean;
 };
 
+/** Cap every larger model at OPENCODE_CONTEXT_CAP; smaller models keep their own limits. */
+function capModelContexts(
+  configContent: string,
+  windows: Map<string, number>,
+  providerId: string,
+): { configContent: string; windows: Map<string, number> } {
+  const oversized = [...windows].filter(([, window]) => window > OPENCODE_CONTEXT_CAP);
+  if (oversized.length === 0) return { configContent, windows };
+  const config = parseConfigContent(configContent);
+  const providers: JsonRecord = isRecord(config.providers) ? { ...config.providers } : {};
+  const capped = new Map(windows);
+  const freePrefix = `${OPENCODE_FREE_PROVIDER_ID}/`;
+  for (const [key, window] of oversized) {
+    // Native free models are keyed `opencode/<id>`; managed ones by bare ID.
+    const free = key.startsWith(freePrefix);
+    const owner = free ? OPENCODE_FREE_PROVIDER_ID : providerId;
+    const id = free ? key.slice(freePrefix.length) : key;
+    const provider: JsonRecord = isRecord(providers[owner]) ? providers[owner] : {};
+    const models: JsonRecord = isRecord(provider.models) ? provider.models : {};
+    const model: JsonRecord = isRecord(models[id]) ? models[id] : {};
+    const limit: JsonRecord = isRecord(model.limit) ? model.limit : {};
+    providers[owner] = {
+      ...provider,
+      models: {
+        ...models,
+        // The compaction trigger reads `input || context`, so set both.
+        [id]: { ...model, limit: { ...limit, context: OPENCODE_CONTEXT_CAP, input: OPENCODE_CONTEXT_CAP } },
+      },
+    };
+    capped.set(key, Math.min(window, OPENCODE_CONTEXT_CAP));
+  }
+  config.providers = providers;
+  return { configContent: JSON.stringify(config), windows: capped };
+}
+
 /**
- * Keep auto-compaction on in the managed config content when the smallest
+ * Cap larger models at 400,000 tokens, then
+ * keep auto-compaction on in the managed config content when the smallest
  * model window this session can use (the selected model, the default agent's
  * model, and native free models) is below the reserved budget (500,000
  * tokens). A session-only buffer is written so compaction fires at about 90%
@@ -646,8 +686,11 @@ export function applyManagedCompactionPolicy(
   configContent: string,
   routing: OpenCodeV2CompactionRouting,
   selectedModelId?: string,
+  providerId = OPENCODE_V2_MANAGED_PROVIDER_ID,
 ): { configContent: string; guard?: OpenCodeCompactionGuard } {
   if (!routing.auto) return { configContent };
+  const capped = capModelContexts(configContent, routing.windows, providerId);
+  configContent = capped.configContent;
   let smallest: { id: string; window: number } | undefined;
   const checked = new Set(
     [selectedModelId, routing.agentModelId, ...(routing.freeModelIds ?? [])].filter(
@@ -655,7 +698,7 @@ export function applyManagedCompactionPolicy(
     ),
   );
   for (const id of checked) {
-    const reported = routing.windows.get(id);
+    const reported = capped.windows.get(id);
     // OpenCode resolves models without limit metadata to a 200,000-token
     // fallback window itself, so an unresolved entry behaves the same.
     const window =

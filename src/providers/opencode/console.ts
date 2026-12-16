@@ -349,6 +349,7 @@ export async function prepareOpenCodeConsoleRun(profileId: string, selectedModel
         serializedConfig,
         routing,
         resolvedModel.slice(OPENCODE_GO_PROVIDER_ID.length + 1),
+        OPENCODE_GO_PROVIDER_ID,
       );
       env.OPENCODE_CONFIG_CONTENT = applied.configContent;
       compactionGuard = applied.guard;

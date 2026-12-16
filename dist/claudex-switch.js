@@ -15580,19 +15580,50 @@ function effectiveCompactionSettings(configEntries) {
   return { auto, buffer };
 }
 var OPENCODE_COMPACTION_WINDOW_FLOOR = 500000;
+var OPENCODE_CONTEXT_CAP = 400000;
 var OPENCODE_COMPACTION_FALLBACK_WINDOW = 200000;
 var OPENCODE_MINIMUM_COMPACTION_BUFFER = 16000;
 function defaultCompactionBuffer(window) {
   const tenPercent = Math.floor(window * 0.1);
   return window >= 2 * OPENCODE_MINIMUM_COMPACTION_BUFFER ? Math.max(tenPercent, OPENCODE_MINIMUM_COMPACTION_BUFFER) : tenPercent;
 }
-function applyManagedCompactionPolicy(configContent, routing, selectedModelId) {
+function capModelContexts(configContent, windows, providerId) {
+  const oversized = [...windows].filter(([, window]) => window > OPENCODE_CONTEXT_CAP);
+  if (oversized.length === 0)
+    return { configContent, windows };
+  const config = parseConfigContent(configContent);
+  const providers = isRecord2(config.providers) ? { ...config.providers } : {};
+  const capped = new Map(windows);
+  const freePrefix = `${OPENCODE_FREE_PROVIDER_ID}/`;
+  for (const [key, window] of oversized) {
+    const free = key.startsWith(freePrefix);
+    const owner = free ? OPENCODE_FREE_PROVIDER_ID : providerId;
+    const id = free ? key.slice(freePrefix.length) : key;
+    const provider = isRecord2(providers[owner]) ? providers[owner] : {};
+    const models = isRecord2(provider.models) ? provider.models : {};
+    const model = isRecord2(models[id]) ? models[id] : {};
+    const limit = isRecord2(model.limit) ? model.limit : {};
+    providers[owner] = {
+      ...provider,
+      models: {
+        ...models,
+        [id]: { ...model, limit: { ...limit, context: OPENCODE_CONTEXT_CAP, input: OPENCODE_CONTEXT_CAP } }
+      }
+    };
+    capped.set(key, Math.min(window, OPENCODE_CONTEXT_CAP));
+  }
+  config.providers = providers;
+  return { configContent: JSON.stringify(config), windows: capped };
+}
+function applyManagedCompactionPolicy(configContent, routing, selectedModelId, providerId = OPENCODE_V2_MANAGED_PROVIDER_ID) {
   if (!routing.auto)
     return { configContent };
+  const capped = capModelContexts(configContent, routing.windows, providerId);
+  configContent = capped.configContent;
   let smallest;
   const checked = new Set([selectedModelId, routing.agentModelId, ...routing.freeModelIds ?? []].filter((value) => value !== undefined));
   for (const id of checked) {
-    const reported = routing.windows.get(id);
+    const reported = capped.windows.get(id);
     const window = reported !== undefined && reported > 0 ? reported : OPENCODE_COMPACTION_FALLBACK_WINDOW;
     if (!smallest || window < smallest.window)
       smallest = { id, window };
@@ -16216,7 +16247,7 @@ async function prepareOpenCodeConsoleRun(profileId, selectedModel) {
           }
         }
       });
-      const applied = applyManagedCompactionPolicy(serializedConfig, routing, resolvedModel.slice(OPENCODE_GO_PROVIDER_ID.length + 1));
+      const applied = applyManagedCompactionPolicy(serializedConfig, routing, resolvedModel.slice(OPENCODE_GO_PROVIDER_ID.length + 1), OPENCODE_GO_PROVIDER_ID);
       env.OPENCODE_CONFIG_CONTENT = applied.configContent;
       compactionGuard = applied.guard;
       const response = await fetchOpenCodeApi(fetch, baseUrl, `/api/provider/${OPENCODE_GO_PROVIDER_ID}`, password);
@@ -18871,7 +18902,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
   if (openCodeCompactionGuard) {
     const { id, context, buffer, managed } = openCodeCompactionGuard;
     const triggerPercent = Math.round((context - buffer) / context * 100);
-    info(managed ? `OpenCode auto-compaction stays on for this session (model "${id}" window ${context} < 500000 tokens; session buffer ${buffer}, fires near ${triggerPercent}%).` : `OpenCode auto-compaction stays on for this session (model "${id}" window ${context} < 500000 tokens; keeping your buffer ${buffer}, fires near ${triggerPercent}%).`);
+    info(managed ? `OpenCode auto-compaction stays on for this session (model "${id}" context limit ${context} tokens; session buffer ${buffer}, fires near ${triggerPercent}%).` : `OpenCode auto-compaction stays on for this session (model "${id}" context limit ${context} tokens; keeping your buffer ${buffer}, fires near ${triggerPercent}%).`);
   }
   info(`Running ${source_default.cyan([command, ...args].join(" "))}`);
   if (supportsAutoreview) {
@@ -21406,7 +21437,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.35.0",
+  version: "1.36.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {

@@ -891,16 +891,30 @@ describe("OpenCode Go profiles", () => {
     );
     expect(fallbackZero.guard).toEqual({ id: "minimax-m2.7", context: 200000, buffer: 20000, managed: true });
 
-    // Windows at or above 500k keep the user's own compaction settings.
-    for (const context of [500000, 524288, 1048576]) {
+    // Larger windows are capped at 400k and compact at 90% of that.
+    for (const context of [400001, 500000, 1048576]) {
       const large = applyManagedCompactionPolicy(
         config,
         { auto: true, buffer: 500000, windows: new Map([["minimax-m2.7", context]]) },
         "minimax-m2.7",
       );
-      expect(large.guard).toBeUndefined();
-      expect(large.configContent).toBe(config);
+      expect(large.guard).toEqual({ id: "minimax-m2.7", context: 400000, buffer: 40000, managed: true });
+      expect(JSON.parse(large.configContent).providers[OPENCODE_V2_MANAGED_PROVIDER_ID].models["minimax-m2.7"].limit)
+        .toEqual({ context: 400000, input: 400000 });
     }
+
+    // Each model is capped under its own provider; other overrides and models
+    // at or below the cap stay as they are.
+    const mixed = JSON.parse(applyManagedCompactionPolicy(
+      JSON.stringify({ providers: { "opencode-go": { models: { big: { name: "Big", limit: { output: 384000 } } } } } }),
+      { auto: true, windows: new Map([["big", 1000000], ["small", 200000], ["opencode/big-free", 1000000]]), freeModelIds: ["opencode/big-free"] },
+      "big",
+      "opencode-go",
+    ).configContent);
+    expect(mixed.providers).toEqual({
+      "opencode-go": { models: { big: { name: "Big", limit: { output: 384000, context: 400000, input: 400000 } } } },
+      opencode: { models: { "big-free": { limit: { context: 400000, input: 400000 } } } },
+    });
 
     // Sessions with auto-compaction disabled by the user are untouched.
     expect(
@@ -953,13 +967,15 @@ describe("OpenCode Go profiles", () => {
     expect(config.compaction).toEqual({ auto: true, buffer: 20480 });
     expect(config.model).toBe(`${OPENCODE_V2_MANAGED_PROVIDER_ID}/minimax-m2.7`);
 
-    const untouched = await prepareOpenCodeV2RunEnvironment(
+    const large = await prepareOpenCodeV2RunEnvironment(
       PROFILE_ID,
       "opencode-go/kimi-k3",
       async () => ({ auto: true, buffer: 500000, windows: new Map([["kimi-k3", 1048576]]) }),
     );
-    expect(untouched.compactionGuard).toBeUndefined();
-    expect(JSON.parse(untouched.env.OPENCODE_CONFIG_CONTENT ?? "{}").compaction).toBeUndefined();
+    expect(large.compactionGuard).toEqual({ id: "kimi-k3", context: 400000, buffer: 40000, managed: true });
+    const largeConfig = JSON.parse(large.env.OPENCODE_CONFIG_CONTENT ?? "{}");
+    expect(largeConfig.compaction).toEqual({ auto: true, buffer: 40000 });
+    expect(largeConfig.providers[OPENCODE_V2_MANAGED_PROVIDER_ID].models["kimi-k3"].limit).toEqual({ context: 400000, input: 400000 });
   });
 
   test("fails closed when the effective default agent never becomes available", async () => {

@@ -693,8 +693,8 @@ export async function runAliasSession(
     const triggerPercent = Math.round(((context - buffer) / context) * 100);
     info(
       managed
-        ? `OpenCode auto-compaction stays on for this session (model "${id}" window ${context} < 500000 tokens; session buffer ${buffer}, fires near ${triggerPercent}%).`
-        : `OpenCode auto-compaction stays on for this session (model "${id}" window ${context} < 500000 tokens; keeping your buffer ${buffer}, fires near ${triggerPercent}%).`,
+        ? `OpenCode auto-compaction stays on for this session (model "${id}" context limit ${context} tokens; session buffer ${buffer}, fires near ${triggerPercent}%).`
+        : `OpenCode auto-compaction stays on for this session (model "${id}" context limit ${context} tokens; keeping your buffer ${buffer}, fires near ${triggerPercent}%).`,
     );
   }
 
