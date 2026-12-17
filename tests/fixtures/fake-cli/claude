@@ -22,8 +22,9 @@
 // an interactive session: one request, then wait for $FAKE_SESSION_STOP.
 import { createHash } from "crypto";
 import { spawnSync } from "child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "fs";
 import { dirname, join } from "path";
+import { writeFileAtomicSync } from "../atomic-json.mjs";
 
 const serverFile = process.env.FAKE_CLAUDE_SERVER;
 if (!serverFile) {
@@ -37,7 +38,7 @@ if (!home || !process.env.CLAUDEX_TEST_HOME) {
 }
 
 const readServer = () => JSON.parse(readFileSync(serverFile, "utf-8"));
-const writeServer = (s) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+const writeServer = (s) => writeFileAtomicSync(serverFile, JSON.stringify(s, null, 2));
 const now = (s) => Date.now() + (s.clock ?? 0);
 
 // ---- credential store, resolved like the real CLI ----
@@ -71,7 +72,7 @@ function writeStore(creds) {
     return;
   }
   mkdirSync(dirname(credentialsFile), { recursive: true });
-  writeFileSync(credentialsFile, JSON.stringify(creds));
+  writeFileAtomicSync(credentialsFile, JSON.stringify(creds));
 }
 function clearStore() {
   if (keychain) spawnSync("security", ["delete-generic-password", "-s", service, "-a", user]);
@@ -84,7 +85,7 @@ function writeOAuthAccount(account) {
   const data = readConfig();
   if (account) data.oauthAccount = account; else delete data.oauthAccount;
   mkdirSync(dirname(configJson), { recursive: true });
-  writeFileSync(configJson, JSON.stringify(data, null, 2));
+  writeFileAtomicSync(configJson, JSON.stringify(data, null, 2));
 }
 
 // ---- fake authorization server ----

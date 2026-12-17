@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
+import { writeFileAtomicSync } from "./fixtures/atomic-json.mjs";
 import { homedir, tmpdir, userInfo } from "os";
 import { dirname, join } from "path";
 import * as prompts from "@inquirer/prompts";
@@ -72,7 +73,7 @@ describe.each(modes)("account flows (%s credential layout)", (mode) => {
   let sessionCount = 0;
 
   const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
-  const writeServer = (s: unknown) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+  const writeServer = (s: unknown) => writeFileAtomicSync(serverFile, JSON.stringify(s, null, 2));
   type LoginItem = Who | "cancel" | { who: Who; omit: "all" | "org" };
   const queueLogin = (...items: LoginItem[]) => {
     const s = server();
@@ -488,7 +489,7 @@ describe("account flows (codex)", () => {
   type CodexWho = keyof typeof CODEX;
 
   const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
-  const writeServer = (s: unknown) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+  const writeServer = (s: unknown) => writeFileAtomicSync(serverFile, JSON.stringify(s, null, 2));
   const advanceClock = (ms: number) => {
     const s = server();
     s.clock += ms;

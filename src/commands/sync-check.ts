@@ -1,6 +1,7 @@
 import { spawnSync } from "child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "fs";
 import { homedir } from "os";
+import { writeTextAtomicSync } from "../lib/fs";
 import { dirname, join } from "path";
 import { CLAUDE_LATEST_FABLE, CODEX_NAMED_ALIASES } from "../lib/model-shorthand";
 import {
@@ -125,8 +126,8 @@ export function writeReport(report: SyncReport, env: NodeJS.ProcessEnv = process
   const dir = stateDir(env);
   mkdirSync(dir, { recursive: true });
   const text = JSON.stringify(report, null, 2) + "\n";
-  writeFileSync(join(dir, `${report.at.slice(0, 10)}.json`), text);
-  writeFileSync(join(dir, "latest.json"), text);
+  writeTextAtomicSync(join(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeTextAtomicSync(join(dir, "latest.json"), text);
   return join(dir, "latest.json");
 }
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
+import { writeFileAtomicSync } from "./fixtures/atomic-json.mjs";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import * as browser from "../src/lib/browser";
@@ -21,7 +22,7 @@ describe("isolated Codex login", () => {
   let log: ReturnType<typeof spyOn>;
 
   const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
-  const start = (state: object) => writeFileSync(serverFile, JSON.stringify({ log: [], ...state }));
+  const start = (state: object) => writeFileAtomicSync(serverFile, JSON.stringify({ log: [], ...state }));
   const normalWindows = () => server().log.filter((entry: { op: string }) => entry.op === "normal-window").length;
 
   beforeEach(async () => {

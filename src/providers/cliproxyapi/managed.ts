@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "child_process";
 import { realpathSync } from "fs";
 import {
   chmod,
+  link,
   mkdir,
   readFile,
   readdir,
@@ -27,7 +28,7 @@ import {
   cliProxyAPIStartupLock,
   cliProxyAPIStateFile,
 } from "../../lib/paths";
-import { fileExists, readJson, writeJsonSecure } from "../../lib/fs";
+import { fileExists, readJson, writeJsonSecure, writeTextAtomic } from "../../lib/fs";
 import {
   cleanupOpenShimDir,
   createOpenShimDir,
@@ -248,8 +249,7 @@ async function mkdirPrivate(path: string): Promise<void> {
 }
 
 async function writePrivate(path: string, data: string): Promise<void> {
-  assertTestWriteTarget(path);
-  await writeFile(path, data, { mode: 0o600 });
+  await writeTextAtomic(path, data, 0o600);
   try {
     await chmod(path, 0o600);
   } catch {
@@ -258,17 +258,23 @@ async function writePrivate(path: string, data: string): Promise<void> {
 }
 
 async function writePrivateOnce(path: string, data: string): Promise<boolean> {
+  assertTestWriteTarget(path);
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    await writeFile(path, data, { mode: 0o600, flag: "wx" });
+    await writeFile(temporary, data, { mode: 0o600, flag: "wx" });
     try {
-      await chmod(path, 0o600);
+      await chmod(temporary, 0o600);
     } catch {
       // See mkdirPrivate's platform note.
     }
+    // Atomic exclusive creation: a loser sees EEXIST and uses the winner's file.
+    await link(temporary, path);
     return true;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
     throw err;
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {});
   }
 }
 

@@ -1,7 +1,7 @@
-import { chmod, mkdir, readFile, writeFile } from "fs/promises";
+import { chmod, mkdir, readFile } from "fs/promises";
 import { dirname } from "path";
 import { CODEX_CONFIG_FILE } from "../../lib/paths";
-import { fileExists } from "../../lib/fs";
+import { fileExists, writeTextAtomic } from "../../lib/fs";
 import { parseToml, parseScalarArray } from "../../lib/toml";
 import type { CodexApiProviderConfig } from "../../types";
 import { assertTestWriteTarget } from "../../lib/home-guard";
@@ -324,7 +324,7 @@ export async function repairCodexStringifiedArrays(): Promise<boolean> {
   }
 
   if (changed) {
-    await writeFile(CODEX_CONFIG_FILE(), lines.join("\n"), { mode: 0o600 });
+    await writeTextAtomic(CODEX_CONFIG_FILE(), lines.join("\n"), 0o600);
   }
   return changed;
 }
@@ -341,6 +341,6 @@ async function writeCodexConfig(config: CodexTomlConfig): Promise<void> {
     // Missing or unreadable config should be rewritten below.
   }
   await mkdir(dirname(CODEX_CONFIG_FILE()), { recursive: true });
-  await writeFile(CODEX_CONFIG_FILE(), content, { mode: 0o600 });
+  await writeTextAtomic(CODEX_CONFIG_FILE(), content, 0o600);
   await chmod(CODEX_CONFIG_FILE(), 0o600);
 }

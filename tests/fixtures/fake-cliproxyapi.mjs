@@ -3,8 +3,9 @@
 // Tiny local stand-in for the managed-binary contract. It intentionally never
 // contacts OpenAI/ChatGPT: tests use it only to exercise config, locking,
 // ownership and staging-login behavior against loopback HTTP.
-import { appendFile, mkdir, readFile, writeFile } from "fs/promises";
+import { appendFile, mkdir, readFile } from "fs/promises";
 import { dirname, join } from "path";
+import { writeFileAtomic } from "./atomic-json.mjs";
 
 const args = process.argv.slice(2);
 
@@ -51,7 +52,7 @@ if (args.includes("-codex-login") || args.includes("-antigravity-login")) {
   }
   await mkdir(authDir, { recursive: true });
   if (args.includes("-antigravity-login")) {
-    await writeFile(
+    await writeFileAtomic(
       join(authDir, "antigravity-fixture.json"),
       JSON.stringify({
         type: "antigravity",
@@ -69,7 +70,7 @@ if (args.includes("-codex-login") || args.includes("-antigravity-login")) {
     };
   }
   const idToken = `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.`;
-  await writeFile(
+  await writeFileAtomic(
     join(authDir, "auth.json"),
     JSON.stringify({
       type: "codex",
