@@ -266,7 +266,7 @@ var init_file_lock = () => {};
 
 // src/lib/fs.ts
 import { readFile as readFile2, writeFile, access, rename, unlink, stat as stat2, mkdir, realpath, chmod } from "fs/promises";
-import { realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "fs";
+import { chmodSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join as join2, basename } from "path";
 import { randomUUID as randomUUID2 } from "crypto";
 async function fileExists(path) {
@@ -338,6 +338,7 @@ function writeTextAtomicSync(path, text, mode) {
   const temporary = join2(dirname(target), `.${basename(target)}.${randomUUID2()}.tmp`);
   try {
     writeFileSync(temporary, text, { mode: existingMode, flag: "wx" });
+    chmodSync(temporary, existingMode);
     renameSync(temporary, target);
   } finally {
     try {

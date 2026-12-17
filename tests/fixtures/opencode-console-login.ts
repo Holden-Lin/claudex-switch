@@ -1,5 +1,6 @@
 /** Test-only browser replacement: drive the real native OAuth API, or capture the final TUI launch. */
-import { stat, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
+import { writeFileAtomic } from "./atomic-json.mjs";
 import {
   fetchOpenCodeApi,
   locationData,
@@ -14,13 +15,13 @@ if (process.argv[2] === "capture") {
   };
   if (process.env.FAKE_TUI_STOP) {
     await withOpenCodePrivateServer(process.env, async (baseUrl, password) => {
-      await writeFile(process.env.FAKE_TUI_CAPTURE!, JSON.stringify({ ...capture, baseUrl, password }, null, 2));
+      await writeFileAtomic(process.env.FAKE_TUI_CAPTURE!, JSON.stringify({ ...capture, baseUrl, password }, null, 2));
       while (true) {
         try { await stat(process.env.FAKE_TUI_STOP!); return; } catch {}
         await Bun.sleep(50);
       }
     });
-  } else await writeFile(process.env.FAKE_TUI_CAPTURE!, JSON.stringify(capture, null, 2));
+  } else await writeFileAtomic(process.env.FAKE_TUI_CAPTURE!, JSON.stringify(capture, null, 2));
 } else if (process.env.FAKE_LOGIN_MODE === "cancel") {
   process.exitCode = 1;
 } else {
