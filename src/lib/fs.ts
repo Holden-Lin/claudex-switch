@@ -1,5 +1,5 @@
 import { readFile, writeFile, access, rename, unlink, stat, mkdir, realpath, chmod } from "fs/promises";
-import { realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "fs";
+import { chmodSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join, basename } from "path";
 import { randomUUID } from "crypto";
 import { assertTestWriteTarget } from "./home-guard";
@@ -80,6 +80,7 @@ export function writeTextAtomicSync(path: string, text: string, mode?: number): 
   const temporary = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`);
   try {
     writeFileSync(temporary, text, { mode: existingMode, flag: "wx" });
+    chmodSync(temporary, existingMode);
     renameSync(temporary, target);
   } finally {
     try {

@@ -1,8 +1,9 @@
 // Reload the actual launcher's settings sources as Claude Code does. All data
 // comes from the acceptance script's synthetic HOME, including loopback keys.
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomic } from "./atomic-json.mjs";
 assert(process.env.CLAUDEX_TEST_HOME?.includes("claudex-proxy-accounts-"));
 const args = process.argv.slice(2);
 const settingsIndex = args.indexOf("--settings");
@@ -37,7 +38,7 @@ if (process.env.CLAUDEX_SESSION_SIGNAL_FILE) {
         const file = join(process.env.CLAUDE_CONFIG_DIR, "settings.json");
         const settings = await json(file);
         settings.model = `fixture-private-${process.env.CLAUDEX_SESSION_ALIAS}`;
-        await writeFile(file, JSON.stringify(settings));
+        await writeFileAtomic(file, JSON.stringify(settings));
       }
       await report(phase);
       previous = phase;

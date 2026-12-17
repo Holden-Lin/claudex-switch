@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { writeFileAtomic } from "./atomic-json.mjs";
 
 const fixtures = dirname(fileURLToPath(import.meta.url));
 const binary = process.argv[2] ?? "claudex-switch";
@@ -28,7 +29,7 @@ const clean = (text) => text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
 const put = async (file, value) => {
   const path = join(home, file);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(value, null, 2));
+  await writeFileAtomic(path, JSON.stringify(value, null, 2));
 };
 const json = async (file) => JSON.parse(await readFile(join(home, file), "utf8"));
 function start(args, extra = {}, dialogs = [], entrypoint = binary) {
@@ -216,7 +217,7 @@ try {
   console.log(help.split("\n").find((line) => line.includes("doctor <alias>")));
   for (const [alias, options] of [["native", []], ["api", []], ["agy", []], ["cursor", ["cc"]]]) {
     const signal = join(home, `signal-${alias}`);
-    await writeFile(signal, "before");
+    await writeFileAtomic(signal, "before");
     const task = start([alias, ...(options[0] === "cc" ? options : ["--run", ...options])], {
       CLAUDEX_SESSION_SIGNAL_FILE: signal, CLAUDEX_SESSION_ALIAS: alias,
     });
@@ -248,7 +249,7 @@ try {
       assert.deepEqual(after.env, { KEEP: "fixture", ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5" });
     }
     for (const { alias, signal, task } of sessions) {
-      await writeFile(signal, `after-${target}`);
+      await writeFileAtomic(signal, `after-${target}`);
       await waitFor(task, `"phase":"after-${target}"`);
       const reports = task.output().split("\n").filter((line) => line.startsWith("SESSION_REPORT ")).map((line) => JSON.parse(line.slice(15)));
       const { phase: _first, ...initial } = reports[0];
@@ -259,14 +260,14 @@ try {
   }
   const globalBeforeWrite = await json(".claude/settings.json");
   for (const { alias, signal, task } of sessions) {
-    await writeFile(signal, "write-model");
+    await writeFileAtomic(signal, "write-model");
     await waitFor(task, '"phase":"write-model"');
     assert.deepEqual(await json(".claude/settings.json"), globalBeforeWrite);
     const entry = (await json(".claudex-switch/aliases.json")).aliases.find((item) => item.alias === alias);
     assert.equal((await json(`.claude-profiles/${entry.target.profileName}/config/settings.json`)).model, `fixture-private-${alias}`);
     console.log(`/model ${alias}: private user settings changed; global unchanged`);
   }
-  for (const session of sessions) { await writeFile(session.signal, "exit"); assert.equal((await session.task.done).code, 0); }
+  for (const session of sessions) { await writeFileAtomic(session.signal, "exit"); assert.equal((await session.task.done).code, 0); }
   const refreshed = {
     ...globalBeforeWrite,
     hooks: { SessionStart: [{ hooks: [{ type: "command", command: "printf refreshed-hook" }] }] },
@@ -277,7 +278,7 @@ try {
   };
   await put(".claude/settings.json", refreshed);
   for (const { alias, signal } of sessions) {
-    await writeFile(signal, "relaunch");
+    await writeFileAtomic(signal, "relaunch");
     const task = start([alias, "--run"], { CLAUDEX_SESSION_SIGNAL_FILE: signal, CLAUDEX_SESSION_ALIAS: alias });
     await waitFor(task, '"phase":"relaunch"');
     const report = JSON.parse(task.output().split("\n").find((line) => line.startsWith("SESSION_REPORT ")).slice(15));
@@ -288,7 +289,7 @@ try {
     const entry = (await json(".claudex-switch/aliases.json")).aliases.find((item) => item.alias === alias);
     assert.deepEqual(await json(`.claude-profiles/${entry.target.profileName}/config/settings.json`), refreshed);
     assert.deepEqual(await json(".claude/settings.json"), refreshed);
-    await writeFile(signal, "exit");
+    await writeFileAtomic(signal, "exit");
     assert.equal((await task.done).code, 0);
     console.log(`relaunch ${alias}: current hooks/permissions/autoMode/env loaded; private writes discarded; global unchanged`);
   }

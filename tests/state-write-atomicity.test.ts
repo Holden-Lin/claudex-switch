@@ -16,6 +16,7 @@ import {
   updateManagedCLIProxyAPISetup,
 } from "../src/providers/cliproxyapi/managed";
 import { writeReport } from "../src/commands/sync-check";
+import { writeTextAtomicSync } from "../src/lib/fs";
 import { installConsoleRefreshPlugin } from "../src/providers/opencode/console-proxy";
 
 const FIXTURE_AGY = resolve(import.meta.dir, "fixtures", "fake-cli", "agy");
@@ -205,6 +206,23 @@ describe("atomic state writes", () => {
         await reader.close();
       }
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("writeTextAtomicSync preserves the existing file mode under a restrictive umask", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "claudex-sync-atomic-"));
+    const file = join(dir, "report.json");
+    const previousUmask = process.umask(0o022);
+    try {
+      writeFileSync(file, "old");
+      const { chmod, stat } = await import("fs/promises");
+      await chmod(file, 0o660);
+      writeTextAtomicSync(file, "new");
+      expect((await stat(file)).mode & 0o777).toBe(0o660);
+      expect(readFileSync(file, "utf8")).toBe("new");
+    } finally {
+      process.umask(previousUmask);
       rmSync(dir, { recursive: true, force: true });
     }
   });
