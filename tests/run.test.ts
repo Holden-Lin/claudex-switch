@@ -1272,11 +1272,13 @@ describe("run alias session", () => {
     await writeFile(join(CODEX_DIR(), "sessions", "old.jsonl"), "{}\n");
     await writeFile(CODEX_AUTH_FILE(), defaultAuth);
     await writeFile(CODEX_CONFIG_FILE(), defaultConfig);
-    // A run home from an older release still links the daemon dir to ~/.codex.
-    await mkdir(join(CODEX_DIR(), "app-server-daemon"), { recursive: true });
-    await writeFile(join(CODEX_DIR(), "app-server-daemon", "daemon.pid"), "1\n");
+    // A run home from an older release still links the daemon dirs to ~/.codex.
     await mkdir(codexRunHome(accountKey), { recursive: true });
-    await symlink(join(CODEX_DIR(), "app-server-daemon"), join(codexRunHome(accountKey), "app-server-daemon"));
+    for (const dir of ["app-server-daemon", "app-server-control"]) {
+      await mkdir(join(CODEX_DIR(), dir), { recursive: true });
+      await writeFile(join(CODEX_DIR(), dir, "daemon.pid"), "1\n");
+      await symlink(join(CODEX_DIR(), dir), join(codexRunHome(accountKey), dir));
+    }
 
     const calls: SpawnCall[] = [];
     const exitCode = await runAliasSession(
@@ -1314,11 +1316,13 @@ describe("run alias session", () => {
     expect(await fileExists(join(home, "accounts"))).toBe(false);
     expect(await readFile(join(CODEX_DIR(), "history.jsonl"), "utf-8")).toBe("{}\n");
     expect((await lstat(join(home, "history.jsonl"))).isSymbolicLink()).toBe(true);
-    // The app-server daemon dir is private: Codex refuses a symlink there.
-    const daemonDir = await lstat(join(home, "app-server-daemon"));
-    expect(daemonDir.isSymbolicLink()).toBe(false);
-    expect(daemonDir.isDirectory()).toBe(true);
-    expect(await readFile(join(CODEX_DIR(), "app-server-daemon", "daemon.pid"), "utf-8")).toBe("1\n");
+    // The app-server daemon dirs are private: Codex refuses a symlink there.
+    for (const dir of ["app-server-daemon", "app-server-control"]) {
+      const entry = await lstat(join(home, dir));
+      expect(entry.isSymbolicLink()).toBe(false);
+      expect(entry.isDirectory()).toBe(true);
+      expect(await readFile(join(CODEX_DIR(), dir, "daemon.pid"), "utf-8")).toBe("1\n");
+    }
 
     // Purging the account removes its run home, never the shared entries.
     await purgeAccount("cx");

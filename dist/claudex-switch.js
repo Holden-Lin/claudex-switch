@@ -17366,8 +17366,8 @@ import { join as join20 } from "path";
 import { randomUUID as randomUUID13 } from "crypto";
 var AUTH_FILE = "auth.json";
 var CONFIG_FILE = "config.toml";
-var DAEMON_DIR = "app-server-daemon";
-var PRIVATE_ENTRIES = new Set([AUTH_FILE, `${AUTH_FILE}.lock`, CONFIG_FILE, "accounts", DAEMON_DIR]);
+var DAEMON_DIRS = ["app-server-daemon", "app-server-control"];
+var PRIVATE_ENTRIES = new Set([AUTH_FILE, `${AUTH_FILE}.lock`, CONFIG_FILE, "accounts", ...DAEMON_DIRS]);
 async function isDefaultCodexAccount(reg, account) {
   if (reg.active_account_key !== account.account_key)
     return false;
@@ -17409,7 +17409,8 @@ async function prepareCodexRunHome(account) {
     await writeFile13(configPath, privateConfig, { mode: 384 });
     await chmod12(configPath, 384);
   }
-  await ensurePrivateDir2(join20(home, DAEMON_DIR));
+  for (const dir of DAEMON_DIRS)
+    await ensurePrivateDir2(join20(home, dir));
   await linkSharedEntries(home);
   return home;
 }
@@ -21437,7 +21438,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.36.0",
+  version: "1.36.1",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {

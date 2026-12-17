@@ -42,13 +42,13 @@ import type {
 
 const AUTH_FILE = "auth.json";
 const CONFIG_FILE = "config.toml";
-// The app-server daemon keeps its socket, pid and lock files here and runs
-// with this home's login, so each run home needs its own; Codex 0.177+ also
-// refuses a symlink at this path ("socket directory path exists and is not a
-// directory").
-const DAEMON_DIR = "app-server-daemon";
+// The app-server daemon keeps its pid and lock files in one of these and its
+// socket in the other, and runs with this home's login, so each run home needs
+// its own pair; Codex 0.177+ also refuses a symlink at the socket directory
+// ("socket directory path exists and is not a directory").
+const DAEMON_DIRS = ["app-server-daemon", "app-server-control"];
 // `accounts` holds every other account's login snapshot; a run never needs it.
-const PRIVATE_ENTRIES = new Set([AUTH_FILE, `${AUTH_FILE}.lock`, CONFIG_FILE, "accounts", DAEMON_DIR]);
+const PRIVATE_ENTRIES = new Set([AUTH_FILE, `${AUTH_FILE}.lock`, CONFIG_FILE, "accounts", ...DAEMON_DIRS]);
 
 /** The default account runs on ~/.codex itself; nothing to isolate. */
 export async function isDefaultCodexAccount(
@@ -109,12 +109,12 @@ export async function prepareCodexRunHome(
     await chmod(configPath, 0o600);
   }
 
-  await ensurePrivateDir(join(home, DAEMON_DIR));
+  for (const dir of DAEMON_DIRS) await ensurePrivateDir(join(home, dir));
   await linkSharedEntries(home);
   return home;
 }
 
-// Older releases linked the daemon dir into ~/.codex; replace that link (only
+// Older releases linked the daemon dirs into ~/.codex; replace that link (only
 // the link, never the shared dir behind it) with a private directory.
 async function ensurePrivateDir(path: string): Promise<void> {
   try {
