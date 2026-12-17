@@ -1,10 +1,10 @@
 import { spawn } from "child_process";
 import { randomBytes } from "crypto";
 import { createServer } from "http";
-import { mkdir, readFile, rm, writeFile } from "fs/promises";
+import { mkdir, readFile, rm } from "fs/promises";
 import { join } from "path";
 import { fileURLToPath } from "url";
-import { readJson, writeJsonSecure } from "../../lib/fs";
+import { readJson, writeJsonSecure, writeTextAtomic } from "../../lib/fs";
 import { openCodeProfileConsoleLock, openCodeProfileV2DatabaseFile, openCodeProfileV2RuntimeDir, openCodeProfileV2SessionsDir } from "../../lib/paths";
 import { acquireProfileLock, acquireSessionLease, hasLiveSessionLeases } from "./lock";
 import { readOpenCodeConsoleCredentials, type OpenCodeConsoleCredential } from "./native";
@@ -61,7 +61,7 @@ export default {id:"claudex.console-refresh",async setup(ctx){
 `;
   for (const [name, content] of [["package.json", JSON.stringify({ name: "claudex-console-refresh", type: "module", exports: { "./server": "./server.mjs" } })], ["server.mjs", source]]) {
     const path = join(directory, name!);
-    if (await readFile(path, "utf8").catch(() => "") !== content) await writeFile(path, content!, { mode: 0o600 });
+    if (await readFile(path, "utf8").catch(() => "") !== content) await writeTextAtomic(path, content!, 0o600);
   }
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? "{}");
   if (config.plugins !== undefined && !Array.isArray(config.plugins)) throw new Error("Invalid OpenCode plugins configuration.");

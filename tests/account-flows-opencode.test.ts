@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "child_process";
 import { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
+import { writeFileAtomicSync } from "./fixtures/atomic-json.mjs";
 import { homedir, tmpdir, userInfo } from "os";
 import { dirname, join } from "path";
 import * as prompts from "@inquirer/prompts";
@@ -67,7 +68,7 @@ function harness(version: string) {
   const updateServer = (fn: (s: any) => void) => {
     const s = server();
     fn(s);
-    writeFileSync(serverFile, JSON.stringify(s, null, 2));
+    writeFileAtomicSync(serverFile, JSON.stringify(s, null, 2));
   };
 
   // A Go API key the fake Go server accepts as `who`.
@@ -184,7 +185,7 @@ function harness(version: string) {
     expect(TEST_HOME).not.toBe(userInfo().homedir);
     await resetTestHome();
     serverFile = join(TEST_HOME, "fake-opencode-server.json");
-    writeFileSync(serverFile, JSON.stringify({
+    writeFileAtomicSync(serverFile, JSON.stringify({
       version, goKeys: {}, consoleGrants: {}, tuiActions: [], consoleLogins: [], consoleModels: ["kimi-k3"], log: [],
     }));
     process.env.FAKE_OPENCODE_SERVER = serverFile;

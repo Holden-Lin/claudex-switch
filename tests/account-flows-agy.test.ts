@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "child_process";
 import { readdirSync, readFileSync, writeFileSync } from "fs";
+import { writeFileAtomicSync } from "./fixtures/atomic-json.mjs";
 import { homedir, tmpdir, userInfo } from "os";
 import { join } from "path";
 import * as prompts from "@inquirer/prompts";
@@ -59,7 +60,7 @@ describe("Antigravity account flows", () => {
   let sessionCount = 0;
 
   const server = () => JSON.parse(readFileSync(serverFile, "utf-8"));
-  const writeServer = (s: unknown) => writeFileSync(serverFile, JSON.stringify(s, null, 2));
+  const writeServer = (s: unknown) => writeFileAtomicSync(serverFile, JSON.stringify(s, null, 2));
   const queueLogin = (...items: Login[]) => {
     const s = server();
     s.logins.push(...items.map((item) =>

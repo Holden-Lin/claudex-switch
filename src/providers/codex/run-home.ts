@@ -7,12 +7,11 @@ import {
   rename,
   symlink,
   unlink,
-  writeFile,
 } from "fs/promises";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import { CLAUDEX_DIR, CODEX_DIR, codexRunHome } from "../../lib/paths";
-import { fileExists, readJson, withJsonLock, writeJsonSecure } from "../../lib/fs";
+import { fileExists, readJson, withJsonLock, writeJsonSecure, writeTextAtomic } from "../../lib/fs";
 import {
   authMatchesAccount,
   isNotOlderAuth,
@@ -105,7 +104,7 @@ export async function prepareCodexRunHome(
       await linkEntry(join(CODEX_DIR(), CONFIG_FILE), configPath);
     }
   } else {
-    await writeFile(configPath, privateConfig, { mode: 0o600 });
+    await writeTextAtomic(configPath, privateConfig, 0o600);
     await chmod(configPath, 0o600);
   }
 
@@ -232,7 +231,7 @@ export async function acquireCodexDefaultSessionLease(
     startedAt: new Date().toISOString(),
     cwd: process.cwd(),
   };
-  await writeFile(file, JSON.stringify(lease, null, 2), { mode: 0o600 });
+  await writeTextAtomic(file, JSON.stringify(lease, null, 2), 0o600);
   return async () => {
     await unlink(file).catch(() => {});
   };

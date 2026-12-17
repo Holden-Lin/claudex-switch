@@ -1,6 +1,7 @@
-import { mkdir, readFile, readdir, unlink, writeFile } from "fs/promises";
+import { mkdir, readFile, readdir, unlink } from "fs/promises";
 import { join } from "path";
 import { assertTestWriteTarget } from "./home-guard";
+import { writeTextAtomic } from "./fs";
 
 // Rolling copies of the stores that no other file can rebuild (aliases.json,
 // the Codex registry). Taken before a write whenever the store's identity
@@ -64,7 +65,7 @@ export async function backupBeforeWrite<T>(
     const target = join(dir, `${stamp(new Date(at))}.json`);
     assertTestWriteTarget(target);
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    await writeFile(target, current, { mode: 0o600 });
+    await writeTextAtomic(target, current, 0o600);
 
     const kept = [...backups, target.slice(dir.length + 1)].sort();
     for (const name of kept.slice(0, Math.max(0, kept.length - BACKUP_KEEP))) {

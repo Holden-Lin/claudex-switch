@@ -20,9 +20,10 @@
 // that row for each request; a deleted row is a failed request. (Whether the
 // real TUI re-resolves the active row instead is not observable offline.)
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync } from "fs";
 import { randomUUID } from "crypto";
 import { dirname, join } from "path";
+import { writeFileAtomicSync } from "../atomic-json.mjs";
 
 const serverFile = process.env.FAKE_OPENCODE_SERVER;
 const home = process.env.HOME;
@@ -34,7 +35,7 @@ const readServer = () => JSON.parse(readFileSync(serverFile, "utf-8"));
 const update = (fn) => {
   const s = readServer();
   const result = fn(s);
-  writeFileSync(serverFile, JSON.stringify(s, null, 2));
+  writeFileAtomicSync(serverFile, JSON.stringify(s, null, 2));
   return result;
 };
 const MANAGED = "claudex-switch-opencode-go";
@@ -169,7 +170,7 @@ function setupTui() {
   if (action.connect) auth["opencode-go"] = { type: "api", key: action.connect };
   if (action.disconnect) delete auth["opencode-go"];
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(auth, null, 2));
+  writeFileAtomicSync(file, JSON.stringify(auth, null, 2));
   process.exit(action.exit ?? 0);
 }
 
@@ -278,7 +279,7 @@ if (args[0] === "__console-auth-server") {
   process.exit(result.ok ? 0 : 1);
 } else {
   const state = resolveSessionCredential();
-  if (process.env.FAKE_SESSION_STATE) writeFileSync(process.env.FAKE_SESSION_STATE, JSON.stringify(state));
+  if (process.env.FAKE_SESSION_STATE) writeFileAtomicSync(process.env.FAKE_SESSION_STATE, JSON.stringify(state));
   update((s) => (s.log ??= []).push({ op: "session-start", ok: state !== null }));
   const stop = process.env.FAKE_SESSION_STOP;
   if (stop) while (!existsSync(stop)) Bun.sleepSync(15);
