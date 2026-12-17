@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
@@ -18,13 +18,13 @@ function makeFakeBin(dir: string, commands: Record<string, string>): string {
   return dir;
 }
 
-function runRuntimeScript(binDir: string, extraEnv: Record<string, string>) {
-  return spawnSync("bash", [RUNTIME_SCRIPT], {
+function runRuntimeScript(binDir: string, extraEnv: Record<string, string>, basePath = "/usr/bin:/bin") {
+  return spawnSync("/bin/bash", [RUNTIME_SCRIPT], {
     cwd: ROOT,
     encoding: "utf-8",
     env: {
       ...process.env,
-      PATH: `${binDir}:/usr/bin:/bin`,
+      PATH: `${binDir}:${basePath}`,
       ...extraEnv,
     },
   });
@@ -135,7 +135,9 @@ exit 0`,
       const bin = makeFakeBin(dir, {
         bun: `printf '%s\\n' "$*" >> "$BUN_LOG"\nexit 0`,
       });
-      const result = runRuntimeScript(bin, { BUN_LOG: log });
+      // A minimal PATH that has no docker even on runners where /usr/bin/docker exists.
+      symlinkSync("/usr/bin/dirname", join(bin, "dirname"));
+      const result = runRuntimeScript(bin, { BUN_LOG: log }, "");
       expect(result.status).toBe(0);
       expect(result.stderr).toContain("Docker is not installed");
       expect(result.stderr).toContain("bash scripts/run-opencode-v2-runtime-check.sh");
