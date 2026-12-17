@@ -265,7 +265,8 @@ async function acquireFileLock(lockPath, resourceName, timeoutMs = 1e4, product 
 var init_file_lock = () => {};
 
 // src/lib/fs.ts
-import { readFile as readFile2, writeFile, access, rename, unlink, stat as stat2, mkdir, realpath } from "fs/promises";
+import { readFile as readFile2, writeFile, access, rename, unlink, stat as stat2, mkdir, realpath, chmod } from "fs/promises";
+import { realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join as join2, basename } from "path";
 import { randomUUID as randomUUID2 } from "crypto";
 async function fileExists(path) {
@@ -293,7 +294,7 @@ async function writeJson(path, data) {
 async function writeJsonSecure(path, data) {
   await writeJsonAtomic(path, data, 384);
 }
-async function writeJsonAtomic(path, data, mode) {
+async function writeTextAtomic(path, text, mode) {
   assertTestWriteTarget(path);
   path = await realpath(path).catch((error) => {
     if (error.code === "ENOENT")
@@ -308,11 +309,44 @@ async function writeJsonAtomic(path, data, mode) {
   });
   const temporary = join2(dirname(path), `.${basename(path)}.${randomUUID2()}.tmp`);
   try {
-    await writeFile(temporary, JSON.stringify(data, null, 2), { mode: existingMode, flag: "wx" });
+    await writeFile(temporary, text, { mode: existingMode, flag: "wx" });
+    await chmod(temporary, existingMode);
     await rename(temporary, path);
   } finally {
     await unlink(temporary).catch(() => {});
   }
+}
+function writeTextAtomicSync(path, text, mode) {
+  assertTestWriteTarget(path);
+  let target = path;
+  try {
+    target = realpathSync(path);
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      throw error;
+  }
+  assertTestWriteTarget(target);
+  const existingMode = mode ?? (() => {
+    try {
+      return statSync(target).mode & 511;
+    } catch (error) {
+      if (error.code === "ENOENT")
+        return 384;
+      throw error;
+    }
+  })();
+  const temporary = join2(dirname(target), `.${basename(target)}.${randomUUID2()}.tmp`);
+  try {
+    writeFileSync(temporary, text, { mode: existingMode, flag: "wx" });
+    renameSync(temporary, target);
+  } finally {
+    try {
+      unlinkSync(temporary);
+    } catch {}
+  }
+}
+async function writeJsonAtomic(path, data, mode) {
+  await writeTextAtomic(path, JSON.stringify(data, null, 2), mode);
 }
 async function withJsonLock(path, action) {
   assertTestWriteTarget(path);
@@ -2038,7 +2072,7 @@ var init_native = __esm(() => {
 import { spawn as spawn2 } from "child_process";
 import { randomBytes as randomBytes5 } from "crypto";
 import { createServer as createServer4 } from "http";
-import { mkdir as mkdir12, readFile as readFile10, rm as rm7, writeFile as writeFile7 } from "fs/promises";
+import { mkdir as mkdir12, readFile as readFile10, rm as rm7 } from "fs/promises";
 import { join as join14 } from "path";
 import { fileURLToPath } from "url";
 function validateProxyTarget(profileId, credentialId) {
@@ -2080,7 +2114,7 @@ export default {id:"claudex.console-refresh",async setup(ctx){
   for (const [name, content] of [["package.json", JSON.stringify({ name: "claudex-console-refresh", type: "module", exports: { "./server": "./server.mjs" } })], ["server.mjs", source]]) {
     const path = join14(directory, name);
     if (await readFile10(path, "utf8").catch(() => "") !== content)
-      await writeFile7(path, content, { mode: 384 });
+      await writeTextAtomic(path, content, 384);
   }
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? "{}");
   if (config.plugins !== undefined && !Array.isArray(config.plugins))
@@ -2397,7 +2431,7 @@ var init_console_proxy = __esm(() => {
 // src/providers/claude/profiles.ts
 init_paths();
 import {
-  chmod as chmod5,
+  chmod as chmod6,
   copyFile,
   lstat,
   mkdir as mkdir7,
@@ -2562,7 +2596,7 @@ init_fs();
 // src/providers/claude/settings.ts
 init_paths();
 init_fs();
-import { chmod, mkdir as mkdir2, readdir } from "fs/promises";
+import { chmod as chmod2, mkdir as mkdir2, readdir } from "fs/promises";
 import { dirname as dirname2 } from "path";
 
 // src/providers/claude/relayrouter.ts
@@ -2755,7 +2789,7 @@ async function write(settings) {
   await mkdir2(dirname2(SETTINGS_FILE()), { recursive: true });
   await writeJsonSecure(SETTINGS_FILE(), settings);
   try {
-    await chmod(SETTINGS_FILE(), 384);
+    await chmod2(SETTINGS_FILE(), 384);
   } catch {}
 }
 function normalizeEnv(settings) {
@@ -2921,7 +2955,7 @@ async function writePrivateRunSettings(name, settings) {
   await mkdir2(claudeProfileDir(name), { recursive: true });
   await writeJsonSecure(file, settings);
   try {
-    await chmod(file, 384);
+    await chmod2(file, 384);
   } catch {}
   return file;
 }
@@ -2986,9 +3020,10 @@ async function getApiConfig() {
 init_paths();
 init_fs();
 import { spawn, spawnSync as spawnSync5 } from "child_process";
-import { realpathSync } from "fs";
+import { realpathSync as realpathSync2 } from "fs";
 import {
-  chmod as chmod3,
+  chmod as chmod4,
+  link,
   mkdir as mkdir5,
   readFile as readFile6,
   readdir as readdir4,
@@ -3008,7 +3043,7 @@ import { spawnSync as spawnSync3 } from "child_process";
 import { platform as platform2 } from "os";
 import { join as join4 } from "path";
 import { tmpdir as tmpdir2 } from "os";
-import { mkdirSync, writeFileSync, unlinkSync, rmdirSync } from "fs";
+import { mkdirSync, writeFileSync as writeFileSync2, unlinkSync as unlinkSync2, rmdirSync } from "fs";
 var MACOS_OPEN_PRIVATE = `OPEN="\${CLAUDEX_OPEN:-/usr/bin/open}"
 open_private() {
   if [ -d "/Applications/Google Chrome.app" ]; then
@@ -3037,14 +3072,14 @@ function createPrivateBrowserScript() {
   if (platform2() !== "darwin")
     return null;
   const path = join4(tmpdir2(), `claudex-private-browser-${process.pid}.sh`);
-  writeFileSync(path, MACOS_SCRIPT, { mode: 493 });
+  writeFileSync2(path, MACOS_SCRIPT, { mode: 493 });
   return path;
 }
 function cleanupBrowserScript(path) {
   if (!path)
     return;
   try {
-    unlinkSync(path);
+    unlinkSync2(path);
   } catch {}
 }
 function createOpenShimDir() {
@@ -3052,14 +3087,14 @@ function createOpenShimDir() {
     return null;
   const dir = join4(tmpdir2(), `claudex-open-shim-${process.pid}`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join4(dir, "open"), MACOS_OPEN_SHIM, { mode: 493 });
+  writeFileSync2(join4(dir, "open"), MACOS_OPEN_SHIM, { mode: 493 });
   return dir;
 }
 function cleanupOpenShimDir(dir) {
   if (!dir)
     return;
   try {
-    unlinkSync(join4(dir, "open"));
+    unlinkSync2(join4(dir, "open"));
     rmdirSync(dir);
   } catch {}
 }
@@ -8476,7 +8511,7 @@ var WorkBuddyAIAuthPlugin = makePlugin(SITES["workbuddy-ai"]);
 // src/providers/subscription-plugins/index.ts
 import { createHash as createHash5, randomUUID as randomUUID5, timingSafeEqual } from "node:crypto";
 import { readFileSync as readFileSync2 } from "node:fs";
-import { chmod as chmod2, mkdir as mkdir4, readFile as readFile5, rename as rename2, unlink as unlink2, writeFile as writeFile3 } from "node:fs/promises";
+import { chmod as chmod3, mkdir as mkdir4, readFile as readFile5, rename as rename2, unlink as unlink2, writeFile as writeFile3 } from "node:fs/promises";
 import { createServer as createServer2 } from "node:http";
 import { homedir as homedir4 } from "node:os";
 import { dirname as dirname4, join as join8, resolve as resolve2 } from "node:path";
@@ -8546,7 +8581,7 @@ async function writeAuthFile(file, upstream, auth) {
     await writeFile3(temporary, JSON.stringify({ version: 1, upstream, auth: { ...auth, type: "oauth" } }, null, 2) + `
 `, { mode: 384 });
     await rename2(temporary, file);
-    await chmod2(file, 384);
+    await chmod3(file, 384);
   } finally {
     await unlink2(temporary).catch(() => {});
   }
@@ -11234,33 +11269,37 @@ function profilePaths(profileId) {
 async function mkdirPrivate(path) {
   await mkdir5(path, { recursive: true, mode: 448 });
   try {
-    await chmod3(path, 448);
+    await chmod4(path, 448);
   } catch {}
 }
 async function writePrivate(path, data) {
-  assertTestWriteTarget(path);
-  await writeFile4(path, data, { mode: 384 });
+  await writeTextAtomic(path, data, 384);
   try {
-    await chmod3(path, 384);
+    await chmod4(path, 384);
   } catch {}
 }
 async function writePrivateOnce(path, data) {
+  assertTestWriteTarget(path);
+  const temporary = `${path}.${process.pid}.${randomUUID6()}.tmp`;
   try {
-    await writeFile4(path, data, { mode: 384, flag: "wx" });
+    await writeFile4(temporary, data, { mode: 384, flag: "wx" });
     try {
-      await chmod3(path, 384);
+      await chmod4(temporary, 384);
     } catch {}
+    await link(temporary, path);
     return true;
   } catch (err) {
     if (err.code === "EEXIST")
       return false;
     throw err;
+  } finally {
+    await rm4(temporary, { force: true }).catch(() => {});
   }
 }
 async function writePrivateJson(path, data) {
   await writeJsonSecure(path, data);
   try {
-    await chmod3(path, 384);
+    await chmod4(path, 384);
   } catch {}
 }
 function requireEnvValue(values, key) {
@@ -12043,7 +12082,7 @@ function proxyProcessEnvironment() {
 }
 function startProxy(binaryPath, configPath, managedDirectory, spawnCommand = spawn, subscriptionProfileId) {
   const script = process.argv[1];
-  const scriptEntrypoint = subscriptionProfileId && script && !script.includes("$bunfs") && (!process.versions.bun || /\.[cm]?[jt]s$/.test(realpathSync(script)));
+  const scriptEntrypoint = subscriptionProfileId && script && !script.includes("$bunfs") && (!process.versions.bun || /\.[cm]?[jt]s$/.test(realpathSync2(script)));
   const args = subscriptionProfileId ? [
     ...scriptEntrypoint ? [resolve3(script)] : [],
     "__subscription-proxy",
@@ -12627,13 +12666,13 @@ async function installCLIProxyAPIWithHomebrew(spawnCommand = spawn) {
 init_fs();
 init_paths();
 import { randomUUID as randomUUID7 } from "node:crypto";
-import { chmod as chmod4, mkdir as mkdir6, readdir as readdir5, readFile as readFile7, rename as rename4, rm as rm5 } from "node:fs/promises";
+import { chmod as chmod5, mkdir as mkdir6, readdir as readdir5, readFile as readFile7, rename as rename4, rm as rm5 } from "node:fs/promises";
 import { dirname as dirname6, join as join10 } from "node:path";
 var NATIVE_AGY_TOKEN_FILE = "antigravity-oauth-token";
 async function prepareNativeAntigravity(profileName, directory = join10(claudeProfileDir(profileName), "agy-native")) {
   await mkdir6(directory, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
-    await chmod4(directory, 448);
+    await chmod5(directory, 448);
   const env = {
     ...process.env,
     AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1"
@@ -12660,7 +12699,7 @@ async function readNativeAntigravityAccount(tokenFile) {
 async function commitNativeAntigravityToken(stagedTokenFile, liveTokenFile) {
   await mkdir6(dirname6(liveTokenFile), { recursive: true, mode: 448 });
   if (process.platform !== "win32")
-    await chmod4(stagedTokenFile, 384);
+    await chmod5(stagedTokenFile, 384);
   await rename4(stagedTokenFile, liveTokenFile);
 }
 var nativeSessionsDir = (profileName) => join10(claudeProfileDir(profileName), "agy-native-sessions");
@@ -12709,7 +12748,7 @@ async function ensureDir(path) {
 async function ensurePrivateDir(path) {
   await mkdir7(path, { recursive: true, mode: 448 });
   try {
-    await chmod5(path, 448);
+    await chmod6(path, 448);
   } catch {}
 }
 async function readState2() {
@@ -13063,7 +13102,7 @@ async function preparePrivateClaudeUserSettings(configDir) {
   } catch {}
   const settings = await readJson(join11(CLAUDE_DIR(), "settings.json"), {});
   await writeJson(destination, settings);
-  await chmod5(destination, 384).catch(() => {});
+  await chmod6(destination, 384).catch(() => {});
 }
 async function linkSharedClaudeConfigEntries(configDir) {
   let entries;
@@ -13274,7 +13313,8 @@ import { mkdir as mkdir9 } from "fs/promises";
 
 // src/lib/backup.ts
 init_home_guard();
-import { mkdir as mkdir8, readFile as readFile8, readdir as readdir7, unlink as unlink4, writeFile as writeFile5 } from "fs/promises";
+init_fs();
+import { mkdir as mkdir8, readFile as readFile8, readdir as readdir7, unlink as unlink4 } from "fs/promises";
 import { join as join12 } from "path";
 var BACKUP_KEEP = 20;
 var BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -13315,7 +13355,7 @@ async function backupBeforeWrite(file, next, dir, identity) {
     const target = join12(dir, `${stamp(new Date(at))}.json`);
     assertTestWriteTarget(target);
     await mkdir8(dir, { recursive: true, mode: 448 });
-    await writeFile5(target, current, { mode: 384 });
+    await writeTextAtomic(target, current, 384);
     const kept = [...backups, target.slice(dir.length + 1)].sort();
     for (const name of kept.slice(0, Math.max(0, kept.length - BACKUP_KEEP))) {
       await unlink4(join12(dir, name)).catch(() => {});
@@ -13517,7 +13557,7 @@ init_fs();
 // src/providers/codex/config.ts
 init_paths();
 init_fs();
-import { chmod as chmod6, mkdir as mkdir10, readFile as readFile9, writeFile as writeFile6 } from "fs/promises";
+import { chmod as chmod7, mkdir as mkdir10, readFile as readFile9 } from "fs/promises";
 import { dirname as dirname7 } from "path";
 
 // src/lib/toml.ts
@@ -13892,8 +13932,8 @@ async function repairCodexStringifiedArrays() {
     changed = true;
   }
   if (changed) {
-    await writeFile6(CODEX_CONFIG_FILE(), lines.join(`
-`), { mode: 384 });
+    await writeTextAtomic(CODEX_CONFIG_FILE(), lines.join(`
+`), 384);
   }
   return changed;
 }
@@ -13902,13 +13942,13 @@ async function writeCodexConfig(config) {
   const content = renderCodexConfig(config);
   try {
     if (await readFile9(CODEX_CONFIG_FILE(), "utf-8") === content) {
-      await chmod6(CODEX_CONFIG_FILE(), 384);
+      await chmod7(CODEX_CONFIG_FILE(), 384);
       return;
     }
   } catch {}
   await mkdir10(dirname7(CODEX_CONFIG_FILE()), { recursive: true });
-  await writeFile6(CODEX_CONFIG_FILE(), content, { mode: 384 });
-  await chmod6(CODEX_CONFIG_FILE(), 384);
+  await writeTextAtomic(CODEX_CONFIG_FILE(), content, 384);
+  await chmod7(CODEX_CONFIG_FILE(), 384);
 }
 
 // src/providers/codex/registry.ts
@@ -14060,7 +14100,7 @@ init_fs();
 init_native();
 init_lock();
 init_console_proxy();
-import { chmod as chmod7, mkdir as mkdir13, rename as rename5, rm as rm8, writeFile as writeFile8 } from "fs/promises";
+import { chmod as chmod8, mkdir as mkdir13, rename as rename5, rm as rm8, writeFile as writeFile5 } from "fs/promises";
 import { randomUUID as randomUUID8 } from "crypto";
 import { dirname as dirname8 } from "path";
 var OPENCODE_GO_PROVIDER_ID = "opencode-go";
@@ -14077,7 +14117,7 @@ function isOpenCodeAuthInfo(value) {
 async function ensureProfileDir(profileId) {
   const directory = openCodeProfileDir(profileId);
   await mkdir13(directory, { recursive: true, mode: 448 });
-  await chmod7(directory, 448);
+  await chmod8(directory, 448);
 }
 async function writeProfileData2(profileId, data) {
   await ensureProfileDir(profileId);
@@ -14185,8 +14225,8 @@ async function saveOpenCodeGoCredential(profileId, credential) {
   });
   const temporaryFile = `${authFile}.${randomUUID8()}.tmp`;
   try {
-    await writeFile8(temporaryFile, JSON.stringify({ [OPENCODE_GO_PROVIDER_ID]: credential }, null, 2), { mode: 384, flag: "wx" });
-    await chmod7(temporaryFile, 384);
+    await writeFile5(temporaryFile, JSON.stringify({ [OPENCODE_GO_PROVIDER_ID]: credential }, null, 2), { mode: 384, flag: "wx" });
+    await chmod8(temporaryFile, 384);
     await rename5(temporaryFile, authFile);
   } finally {
     await rm8(temporaryFile, { force: true });
@@ -14234,7 +14274,7 @@ import { createHash as createHash7, randomUUID as randomUUID10 } from "crypto";
 init_paths();
 init_fs();
 init_home_guard();
-import { chmod as chmod8, copyFile as copyFile2, mkdir as mkdir14, readFile as readFile11, rename as rename6, unlink as unlink5, writeFile as writeFile9 } from "fs/promises";
+import { chmod as chmod9, copyFile as copyFile2, mkdir as mkdir14, readFile as readFile11, rename as rename6, unlink as unlink5, writeFile as writeFile6 } from "fs/promises";
 import { randomUUID as randomUUID9 } from "crypto";
 import { dirname as dirname9 } from "path";
 async function ensureAccountsDir2() {
@@ -14280,7 +14320,7 @@ async function writeAuthFileIfChanged(path, authData) {
 async function writeRawAuthFileIfChanged(path, content) {
   try {
     if (await readFile11(path, "utf-8") === content) {
-      await chmod8(path, 384);
+      await chmod9(path, 384);
       return;
     }
   } catch {}
@@ -14291,9 +14331,9 @@ async function writeRawAuthFile(path, content) {
   await mkdir14(dirname9(path), { recursive: true });
   const tempPath = `${path}.${process.pid}.${randomUUID9()}.tmp`;
   try {
-    await writeFile9(tempPath, content, { mode: 384 });
+    await writeFile6(tempPath, content, { mode: 384 });
     await rename6(tempPath, path);
-    await chmod8(path, 384);
+    await chmod9(path, 384);
   } catch (err) {
     try {
       await unlink5(tempPath);
@@ -14582,18 +14622,18 @@ import { createInterface as createInterface2 } from "readline";
 // src/providers/codex/isolated-home.ts
 init_paths();
 init_fs();
-import { chmod as chmod9, copyFile as copyFile3, mkdtemp as mkdtemp2, readFile as readFile12, rm as rm10, writeFile as writeFile10 } from "fs/promises";
+import { chmod as chmod10, copyFile as copyFile3, mkdtemp as mkdtemp2, readFile as readFile12, rm as rm10, writeFile as writeFile7 } from "fs/promises";
 import { tmpdir as tmpdir4 } from "os";
 import { join as join16 } from "path";
 var AUTH_FILE_NAME = "auth.json";
 async function prepareIsolatedCodexHome(auth = null, options = {}) {
   const home = await mkdtemp2(join16(tmpdir4(), "claudex-codex-"));
-  await chmod9(home, 448);
+  await chmod10(home, 448);
   if (options.copyConfig !== false && await fileExists(CODEX_CONFIG_FILE())) {
     await copyFile3(CODEX_CONFIG_FILE(), join16(home, "config.toml"));
   }
   if (auth) {
-    await writeFile10(join16(home, AUTH_FILE_NAME), JSON.stringify(auth, null, 2), { mode: 384 });
+    await writeFile7(join16(home, AUTH_FILE_NAME), JSON.stringify(auth, null, 2), { mode: 384 });
   }
   return home;
 }
@@ -15066,7 +15106,7 @@ init_native();
 
 // src/providers/opencode/console.ts
 import { spawn as spawn8 } from "child_process";
-import { chmod as chmod11, mkdir as mkdir18 } from "fs/promises";
+import { chmod as chmod12, mkdir as mkdir18 } from "fs/promises";
 import { join as join19 } from "path";
 init_paths();
 init_lock();
@@ -15075,7 +15115,7 @@ init_native();
 
 // src/providers/opencode/catalog.ts
 import { createHash as createHash8, randomUUID as randomUUID11 } from "crypto";
-import { link, readFile as readFile13, rename as rename7, rm as rm11, stat as stat6, writeFile as writeFile11 } from "fs/promises";
+import { link as link2, readFile as readFile13, rename as rename7, rm as rm11, stat as stat6, writeFile as writeFile8 } from "fs/promises";
 import { join as join17 } from "path";
 var OPENCODE_GO_CATALOG_URL = "https://opencode.ai/zen/go/v1/models";
 async function prepareOpenCodeModelCatalog(env) {
@@ -15109,7 +15149,7 @@ async function prepareOpenCodeModelCatalog(env) {
       if (response.ok) {
         const text = await response.text();
         if (valid(JSON.parse(text))) {
-          await writeFile11(temporary, text, { mode: 384 });
+          await writeFile8(temporary, text, { mode: 384 });
           await rename7(temporary, path);
           cached = text;
         }
@@ -15123,9 +15163,9 @@ async function prepareOpenCodeModelCatalog(env) {
     const snapshot = join17(env.XDG_CACHE_HOME, `claudex-models-${digest}.json`);
     const temporary = `${path}.${randomUUID11()}.tmp`;
     try {
-      await writeFile11(temporary, cached, { mode: 384 });
+      await writeFile8(temporary, cached, { mode: 384 });
       try {
-        await link(temporary, snapshot);
+        await link2(temporary, snapshot);
       } catch (error) {
         if (error.code !== "EEXIST")
           throw error;
@@ -15173,7 +15213,7 @@ init_fs();
 import { randomBytes as randomBytes6, randomUUID as randomUUID12 } from "crypto";
 import { spawn as spawn7 } from "child_process";
 import { join as join18 } from "path";
-import { chmod as chmod10, mkdir as mkdir17, readFile as readFile14, rename as rename8, rm as rm12, writeFile as writeFile12 } from "fs/promises";
+import { chmod as chmod11, mkdir as mkdir17, readFile as readFile14, rename as rename8, rm as rm12, writeFile as writeFile9 } from "fs/promises";
 var OPENCODE_NATIVE_GO_KEY_ENV = "OPENCODE_API_KEY";
 var OPENCODE_FREE_PROVIDER_ID = "opencode";
 function isOpenCodeFreeModel(model) {
@@ -15329,8 +15369,8 @@ async function readModelInventory(file) {
 async function writeModelInventory(file, models) {
   const temporaryFile = `${file}.${randomUUID12()}.tmp`;
   try {
-    await writeFile12(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
-    await chmod10(temporaryFile, 384);
+    await writeFile9(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
+    await chmod11(temporaryFile, 384);
     await rename8(temporaryFile, file);
   } catch {
     throw new Error("Could not save this alias's private OpenCode model history.");
@@ -15347,7 +15387,7 @@ async function rememberOpenCodeV2Model(profileId, source, selectedModel) {
   const selectedGoModel = `${OPENCODE_GO_PROVIDER_ID}/${managedModel.slice(OPENCODE_V2_MANAGED_PROVIDER_ID.length + 1)}`;
   const runtimeRoot = openCodeProfileV2RuntimeDir(profileId);
   await mkdir17(runtimeRoot, { recursive: true, mode: 448 });
-  await chmod10(runtimeRoot, 448);
+  await chmod11(runtimeRoot, 448);
   const inventoryFile = openCodeProfileV2ModelInventoryFile(profileId);
   const release = await acquireFileLock(`${inventoryFile}.lock`, "model history");
   try {
@@ -15383,11 +15423,11 @@ async function readOwnedCredentialIds(file) {
 async function writeOwnedCredentialIds(file, credentialIds) {
   const temporaryFile = `${file}.${randomUUID12()}.tmp`;
   try {
-    await writeFile12(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
+    await writeFile9(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
       flag: "wx",
       mode: 384
     });
-    await chmod10(temporaryFile, 384);
+    await chmod11(temporaryFile, 384);
     await rename8(temporaryFile, file);
   } catch {
     throw new Error("Could not update this alias's private OpenCode credential index.");
@@ -15799,7 +15839,7 @@ async function waitForManagedIntegrationKeyMethod(fetcher, baseUrl, password) {
 async function syncOpenCodeV2CredentialToPrivateDatabase(profileId, key, env, spawnCommand = spawn7, fetcher = fetch) {
   const runtimeRoot = openCodeProfileV2RuntimeDir(profileId);
   await mkdir17(runtimeRoot, { recursive: true, mode: 448 });
-  await chmod10(runtimeRoot, 448);
+  await chmod11(runtimeRoot, 448);
   const credentialStateFile = openCodeProfileV2CredentialStateFile(profileId);
   const release = await acquireFileLock(`${credentialStateFile}.lock`, "credential sync");
   try {
@@ -15892,7 +15932,7 @@ async function prepareOpenCodeV2RunEnvironment(profileId, selectedModel, credent
     throw new Error("OpenCode V2 found a legacy auth.json in this alias's private runtime data. It will not import that file into this alias's SQLite database; preserve or remove it before retrying.");
   }
   await mkdir17(privateRoot, { recursive: true, mode: 448 });
-  await chmod10(privateRoot, 448);
+  await chmod11(privateRoot, 448);
   await Promise.all([dataHome, join18(dataHome, "opencode"), stateHome, cacheHome].map((path) => mkdir17(path, { recursive: true, mode: 448 })));
   const env = { ...process.env };
   delete env.OPENCODE_AUTH_CONTENT;
@@ -15923,7 +15963,7 @@ async function openCodeConsoleEnvironment(profileId) {
   const data = openCodeProfileV2DataHome(profileId);
   for (const path of [root, data, join19(data, "opencode"), join19(root, "state"), join19(root, "cache"), OPENCODE_LOCKS_DIR()]) {
     await mkdir18(path, { recursive: true, mode: 448 });
-    await chmod11(path, 448);
+    await chmod12(path, 448);
   }
   const env = { ...process.env };
   delete env.OPENCODE_AUTH_CONTENT;
@@ -17352,15 +17392,14 @@ init_paths();
 init_paths();
 init_fs();
 import {
-  chmod as chmod12,
+  chmod as chmod13,
   lstat as lstat2,
   mkdir as mkdir20,
   readdir as readdir8,
   readlink as readlink2,
   rename as rename9,
   symlink as symlink2,
-  unlink as unlink6,
-  writeFile as writeFile13
+  unlink as unlink6
 } from "fs/promises";
 import { join as join20 } from "path";
 import { randomUUID as randomUUID13 } from "crypto";
@@ -17383,7 +17422,7 @@ async function isDefaultCodexAccount(reg, account) {
 async function prepareCodexRunHome(account) {
   const home = codexRunHome(account.account_key);
   await mkdir20(home, { recursive: true, mode: 448 });
-  await chmod12(home, 448);
+  await chmod13(home, 448);
   await mkdir20(CODEX_DIR(), { recursive: true });
   const auth = await withJsonLock(join20(home, AUTH_FILE), async () => {
     await syncCodexRunAuth(account);
@@ -17397,7 +17436,7 @@ async function prepareCodexRunHome(account) {
     }
     return snapshot;
   });
-  await chmod12(join20(home, AUTH_FILE), 384);
+  await chmod13(join20(home, AUTH_FILE), 384);
   const privateConfig = await renderCodexRunConfig(account.auth_mode === "apikey" ? account.api_provider : null, auth.auth_mode === "apikey" ? auth.OPENAI_API_KEY ?? undefined : undefined);
   const configPath = join20(home, CONFIG_FILE);
   await removeEntry(configPath);
@@ -17406,8 +17445,8 @@ async function prepareCodexRunHome(account) {
       await linkEntry(join20(CODEX_DIR(), CONFIG_FILE), configPath);
     }
   } else {
-    await writeFile13(configPath, privateConfig, { mode: 384 });
-    await chmod12(configPath, 384);
+    await writeTextAtomic(configPath, privateConfig, 384);
+    await chmod13(configPath, 384);
   }
   await ensurePrivateDir2(join20(home, DAEMON_DIR));
   await linkSharedEntries(home);
@@ -17447,7 +17486,7 @@ async function shareRotatedAuthWithRunHome(accountKey, original, rotated) {
   if (!runAuth || !sameAuthCredentialVersion(runAuth, original))
     return;
   await writeJsonSecure(file, normalizeAuthForCodexCli(rotated));
-  await chmod12(file, 384);
+  await chmod13(file, 384);
 }
 async function finishCodexRunHome(account) {
   await syncCodexRunAuth(account);
@@ -17489,7 +17528,7 @@ async function acquireCodexDefaultSessionLease(alias, accountKey) {
     startedAt: new Date().toISOString(),
     cwd: process.cwd()
   };
-  await writeFile13(file, JSON.stringify(lease, null, 2), { mode: 384 });
+  await writeTextAtomic(file, JSON.stringify(lease, null, 2), 384);
   return async () => {
     await unlink6(file).catch(() => {});
   };
@@ -17574,7 +17613,7 @@ import {
   rm as rm13,
   stat as stat7,
   utimes,
-  writeFile as writeFile14
+  writeFile as writeFile10
 } from "fs/promises";
 import { basename as basename4, join as join21 } from "path";
 import { pipeline as pipeline3 } from "stream/promises";
@@ -17898,7 +17937,7 @@ async function rewriteCompressedRollout(filePath, options, growBy) {
     decoded.subarray(first.restOffset)
   ]);
   await replaceFile(filePath, async (tmpPath, mode) => {
-    await writeFile14(tmpPath, zlib.zstdCompressSync(updated), { mode });
+    await writeFile10(tmpPath, zlib.zstdCompressSync(updated), { mode });
   });
   return edit;
 }
@@ -18421,7 +18460,7 @@ init_paths();
 
 // src/providers/cliproxyapi/native-codebuddy.ts
 init_paths();
-import { chmod as chmod13, mkdir as mkdir21 } from "node:fs/promises";
+import { chmod as chmod14, mkdir as mkdir21 } from "node:fs/promises";
 import { join as join22 } from "node:path";
 var ACCOUNT_ENV = /^(?:CODEBUDDY_(?:AUTH_|API_KEY|BASE_URL$|CUSTOM_HEADERS$|USER_ID$|CREDENTIALS_IN_MEMORY$|(?:COPILOT_)?INTERNET_ENVIRON?MENT$)|ACC_|ENV_PRODUCT_CLI_ACCOUNT_TYPE$)/;
 function isWorkBuddyUpstream(upstream) {
@@ -18445,7 +18484,7 @@ async function prepareNativeCodeBuddy(alias, profileName, profile) {
   const config = join22(directory, "codebuddy-native");
   await mkdir21(config, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
-    await chmod13(config, 448);
+    await chmod14(config, 448);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !ACCOUNT_ENV.test(key)));
   const headers = [
     auth.uid && `X-User-Id: ${auth.uid}`,
@@ -18475,7 +18514,7 @@ async function ownLogin(directory, upstream) {
 
 // src/providers/cliproxyapi/native-cursor.ts
 init_paths();
-import { chmod as chmod14, mkdir as mkdir22 } from "node:fs/promises";
+import { chmod as chmod15, mkdir as mkdir22 } from "node:fs/promises";
 import { join as join23 } from "node:path";
 async function prepareNativeCursor(alias, profileName, profile, refresh = false) {
   const directory = cliProxyAPIProfileDir(profile.profileId);
@@ -18494,7 +18533,7 @@ async function prepareNativeCursor(alias, profileName, profile, refresh = false)
   const config = join23(directory, "cursor-native");
   await mkdir22(config, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
-    await chmod14(config, 448);
+    await chmod15(config, 448);
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
     if (/^(?:CURSOR|GROK_BUILD)_(?:API_KEY|AUTH_TOKEN|REFRESH_TOKEN|SERVICE_ACCOUNT_KEY)(?:_FILE)?$/.test(key) || key === "CURSOR_TOKEN_COMMAND")
@@ -19479,7 +19518,7 @@ init_fs();
 // src/lib/usage-cache.ts
 init_paths();
 import { spawn as spawn10 } from "child_process";
-import { mkdir as mkdir23, open as open4, readFile as readFile16, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile15 } from "fs/promises";
+import { mkdir as mkdir23, open as open4, readFile as readFile16, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile11 } from "fs/promises";
 var LOCK_STALE_MS = 2 * 60000;
 var TRANSIENT_NOTES = new Set(["usage n/a", "quota unavailable"]);
 function emptyUsageCache() {
@@ -19499,7 +19538,7 @@ async function readUsageCache() {
 async function writeUsageCache(cache) {
   await mkdir23(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${USAGE_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile15(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
+  await writeFile11(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
   await rename11(tmp, USAGE_CACHE_FILE());
 }
 async function usageCacheMtime() {
@@ -19606,7 +19645,7 @@ function spawnBackgroundRefresh() {
 // src/lib/activity.ts
 init_paths();
 import { execFile as execFile4 } from "child_process";
-import { mkdir as mkdir24, readdir as readdir10, readFile as readFile17, realpath as realpath4, rename as rename12, stat as stat9, writeFile as writeFile16 } from "fs/promises";
+import { mkdir as mkdir24, readdir as readdir10, readFile as readFile17, realpath as realpath4, rename as rename12, stat as stat9, writeFile as writeFile12 } from "fs/promises";
 import { join as join25 } from "path";
 import { promisify as promisify3 } from "util";
 init_native();
@@ -19664,7 +19703,7 @@ async function readActivityCache() {
 async function writeActivityCache(cache) {
   await mkdir24(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${ACTIVITY_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile16(tmp, JSON.stringify(cache), { mode: 384 });
+  await writeFile12(tmp, JSON.stringify(cache), { mode: 384 });
   await rename12(tmp, ACTIVITY_CACHE_FILE());
 }
 function localDay(ms) {
@@ -21431,7 +21470,7 @@ async function runLoginCommand(command, args, extraEnv) {
 }
 
 // src/lib/update.ts
-import { realpathSync as realpathSync2 } from "fs";
+import { realpathSync as realpathSync3 } from "fs";
 import { join as join28 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
@@ -21455,6 +21494,7 @@ var package_default = {
     "test:opencode-subscription": "bun scripts/verify-opencode-subscription.ts",
     "docs:check": "node ./scripts/validate-docs.mjs",
     verify: "bun run docs:check && bun run test && bun run build && bun ./dist/claudex-switch.js help >/dev/null",
+    ci: "bash ./scripts/ci-local.sh",
     "release:guard": "bash ./scripts/check-release-state.sh",
     prepublishOnly: "bun run verify"
   },
@@ -21603,7 +21643,7 @@ function resolveRealPath(path) {
   if (!path)
     return null;
   try {
-    return realpathSync2(path);
+    return realpathSync3(path);
   } catch {
     return path;
   }
@@ -21775,8 +21815,9 @@ async function update() {
 }
 
 // src/commands/sync-check.ts
+init_fs();
 import { spawnSync as spawnSync11 } from "child_process";
-import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync3, writeFileSync as writeFileSync2 } from "fs";
+import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4 } from "fs";
 import { homedir as homedir5 } from "os";
 import { dirname as dirname11, join as join29 } from "path";
 
@@ -21918,7 +21959,7 @@ function runningUsers(binary) {
     return 0;
   let root;
   try {
-    root = dirname11(realpathSync3(which.out.split(`
+    root = dirname11(realpathSync4(which.out.split(`
 `)[0]));
   } catch {
     return 0;
@@ -22000,8 +22041,8 @@ function writeReport(report, env = process.env) {
   mkdirSync2(dir, { recursive: true });
   const text = JSON.stringify(report, null, 2) + `
 `;
-  writeFileSync2(join29(dir, `${report.at.slice(0, 10)}.json`), text);
-  writeFileSync2(join29(dir, "latest.json"), text);
+  writeTextAtomicSync(join29(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeTextAtomicSync(join29(dir, "latest.json"), text);
   return join29(dir, "latest.json");
 }
 function health(env = process.env, now = new Date) {
