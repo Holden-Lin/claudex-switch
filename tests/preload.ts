@@ -21,6 +21,11 @@ process.env.NO_COLOR = "1";
 // private store; no test may see it unless it sets it itself.
 delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
 delete process.env.CLAUDE_CONFIG_DIR;
+// Running from inside an OpenCode `<alias> --run` shell inherits that alias's
+// OPENCODE_DB / config / models path; CI starts clean, so clear them here too.
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith("OPENCODE")) delete process.env[key];
+}
 // The macOS Keychain is not scoped by HOME: any test that reaches
 // credentials.ts without CLAUDEX_FORCE_FILE_CREDENTIALS=1 would read or write
 // the developer's real "Claude Code-credentials" item. Put a `security` that

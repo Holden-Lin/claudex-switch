@@ -184,6 +184,13 @@ describe("pre-push hook", () => {
       await mkdir(dirname(join(rootDir, file)), { recursive: true });
       await copyFile(resolve(process.cwd(), file), join(rootDir, file));
     }
+    // The hook runs the real local CI entry; this repo-level test stubs only
+    // the long-running body so it can assert the exact ref/commit it receives.
+    await writeRepoFile(
+      rootDir,
+      "scripts/ci-local.sh",
+      '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$CLAUDEX_TEST_CI_LOG"\nexit "${CLAUDEX_TEST_CI_EXIT:-0}"\n',
+    );
     await writeRepoFile(rootDir, ".bun-version", `${bunVersion}\n`);
     await run("git", ["add", "."], rootDir);
     await run("git", ["commit", "-m", "hook"], rootDir);
@@ -191,12 +198,17 @@ describe("pre-push hook", () => {
     return rootDir;
   }
 
-  function push(rootDir: string, remoteRef: string, sha: string) {
+  function push(rootDir: string, remoteRef: string, sha: string, extraEnv: Record<string, string> = {}) {
     return spawnSync("sh", [".githooks/pre-push", "origin", "unused"], {
       cwd: rootDir,
       encoding: "utf-8",
       input: `refs/heads/topic ${sha} ${remoteRef} ${ZERO}\n`,
-      env: { ...process.env, CLAUDEX_RELEASE_GUARD_LATEST_TAG: "v1.1.1" },
+      env: {
+        ...process.env,
+        CLAUDEX_RELEASE_GUARD_LATEST_TAG: "v1.1.1",
+        CLAUDEX_TEST_CI_LOG: join(rootDir, "ci-local.calls"),
+        ...extraEnv,
+      },
     });
   }
 
@@ -222,6 +234,8 @@ describe("pre-push hook", () => {
       await run("git", ["commit", "-m", "release: v1.1.2"], rootDir);
       const bumped = push(rootDir, "refs/heads/main", head(rootDir));
       expect(bumped.status).toBe(0);
+      const calls = readFileSync(join(rootDir, "ci-local.calls"), "utf-8").trim().split("\n");
+      expect(calls).toEqual([`--ref refs/heads/main --commit ${head(rootDir)}`]);
     } finally {
       await rm(rootDir, { recursive: true, force: true });
     }
@@ -240,6 +254,56 @@ describe("pre-push hook", () => {
       await run("git", ["commit", "-m", "release: v1.1.2"], rootDir);
 
       const result = push(rootDir, "refs/heads/main", head(rootDir));
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`local Bun is ${Bun.version}, CI runs 0.0.1`);
+    } finally {
+      await rm(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test("runs local CI for a tag push and blocks when it fails", async () => {
+    const rootDir = await hookRepo(Bun.version);
+
+    try {
+      const ok = push(rootDir, "refs/tags/v1.1.2", head(rootDir));
+      expect(ok.status).toBe(0);
+      expect(readFileSync(join(rootDir, "ci-local.calls"), "utf-8").trim()).toBe(
+        `--ref refs/tags/v1.1.2 --commit ${head(rootDir)}`,
+      );
+
+      const failed = push(rootDir, "refs/tags/v1.1.3", head(rootDir), { CLAUDEX_TEST_CI_EXIT: "1" });
+      expect(failed.status).toBe(1);
+      expect(failed.stderr).toContain("local CI did not pass");
+      expect(failed.stderr).toContain("repeat the push");
+    } finally {
+      await rm(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test("blocks a main push when the shared local CI check fails", async () => {
+    const rootDir = await hookRepo(Bun.version);
+
+    try {
+      await writeRepoFile(
+        rootDir,
+        "package.json",
+        JSON.stringify({ name: "claudex-switch", version: "1.1.2" }, null, 2),
+      );
+      await run("git", ["add", "."], rootDir);
+      await run("git", ["commit", "-m", "release: v1.1.2"], rootDir);
+      const result = push(rootDir, "refs/heads/main", head(rootDir), { CLAUDEX_TEST_CI_EXIT: "1" });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("local CI did not pass");
+    } finally {
+      await rm(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses a tag push from a Bun other than the one CI runs", async () => {
+    const rootDir = await hookRepo("0.0.1");
+
+    try {
+      const result = push(rootDir, "refs/tags/v1.1.2", head(rootDir));
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(`local Bun is ${Bun.version}, CI runs 0.0.1`);
     } finally {

@@ -18,6 +18,7 @@
     "test:opencode-subscription": "bun scripts/verify-opencode-subscription.ts",
     "docs:check": "node ./scripts/validate-docs.mjs",
     "verify": "bun run docs:check && bun run test && bun run build && bun ./dist/claudex-switch.js help >/dev/null",
+    "ci": "bash ./scripts/ci-local.sh",
     "release:guard": "bash ./scripts/check-release-state.sh",
     "prepublishOnly": "bun run verify"
   },

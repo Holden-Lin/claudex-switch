@@ -19,11 +19,15 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  PRODUCT_MODEL_ID as MODEL_ID,
+  PRODUCT_PROVIDER_ID as PROVIDER_ID,
+  assertProductCapture,
+  productProfilePaths,
+} from "./opencode-v2-launch-contract.mjs";
 
 const OPENCODE = process.env.OPENCODE_BIN || "opencode";
 const NETWORK_ISOLATED = process.env.CLAUDEX_OPENCODE_V2_NETWORK_ISOLATED === "1";
-const PROVIDER_ID = "claudex-switch-opencode-go";
-const MODEL_ID = "kimi-k3";
 const FAKE_DEFAULT_KEY = "fake-only-opencode-v2-default-store-key";
 const FAKE_ALIAS_A_KEY = "fake-only-opencode-v2-alias-a-key";
 const FAKE_ALIAS_A_REFRESHED_KEY = "fake-only-opencode-v2-alias-a-refreshed-key";
@@ -464,16 +468,6 @@ async function fileSha256(path) {
   return createHash("sha256").update(await readFile(path)).digest("hex");
 }
 
-function productProfilePaths(home, profileId) {
-  const root = join(home, ".claudex-switch", "opencode", "profiles", profileId);
-  return {
-    root,
-    profile: join(root, "profile.json"),
-    auth: join(root, "data", "opencode", "auth.json"),
-    database: join(root, "v2-runtime", "data", "opencode", "opencode.db"),
-  };
-}
-
 async function writeProductProfile(home, profileId, key, defaultModel = "opencode-go/kimi-k3") {
   const paths = productProfilePaths(home, profileId);
   await mkdir(dirname(paths.profile), { recursive: true, mode: 0o700 });
@@ -744,27 +738,6 @@ function assertRealServerAndInterceptedTui(result, alias) {
   assert(result.startedEvents.includes("tui"), `${alias} did not reach the intercepted final TUI invocation.`);
 }
 
-function assertProductCapture(fixture, profileId, capture) {
-  const expected = productProfilePaths(fixture.home, profileId);
-  assert(capture !== null, "The claudex-switch launch did not reach the deterministic TUI capture.");
-  assert(capture.database === expected.database, "The launch did not select this alias's private SQLite database.");
-  assert(capture.dataHome === join(expected.root, "v2-runtime", "data"), "The launch used a non-private XDG data root.");
-  assert(capture.stateHome === join(expected.root, "v2-runtime", "state"), "The launch used a non-private XDG state root.");
-  assert(capture.cacheHome === join(expected.root, "v2-runtime", "cache"), "The launch used a non-private XDG cache root.");
-  assert(capture.model === `${PROVIDER_ID}/${MODEL_ID}`, "The launch used an unexpected managed Go model.");
-  assert(capture.providerIds.every((id) => id === PROVIDER_ID || id === "opencode") && capture.providerIds.includes(PROVIDER_ID), "The launch exposed an unexpected provider inventory.");
-  assert(
-    capture.freeProviderOverlay === null ||
-      (Object.keys(capture.freeProviderOverlay).join(",") === "models" &&
-        Object.values(capture.freeProviderOverlay.models).every((model) => Object.keys(model).join(",") === "limit")),
-    "The launch changed more than context limits on native free models.",
-  );
-  assert(capture.contextLimits.every((limit) => limit === 400_000), "The launch wrote a context limit other than the 400k cap.");
-  assert(capture.enabledProviders.join(",") === `${PROVIDER_ID},opencode`, "The launch omitted native free models or enabled unrelated providers.");
-  assert(capture.modelIds.includes(MODEL_ID), "The launch omitted the selected Go model from its private provider config.");
-  assert(capture.args.includes("--standalone") && capture.args.includes("--auto"), "The launcher omitted the V2 standalone/auto flags.");
-  assert(!capture.args.some((arg) => ["--server", "--attach", "--config", "--model"].includes(arg)), "The launcher forwarded an unsafe server/config/model override.");
-}
 
 function productApiFixture(fixture, profileId, name) {
   const profile = productProfilePaths(fixture.home, profileId);
