@@ -11,6 +11,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
+# A git hook exports GIT_DIR and friends; with them set, the test suite's
+# throwaway repositories would read and write this repository instead.
+unset $(git rev-parse --local-env-vars)
 
 ref="local"
 commit=""

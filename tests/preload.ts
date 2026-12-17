@@ -19,8 +19,12 @@ process.env.XDG_CACHE_HOME = join(testHome, ".cache");
 process.env.NO_COLOR = "1";
 // A suite started from inside a `<alias> --run` shell inherits that alias's
 // private store; no test may see it unless it sets it itself.
-delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
-delete process.env.CLAUDE_CONFIG_DIR;
+// Likewise the model and context settings of the Claude Code session it runs
+// in, and the GIT_DIR a git hook exports (the suite's throwaway repositories
+// would write to this one).
+for (const key of Object.keys(process.env)) {
+  if (/^(CLAUDE_|ANTHROPIC_|GIT_)/.test(key)) delete process.env[key];
+}
 // Running from inside an OpenCode `<alias> --run` shell inherits that alias's
 // OPENCODE_DB / config / models path; CI starts clean, so clear them here too.
 for (const key of Object.keys(process.env)) {
