@@ -534,7 +534,6 @@ describe("run alias session", () => {
       await runAliasSession("api", [], createSpawn(calls));
 
       expect(calls[0]?.args).toEqual([
-        "--bare",
         "--permission-mode",
         "auto",
         ...apiSettingsArgs("api"),
@@ -619,7 +618,6 @@ describe("run alias session", () => {
 
     const settingsFile = claudeProfileClaudeSettingsFile("api");
     expect(calls[0]?.args).toEqual([
-      "--bare",
       "--permission-mode",
       "auto",
       "--settings",
@@ -658,6 +656,168 @@ describe("run alias session", () => {
     expect(mode).toBe(0o600);
   });
 
+  test("API-key run keeps full Claude features and pre-approves only its own key in the private config", async () => {
+    const apiKey = "sk-ant-api-key-0123456789abcdef";
+    const suffix = apiKey.slice(-20);
+    const globalData = {
+      oauthAccount: {
+        accountUuid: "acct-global",
+        emailAddress: "global@example.com",
+      },
+      customApiKeyResponses: {
+        approved: ["other-key-suffix-123"],
+        rejected: [suffix],
+      },
+      hasCompletedOnboarding: true,
+    };
+    const hooks = {
+      SessionStart: [{ hooks: [{ type: "command", command: "printf fixture-hook" }] }],
+    };
+    const globalSettings = { hooks, apiKeyHelper: "printf fixture-helper-key" };
+    await mkdir(dirname(CREDENTIALS_FILE()), { recursive: true });
+    await writeCredentials(
+      {
+        claudeAiOauth: {
+          accessToken: "oauth-access",
+          refreshToken: "oauth-refresh",
+          expiresAt: Date.now() + 1000,
+          scopes: [],
+          subscriptionType: "max",
+        },
+      },
+      CREDENTIALS_FILE(),
+    );
+    await addOAuthProfile("holden");
+    await addApiKeyProfile("api", {
+      apiKey,
+      baseUrl: "https://proxy.example.com",
+      model: "claude-opus-4-6",
+    });
+    await switchProfile("holden");
+    await mkdir(dirname(CLAUDE_JSON()), { recursive: true });
+    await writeFile(CLAUDE_JSON(), JSON.stringify(globalData));
+    await mkdir(dirname(SETTINGS_FILE()), { recursive: true });
+    await writeFile(SETTINGS_FILE(), JSON.stringify(globalSettings));
+    await writeFile(join(dirname(SETTINGS_FILE()), "CLAUDE.md"), "fixture CLAUDE.md");
+    const globalBefore = await readFile(CLAUDE_JSON(), "utf8");
+    const settingsBefore = await readFile(SETTINGS_FILE(), "utf8");
+    await saveAliases({
+      version: 1,
+      aliases: [
+        {
+          alias: "api",
+          target: { provider: "claude", profileName: "api" },
+          createdAt: 1,
+        },
+      ],
+    });
+
+    const calls: SpawnCall[] = [];
+    await runAliasSession("api", [], createSpawn(calls));
+
+    expect(calls[0]?.args).not.toContain("--bare");
+    expect(calls[0]?.args).toEqual([
+      "--permission-mode",
+      "auto",
+      "--settings",
+      claudeProfileClaudeSettingsFile("api"),
+    ]);
+    const config = claudeProfileConfigDir("api");
+    expect(calls[0]?.env?.CLAUDE_CONFIG_DIR).toBe(config);
+    expect(calls[0]?.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBeUndefined();
+    const privateSettings = JSON.parse(await readFile(join(config, "settings.json"), "utf8"));
+    expect(privateSettings.hooks).toEqual(hooks);
+    expect(privateSettings.apiKeyHelper).toBeUndefined();
+    expect(await readlink(join(config, "CLAUDE.md"))).toBe(
+      join(dirname(SETTINGS_FILE()), "CLAUDE.md"),
+    );
+    expect(await readFile(SETTINGS_FILE(), "utf8")).toBe(settingsBefore);
+
+    const privateFile = claudeProfileConfigJson("api");
+    const privateJson = await readJson<{
+      oauthAccount?: unknown;
+      customApiKeyResponses?: { approved?: string[]; rejected?: string[] };
+    }>(privateFile, {});
+    expect(privateJson.oauthAccount).toBeUndefined();
+    expect(privateJson.customApiKeyResponses).toEqual({
+      approved: ["other-key-suffix-123", suffix],
+      rejected: [],
+    });
+    expect(await readFile(privateFile, "utf8")).not.toContain(apiKey);
+    expect(await readFile(CLAUDE_JSON(), "utf8")).toBe(globalBefore);
+    expect(await readState()).toEqual({ active: "holden" });
+  });
+
+  test("API-key run clears inherited OAuth and cloud-provider auth without --bare", async () => {
+    const inherited: Record<string, string> = {
+      CLAUDE_CODE_OAUTH_TOKEN: "shell-oauth",
+      CLAUDE_CODE_USE_BEDROCK: "1",
+      CLAUDE_CODE_USE_VERTEX: "1",
+      CLAUDE_CODE_USE_FOUNDRY: "1",
+      ANTHROPIC_AUTH_TOKEN: "shell-token",
+      ANTHROPIC_BASE_URL: "https://global.example.com",
+    };
+    const previous = Object.fromEntries(
+      Object.keys(inherited).map((key) => [key, process.env[key]]),
+    );
+    Object.assign(process.env, inherited);
+    try {
+      await addApiKeyProfile("api", {
+        apiKey: "sk-ant-profile-1234567890",
+        baseUrl: "https://proxy.example.com",
+        model: "claude-opus-4-6",
+      });
+      await saveAliases({
+        version: 1,
+        aliases: [
+          {
+            alias: "api",
+            target: { provider: "claude", profileName: "api" },
+            createdAt: 1,
+          },
+        ],
+      });
+
+      const calls: SpawnCall[] = [];
+      await runAliasSession("api", [], createSpawn(calls));
+
+      expect(calls[0]?.args).not.toContain("--bare");
+      for (const key of [
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "ANTHROPIC_AUTH_TOKEN",
+      ]) {
+        expect(calls[0]?.env?.[key]).toBeUndefined();
+      }
+      expect(calls[0]?.env?.ANTHROPIC_API_KEY).toBe("sk-ant-profile-1234567890");
+      expect(calls[0]?.env?.ANTHROPIC_BASE_URL).toBe("https://proxy.example.com");
+      expect(calls[0]?.env?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC).toBe("1");
+
+      const settingsFile = claudeProfileClaudeSettingsFile("api");
+      expect(calls[0]?.args).toContain(settingsFile);
+      const settings = await readJson<{ env?: Record<string, string> }>(settingsFile, {});
+      for (const key of [
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+      ]) {
+        expect(settings.env?.[key]).toBe("");
+      }
+      expect(settings.env?.ANTHROPIC_API_KEY).toBe("sk-ant-profile-1234567890");
+      expect(settings.env?.ANTHROPIC_BASE_URL).toBe("https://proxy.example.com");
+      expect(settings.env?.ANTHROPIC_AUTH_TOKEN).toBe("");
+      expect(settings.env?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC).toBe("1");
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   test("maps -model and saves it as the Claude account default", async () => {
     await addApiKeyProfile("api", {
       apiKey: "sk-ant-profile",
@@ -683,7 +843,6 @@ describe("run alias session", () => {
     );
 
     expect(calls[0]?.args).toEqual([
-      "--bare",
       "--permission-mode",
       "auto",
       "--model",
@@ -769,7 +928,6 @@ describe("run alias session", () => {
     );
 
     expect(calls[0]?.args).toEqual([
-      "--bare",
       "--permission-mode",
       "auto",
       "--model",
@@ -966,7 +1124,6 @@ describe("run alias session", () => {
     );
 
     expect(calls[0]?.args).toEqual([
-      "--bare",
       "--permission-mode",
       "auto",
       "--model",
@@ -999,7 +1156,6 @@ describe("run alias session", () => {
     await runAliasSession("api", ["--model", "5 max"], createSpawn(calls));
 
     expect(calls[0]?.args).toEqual([
-      "--bare",
       "--permission-mode",
       "auto",
       "--model",
@@ -1035,7 +1191,6 @@ describe("run alias session", () => {
     );
 
     expect(calls[0]?.args).toEqual([
-      "--bare",
       "--permission-mode",
       "auto",
       "--model",
@@ -1071,7 +1226,6 @@ describe("run alias session", () => {
     );
 
     expect(calls[0]?.args).toEqual([
-      "--bare",
       "--permission-mode",
       "auto",
       "--model",
@@ -1170,7 +1324,6 @@ describe("run alias session", () => {
       );
 
       expect(calls[0]?.args).toEqual([
-        "--bare",
         "--permission-mode",
         "auto",
         ...apiSettingsArgs("api"),
@@ -1226,7 +1379,6 @@ describe("run alias session", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.args).toEqual([
-      "--bare",
       "--permission-mode",
       "auto",
       ...apiSettingsArgs("api"),

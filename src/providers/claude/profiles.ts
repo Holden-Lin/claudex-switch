@@ -654,7 +654,7 @@ export async function prepareIsolatedLocalCLIProxyAPIRun(
   await ensureDir(configDir);
   await ensurePrivateDir(secureStorageDir);
   await linkSharedClaudeConfigEntries(configDir);
-  await preparePrivateClaudeUserSettings(configDir);
+  await preparePrivateClaudeUserSettings(configDir, { stripApiKeyHelper: true });
   await writeIsolatedLocalClaudeJson(name);
   return { secureStorageDir, configDir };
 }
@@ -669,14 +669,21 @@ async function prepareIsolatedOAuthConfig(name: string): Promise<void> {
 
 export async function prepareIsolatedApiRun(name: string): Promise<string> {
   const configDir = claudeProfileConfigDir(name);
+  const profile = await readProfileData(name);
   await ensureDir(configDir);
   await linkSharedClaudeConfigEntries(configDir);
-  await preparePrivateClaudeUserSettings(configDir);
-  await writeIsolatedLocalClaudeJson(name);
+  await preparePrivateClaudeUserSettings(configDir, { stripApiKeyHelper: true });
+  await writeIsolatedLocalClaudeJson(
+    name,
+    profile.type === "api-key" ? profile.apiKey : undefined,
+  );
   return configDir;
 }
 
-async function preparePrivateClaudeUserSettings(configDir: string): Promise<void> {
+async function preparePrivateClaudeUserSettings(
+  configDir: string,
+  options: { stripApiKeyHelper?: boolean } = {},
+): Promise<void> {
   const destination = join(configDir, "settings.json");
   try {
     const stat = await lstat(destination);
@@ -687,6 +694,10 @@ async function preparePrivateClaudeUserSettings(configDir: string): Promise<void
   // Refresh hooks and permission rules on every launch. Session writes stay
   // private until the next launch replaces them from the shared source.
   const settings = await readJson<Record<string, unknown>>(join(CLAUDE_DIR(), "settings.json"), {});
+  // API-key and local-proxy sessions authenticate only with their own private
+  // credential. A global apiKeyHelper would also run and attach its bearer to
+  // the isolated session's requests (verified with Claude Code 2.1.353).
+  if (options.stripApiKeyHelper) delete settings.apiKeyHelper;
   await writeJson(destination, settings);
   await chmod(destination, 0o600).catch(() => {});
 }
@@ -763,11 +774,43 @@ async function writeIsolatedClaudeJson(name: string): Promise<void> {
   await writeJson(claudeProfileConfigJson(name), data);
 }
 
-async function writeIsolatedLocalClaudeJson(name: string): Promise<void> {
+// Interactive Claude Code (2.1.353) asks "Do you want to use this API key?"
+// for an ANTHROPIC_API_KEY that is not in its persisted answer list, and the
+// default answer rejects it. The list stores only the key's last 20 characters.
+// `--bare` skipped that prompt (and hooks, CLAUDE.md, and most tools); without
+// it, approve the selected profile's key in its private config, never the
+// global one.
+function approveIsolatedApiKey(data: Record<string, unknown>, apiKey: string): void {
+  const suffix = apiKey.slice(-20);
+  if (!suffix) return;
+  const current = data.customApiKeyResponses;
+  const record =
+    current && typeof current === "object" && !Array.isArray(current)
+      ? current as Record<string, unknown>
+      : {};
+  const strings = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value.filter((entry): entry is string => typeof entry === "string")
+      : [];
+  data.customApiKeyResponses = {
+    ...record,
+    approved: [
+      ...strings(record.approved).filter((entry) => entry !== suffix),
+      suffix,
+    ],
+    rejected: strings(record.rejected).filter((entry) => entry !== suffix),
+  };
+}
+
+async function writeIsolatedLocalClaudeJson(
+  name: string,
+  approveApiKey?: string,
+): Promise<void> {
   // Preserve non-auth UI/customization metadata that Claude keeps here, but
   // never carry the globally active OAuth account into this API-key session.
   const data = await readJson<Record<string, unknown>>(CLAUDE_JSON(), {});
   delete data.oauthAccount;
+  if (approveApiKey) approveIsolatedApiKey(data, approveApiKey);
   await writeJson(claudeProfileConfigJson(name), data);
 }
 

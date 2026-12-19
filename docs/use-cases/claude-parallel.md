@@ -9,7 +9,7 @@ claudex-switch work --run
 claudex-switch relay --run
 ```
 
-For Claude OAuth, `--run` supplies that profile's own credential store and account metadata. For an API-key profile, it uses `claude --bare`, profile environment values, and a private settings file. A managed local CLIProxyAPI profile also gets isolated Claude login storage and account settings.
+For Claude OAuth, `--run` supplies that profile's own credential store and account metadata. For an API-key profile, it uses a private config directory and settings file, profile environment values, and pre-approves the profile's key in that private config so normal Claude Code features (hooks, CLAUDE.md, tools) stay on without exposing the global account's credentials or routing. A managed local CLIProxyAPI profile also gets isolated Claude login storage and account settings.
 
 ## Shared state still matters
 

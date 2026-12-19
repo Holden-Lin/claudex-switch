@@ -2936,6 +2936,7 @@ async function prepareApiProfileClaudeSettings(name, config, baseUrlOverride) {
   env.ANTHROPIC_DEFAULT_OPUS_MODEL = config.defaultOpusModel || CLAUDE_DEFAULT_OPUS_MODEL;
   env.ANTHROPIC_DEFAULT_HAIKU_MODEL = config.defaultHaikuModel ?? "";
   env.CLAUDE_CODE_SUBAGENT_MODEL = config.subagentModel ?? "";
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
   for (const [key, value] of Object.entries(apiProfileExtraEnv(config))) {
     env[key] = value;
   }
@@ -13075,7 +13076,7 @@ async function prepareIsolatedLocalCLIProxyAPIRun(name) {
   await ensureDir(configDir);
   await ensurePrivateDir(secureStorageDir);
   await linkSharedClaudeConfigEntries(configDir);
-  await preparePrivateClaudeUserSettings(configDir);
+  await preparePrivateClaudeUserSettings(configDir, { stripApiKeyHelper: true });
   await writeIsolatedLocalClaudeJson(name);
   return { secureStorageDir, configDir };
 }
@@ -13088,13 +13089,14 @@ async function prepareIsolatedOAuthConfig(name) {
 }
 async function prepareIsolatedApiRun(name) {
   const configDir = claudeProfileConfigDir(name);
+  const profile = await readProfileData(name);
   await ensureDir(configDir);
   await linkSharedClaudeConfigEntries(configDir);
-  await preparePrivateClaudeUserSettings(configDir);
-  await writeIsolatedLocalClaudeJson(name);
+  await preparePrivateClaudeUserSettings(configDir, { stripApiKeyHelper: true });
+  await writeIsolatedLocalClaudeJson(name, profile.type === "api-key" ? profile.apiKey : undefined);
   return configDir;
 }
-async function preparePrivateClaudeUserSettings(configDir) {
+async function preparePrivateClaudeUserSettings(configDir, options = {}) {
   const destination = join11(configDir, "settings.json");
   try {
     const stat = await lstat(destination);
@@ -13102,6 +13104,8 @@ async function preparePrivateClaudeUserSettings(configDir) {
       await unlink3(destination);
   } catch {}
   const settings = await readJson(join11(CLAUDE_DIR(), "settings.json"), {});
+  if (options.stripApiKeyHelper)
+    delete settings.apiKeyHelper;
   await writeJson(destination, settings);
   await chmod6(destination, 384).catch(() => {});
 }
@@ -13151,9 +13155,27 @@ async function writeIsolatedClaudeJson(name) {
   }
   await writeJson(claudeProfileConfigJson(name), data);
 }
-async function writeIsolatedLocalClaudeJson(name) {
+function approveIsolatedApiKey(data, apiKey) {
+  const suffix = apiKey.slice(-20);
+  if (!suffix)
+    return;
+  const current = data.customApiKeyResponses;
+  const record = current && typeof current === "object" && !Array.isArray(current) ? current : {};
+  const strings = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : [];
+  data.customApiKeyResponses = {
+    ...record,
+    approved: [
+      ...strings(record.approved).filter((entry) => entry !== suffix),
+      suffix
+    ],
+    rejected: strings(record.rejected).filter((entry) => entry !== suffix)
+  };
+}
+async function writeIsolatedLocalClaudeJson(name, approveApiKey) {
   const data = await readJson(CLAUDE_JSON(), {});
   delete data.oauthAccount;
+  if (approveApiKey)
+    approveIsolatedApiKey(data, approveApiKey);
   await writeJson(claudeProfileConfigJson(name), data);
 }
 async function syncIsolatedOAuthSnapshot(name) {
@@ -18892,7 +18914,6 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
   const spawnForwardedArgs = openCodeV2HeadlessRun ? runOptions.forwardedArgs.slice(1) : runOptions.forwardedArgs;
   const args = [
     ...openCodeV2ManagedArgs,
-    ...isolatedClaudeApi ? ["--bare"] : [],
     ...defaultPermissionArgs,
     ...!isOpenCodeV2 && resolvedModel ? ["--model", resolvedModel] : [],
     ...effortArgs,
@@ -19312,6 +19333,9 @@ function buildClaudeApiEnvironment(config) {
   for (const key of CLAUDE_ENV_KEYS) {
     delete env[key];
   }
+  for (const key of CLAUDE_LOCAL_PROXY_NEUTRALIZED_ENV_KEYS) {
+    delete env[key];
+  }
   delete env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
   delete env.CLAUDE_CONFIG_DIR;
   setOptionalEnv(env, "ANTHROPIC_API_KEY", config.apiKey);
@@ -19323,6 +19347,7 @@ function buildClaudeApiEnvironment(config) {
   setOptionalEnv(env, "ANTHROPIC_DEFAULT_OPUS_MODEL", config.defaultOpusModel || CLAUDE_DEFAULT_OPUS_MODEL);
   setOptionalEnv(env, "ANTHROPIC_DEFAULT_HAIKU_MODEL", config.defaultHaikuModel);
   setOptionalEnv(env, "CLAUDE_CODE_SUBAGENT_MODEL", config.subagentModel);
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
   Object.assign(env, apiProfileExtraEnv(config));
   return env;
 }
