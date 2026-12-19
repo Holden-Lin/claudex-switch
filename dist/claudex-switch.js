@@ -13076,7 +13076,7 @@ async function prepareIsolatedLocalCLIProxyAPIRun(name) {
   await ensureDir(configDir);
   await ensurePrivateDir(secureStorageDir);
   await linkSharedClaudeConfigEntries(configDir);
-  await preparePrivateClaudeUserSettings(configDir);
+  await preparePrivateClaudeUserSettings(configDir, { stripApiKeyHelper: true });
   await writeIsolatedLocalClaudeJson(name);
   return { secureStorageDir, configDir };
 }
@@ -13092,11 +13092,11 @@ async function prepareIsolatedApiRun(name) {
   const profile = await readProfileData(name);
   await ensureDir(configDir);
   await linkSharedClaudeConfigEntries(configDir);
-  await preparePrivateClaudeUserSettings(configDir);
+  await preparePrivateClaudeUserSettings(configDir, { stripApiKeyHelper: true });
   await writeIsolatedLocalClaudeJson(name, profile.type === "api-key" ? profile.apiKey : undefined);
   return configDir;
 }
-async function preparePrivateClaudeUserSettings(configDir) {
+async function preparePrivateClaudeUserSettings(configDir, options = {}) {
   const destination = join11(configDir, "settings.json");
   try {
     const stat = await lstat(destination);
@@ -13104,6 +13104,8 @@ async function preparePrivateClaudeUserSettings(configDir) {
       await unlink3(destination);
   } catch {}
   const settings = await readJson(join11(CLAUDE_DIR(), "settings.json"), {});
+  if (options.stripApiKeyHelper)
+    delete settings.apiKeyHelper;
   await writeJson(destination, settings);
   await chmod6(destination, 384).catch(() => {});
 }

@@ -654,7 +654,7 @@ export async function prepareIsolatedLocalCLIProxyAPIRun(
   await ensureDir(configDir);
   await ensurePrivateDir(secureStorageDir);
   await linkSharedClaudeConfigEntries(configDir);
-  await preparePrivateClaudeUserSettings(configDir);
+  await preparePrivateClaudeUserSettings(configDir, { stripApiKeyHelper: true });
   await writeIsolatedLocalClaudeJson(name);
   return { secureStorageDir, configDir };
 }
@@ -672,7 +672,7 @@ export async function prepareIsolatedApiRun(name: string): Promise<string> {
   const profile = await readProfileData(name);
   await ensureDir(configDir);
   await linkSharedClaudeConfigEntries(configDir);
-  await preparePrivateClaudeUserSettings(configDir);
+  await preparePrivateClaudeUserSettings(configDir, { stripApiKeyHelper: true });
   await writeIsolatedLocalClaudeJson(
     name,
     profile.type === "api-key" ? profile.apiKey : undefined,
@@ -680,7 +680,10 @@ export async function prepareIsolatedApiRun(name: string): Promise<string> {
   return configDir;
 }
 
-async function preparePrivateClaudeUserSettings(configDir: string): Promise<void> {
+async function preparePrivateClaudeUserSettings(
+  configDir: string,
+  options: { stripApiKeyHelper?: boolean } = {},
+): Promise<void> {
   const destination = join(configDir, "settings.json");
   try {
     const stat = await lstat(destination);
@@ -691,6 +694,10 @@ async function preparePrivateClaudeUserSettings(configDir: string): Promise<void
   // Refresh hooks and permission rules on every launch. Session writes stay
   // private until the next launch replaces them from the shared source.
   const settings = await readJson<Record<string, unknown>>(join(CLAUDE_DIR(), "settings.json"), {});
+  // API-key and local-proxy sessions authenticate only with their own private
+  // credential. A global apiKeyHelper would also run and attach its bearer to
+  // the isolated session's requests (verified with Claude Code 2.1.353).
+  if (options.stripApiKeyHelper) delete settings.apiKeyHelper;
   await writeJson(destination, settings);
   await chmod(destination, 0o600).catch(() => {});
 }

@@ -673,6 +673,7 @@ describe("run alias session", () => {
     const hooks = {
       SessionStart: [{ hooks: [{ type: "command", command: "printf fixture-hook" }] }],
     };
+    const globalSettings = { hooks, apiKeyHelper: "printf fixture-helper-key" };
     await mkdir(dirname(CREDENTIALS_FILE()), { recursive: true });
     await writeCredentials(
       {
@@ -696,9 +697,10 @@ describe("run alias session", () => {
     await mkdir(dirname(CLAUDE_JSON()), { recursive: true });
     await writeFile(CLAUDE_JSON(), JSON.stringify(globalData));
     await mkdir(dirname(SETTINGS_FILE()), { recursive: true });
-    await writeFile(SETTINGS_FILE(), JSON.stringify({ hooks }));
+    await writeFile(SETTINGS_FILE(), JSON.stringify(globalSettings));
     await writeFile(join(dirname(SETTINGS_FILE()), "CLAUDE.md"), "fixture CLAUDE.md");
     const globalBefore = await readFile(CLAUDE_JSON(), "utf8");
+    const settingsBefore = await readFile(SETTINGS_FILE(), "utf8");
     await saveAliases({
       version: 1,
       aliases: [
@@ -723,10 +725,13 @@ describe("run alias session", () => {
     const config = claudeProfileConfigDir("api");
     expect(calls[0]?.env?.CLAUDE_CONFIG_DIR).toBe(config);
     expect(calls[0]?.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBeUndefined();
-    expect(JSON.parse(await readFile(join(config, "settings.json"), "utf8")).hooks).toEqual(hooks);
+    const privateSettings = JSON.parse(await readFile(join(config, "settings.json"), "utf8"));
+    expect(privateSettings.hooks).toEqual(hooks);
+    expect(privateSettings.apiKeyHelper).toBeUndefined();
     expect(await readlink(join(config, "CLAUDE.md"))).toBe(
       join(dirname(SETTINGS_FILE()), "CLAUDE.md"),
     );
+    expect(await readFile(SETTINGS_FILE(), "utf8")).toBe(settingsBefore);
 
     const privateFile = claudeProfileConfigJson("api");
     const privateJson = await readJson<{

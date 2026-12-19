@@ -348,10 +348,12 @@ describe("managed local CLIProxyAPI", () => {
       permissions: { deny: ["Bash(fixture-denied:*)"] },
       autoMode: { rules: ["shared proxy rule"] },
       env: { SHARED_PROXY_ONLY: "latest" },
+      apiKeyHelper: "printf global-helper-key",
     };
     await writeFile(SETTINGS_FILE(), JSON.stringify(updated));
     await prepareIsolatedLocalCLIProxyAPIRun(name);
-    expect(JSON.parse(await readFile(privateSettings, "utf-8"))).toEqual(updated);
+    const { apiKeyHelper: _stripped, ...expectedPrivateSettings } = updated;
+    expect(JSON.parse(await readFile(privateSettings, "utf-8"))).toEqual(expectedPrivateSettings);
     expect(JSON.parse(await readFile(SETTINGS_FILE(), "utf-8"))).toEqual(updated);
     expect(context.secureStorageDir).toBe(claudeProfileSecureStorageDir(name));
     expect(fileMode((await stat(context.secureStorageDir)).mode)).toBe(0o700);
