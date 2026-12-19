@@ -48,6 +48,12 @@
 
 ## Next
 
+- [ ] (12-20) **API key 会话评审留下 4 条：先中和项目级 apiKeyHelper** — 完成信号：F1 有真实 claude 验证和测试；F2–F4 改掉或写明不改
+  CXS-APIFULL-1219.r1（ACCEPT）留下 4 条，均为构造输入，真实配置没命中：
+  F1 中：API key 会话不再带 --bare 后，启动目录项目级 .claude/settings.json 的 apiKeyHelper 会被执行，输出作为 Authorization 发给第三方端点。改法：在私有 --settings 里中和该键（先核 flag 设置优先级），加测试。
+  F2 低：全局 settings env（如 ANTHROPIC_CUSTOM_HEADERS）仍会到第三方端点，原有行为。
+  F3 低：prepareIsolatedOAuthConfig 复制全局设置时没去掉 apiKeyHelper（src/providers/claude/profiles.ts:666）。
+  F4 低：API key 会话里再嵌套 --run 会继承 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1（src/commands/run.ts:1241）。
 - [ ] (12-09) **activity trend 测试与日期相关，main 上随日期变红** — 完成信号：tests 里 activity trend 用固定时钟，跨日期稳定通过
 - [x] (12-07) **v1.33.0 Cursor 原生 CLI 按别名切换账号** — 完成信号：两个别名原生启动使用各自凭据；首次登录和刷新经过身份校验；真实 Cursor 读取测试文件成功；完整验证通过 ✅ 12-07 591 项测试、2968 个断言、类型和文档检查及构建通过；31 项针对性检查通过；真实 Cursor 2026.12.04-3564be9 读取测试文件返回 CXS_NATIVE_FILE_OK，未启动代理；证据 docs/receipts/cursor-native-live.json。
 - [ ] (11-26) **测试 RelayRouter GLM selection persists… 在 v1.30.0 起就红** — 完成信号：bun test 全绿
