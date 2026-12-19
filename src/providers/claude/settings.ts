@@ -346,8 +346,9 @@ export async function applyLocalCLIProxyAPIConfig(
 // env alone: whatever routing the globally active profile left in settings.json
 // would silently win and send the session to the wrong provider. Write the
 // profile's own routing into a private higher-precedence settings file instead,
-// blanking every managed key this profile does not own. `--bare` does not skip
-// settings files, and inline `--settings` JSON would expose the key in `ps`.
+// blanking every managed key this profile does not own. Settings files apply
+// regardless of `--bare`, and inline `--settings` JSON would expose the key
+// in `ps`.
 export async function prepareApiProfileClaudeSettings(
   name: string,
   config: ClaudeApiProfileConfig,
@@ -368,6 +369,8 @@ export async function prepareApiProfileClaudeSettings(
     config.defaultOpusModel || CLAUDE_DEFAULT_OPUS_MODEL;
   env.ANTHROPIC_DEFAULT_HAIKU_MODEL = config.defaultHaikuModel ?? "";
   env.CLAUDE_CODE_SUBAGENT_MODEL = config.subagentModel ?? "";
+  // Keep non-model background/telemetry traffic off the isolated session.
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
 
   for (const [key, value] of Object.entries(apiProfileExtraEnv(config))) {
     env[key] = value;

@@ -623,7 +623,6 @@ export async function runAliasSession(
     : runOptions.forwardedArgs;
   const args = [
     ...openCodeV2ManagedArgs,
-    ...(isolatedClaudeApi ? ["--bare"] : []),
     ...defaultPermissionArgs,
     ...(!isOpenCodeV2 && resolvedModel ? ["--model", resolvedModel] : []),
     ...effortArgs,
@@ -1200,6 +1199,12 @@ function buildClaudeApiEnvironment(
   for (const key of CLAUDE_ENV_KEYS) {
     delete env[key];
   }
+  // Without --bare, an inherited OAuth token or Bedrock/Vertex/Foundry route
+  // could outrank or bypass this profile's own API key. The private settings
+  // file blanks them too; clear the child environment for defense in depth.
+  for (const key of CLAUDE_LOCAL_PROXY_NEUTRALIZED_ENV_KEYS) {
+    delete env[key];
+  }
   // Launched from inside another alias's --run session, these would point
   // this session (and any /login in it) at that alias's private store.
   delete env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
@@ -1230,6 +1235,10 @@ function buildClaudeApiEnvironment(
     config.defaultHaikuModel,
   );
   setOptionalEnv(env, "CLAUDE_CODE_SUBAGENT_MODEL", config.subagentModel);
+  // Without --bare Claude Code would otherwise run background prefetches and
+  // non-essential telemetry against Anthropic. Keep the API-key session's
+  // traffic on this profile's endpoint, as the minimal mode did.
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
   Object.assign(env, apiProfileExtraEnv(config));
 
   return env;

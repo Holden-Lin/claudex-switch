@@ -40,6 +40,10 @@
 | `purge A` → `removeProfile` profiles.ts:840 | 不动 G；清 `state.active` | 删 I(A)（849）与整个别名目录 | 无 | 无（不吊销） |
 | 测试套件 | macOS 上不设 `CLAUDEX_FORCE_FILE_CREDENTIALS=1` 就读写**真实** Keychain（Keychain 不随 HOME 隔离） | 同 | `security` | 无 |
 
+### 1.3 Claude API-key `--run`
+
+`prepareIsolatedApiRun` 每次启动准备 `~/.claude-profiles/A/config`：共享配置项以符号链接/副本接入，`settings.json` 为私有副本，`--settings` 私有文件覆盖路由（见 `prepareApiProfileClaudeSettings`）。`.claude.json` 从全局 `~/.claude.json` 复制 UI 元数据后删掉 `oauthAccount`，并把当前 profile key 的末 20 位写入私有 `customApiKeyResponses.approved`、从 `rejected` 移除，使非 `--bare` 的交互式启动不再弹「Do you want to use this API key?」；只写这个 profile 的私有 config，不写全局 `~/.claude.json`。子进程的 `CLAUDE_CONFIG_DIR` 指到该私有 config，Claude Code 的 Keychain 查询因此落到 `Claude Code-credentials-<sha8(config)>` 私有槽（不读全局槽）；继承的 OAuth token 和 Bedrock/Vertex/Foundry 路由在子进程 env 与私有设置文件里都被清空/中和；`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` 保留 `--bare` 跳过后台预取/遥测的行为，使模型请求与非必要后台流量只发往该账号的端点（用户配置的 hooks/MCP/WebFetch 等工具仍可自行访问其他主机）。
+
 ## 2. Codex
 
 | 状态 | 位置 | 读写者 |
