@@ -29,6 +29,7 @@ import { update } from "./commands/update";
 import { syncCheck } from "./commands/sync-check";
 import { webconfig } from "./commands/webconfig";
 import { doctor } from "./commands/doctor";
+import { wrapped } from "./commands/wrapped";
 import { blank, error, hint } from "./lib/ui";
 import { runAutoUpdateIfNeeded } from "./lib/update";
 
@@ -54,6 +55,7 @@ const HELP = `
     claudex-switch doctor <alias> [--live] [--restart] [--binary <path>]  Check or update this account's local provider proxy (Antigravity / WorkBuddy / Cursor)
     claudex-switch webconfig [--port <n>] [--no-open]  Open the local config UI
     claudex-switch current             Show active accounts
+    claudex-switch wrapped [--year <yyyy>] [--scan <dir>] [--out <file>] [--no-open] [--json]  Your year in code and AI tokens (also: npx claudex-wrapped)
     claudex-switch import              Import existing accounts
     claudex-switch update              Upgrade to the latest release
     claudex-switch sync-check [--apply] [--json] [--health]  Compare agent CLIs and model aliases with what was published
@@ -117,6 +119,8 @@ function enforceRepoLocalHomeSafety(
   if (process.env.CLAUDEX_ALLOW_REAL_HOME === "1") return;
   if (!isRepoLocalEntrypoint(process.argv[1])) return;
   if (isVersionCommand(command) || isHelpCommand(command)) return;
+  // Read-only: it only reads logs and git history and writes the report to a temp file.
+  if (command === "wrapped") return;
 
   if (machineReadable) {
     console.error(
@@ -238,7 +242,7 @@ async function main(): Promise<void> {
     return;
   }
   const shortcutIndex = command === "use" ? 1 : 0;
-  if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "sync-check", "current"].includes(command)) && args[shortcutIndex] === "cc") {
+  if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "sync-check", "current", "wrapped"].includes(command)) && args[shortcutIndex] === "cc") {
     args.splice(shortcutIndex, 1, "--run", "--cliproxy", "claudecode");
   }
 
@@ -396,6 +400,10 @@ async function main(): Promise<void> {
 
       case "current":
         await current();
+        break;
+
+      case "wrapped":
+        await wrapped(args);
         break;
 
       case "refresh":

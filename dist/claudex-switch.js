@@ -1988,7 +1988,7 @@ async function queryRows(dbPath, sql) {
       "-json",
       dbPath,
       sql
-    ]);
+    ], { maxBuffer: QUERY_MAX_BUFFER });
     const parsed = JSON.parse(stdout.trim() || "[]");
     return Array.isArray(parsed) ? parsed : null;
   } catch {}
@@ -2004,7 +2004,7 @@ try { process.stdout.write(JSON.stringify(db.prepare(process.argv[2]).all())); }
 finally { db.close(); }`,
         dbPath,
         sql
-      ]);
+      ], { maxBuffer: QUERY_MAX_BUFFER });
       const parsed = JSON.parse(stdout.trim() || "[]");
       return Array.isArray(parsed) ? parsed : null;
     } catch {}
@@ -2062,11 +2062,12 @@ async function readNativeOpenCodeGoCredentials() {
     return { status: "unavailable" };
   return { status: "ok", credentials: parseCredentialRows(rows) };
 }
-var execFileAsync;
+var execFileAsync, QUERY_MAX_BUFFER;
 var init_native = __esm(() => {
   init_paths();
   init_fs();
   execFileAsync = promisify(execFile2);
+  QUERY_MAX_BUFFER = 256 * 1024 * 1024;
 });
 
 // src/providers/opencode/console-proxy.ts
@@ -13335,7 +13336,7 @@ async function aliasSection(entry) {
 
 // src/index.ts
 import { existsSync as existsSync2, readFileSync as readFileSync4 } from "fs";
-import { basename as basename5, dirname as dirname12, join as join30, resolve as resolve4 } from "path";
+import { basename as basename7, dirname as dirname13, join as join33, resolve as resolve5 } from "path";
 
 // src/alias/store.ts
 init_paths();
@@ -19678,15 +19679,72 @@ function spawnBackgroundRefresh() {
 
 // src/lib/activity.ts
 init_paths();
-import { execFile as execFile4 } from "child_process";
-import { mkdir as mkdir24, readdir as readdir10, readFile as readFile17, realpath as realpath4, rename as rename12, stat as stat9, writeFile as writeFile12 } from "fs/promises";
+import { mkdir as mkdir24, readdir as readdir11, readFile as readFile17, rename as rename12, stat as stat11, writeFile as writeFile12 } from "fs/promises";
+import { join as join26 } from "path";
+
+// src/lib/jsonl-files.ts
+import { createReadStream as createReadStream2 } from "fs";
+import { readdir as readdir10, realpath as realpath4, stat as stat9 } from "fs/promises";
 import { join as join25 } from "path";
+import { createInterface as createInterface4 } from "readline";
+async function recentJsonlFiles(roots, since) {
+  const files = new Set;
+  const seenDirs = new Set;
+  const walk = async (dir) => {
+    let real;
+    try {
+      real = await realpath4(dir);
+    } catch {
+      return;
+    }
+    if (seenDirs.has(real))
+      return;
+    seenDirs.add(real);
+    const entries = await readdir10(real, { withFileTypes: true }).catch(() => []);
+    await Promise.all(entries.map(async (entry) => {
+      const path = join25(real, entry.name);
+      if (entry.isDirectory() || entry.isSymbolicLink()) {
+        const info = await stat9(path).catch(() => null);
+        if (info?.isDirectory())
+          return walk(path);
+        if (!info || !entry.name.endsWith(".jsonl"))
+          return;
+        if (info.mtimeMs >= since)
+          files.add(await realpath4(path));
+      } else if (entry.name.endsWith(".jsonl")) {
+        const info = await stat9(path).catch(() => null);
+        if (info && info.mtimeMs >= since)
+          files.add(path);
+      }
+    }));
+  };
+  await Promise.all(roots.map(walk));
+  return [...files];
+}
+async function forEachJsonLine(file, marker, onLine) {
+  const markers = Array.isArray(marker) ? marker : [marker];
+  const lines = createInterface4({ input: createReadStream2(file, { encoding: "utf-8" }), crlfDelay: Infinity });
+  try {
+    for await (const line of lines) {
+      if (!markers.some((m) => line.includes(m)))
+        continue;
+      let record;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      onLine(record);
+    }
+  } catch {}
+}
+
+// src/lib/git-lines.ts
+import { execFile as execFile4 } from "child_process";
+import { stat as stat10 } from "fs/promises";
+import { basename as basename5, dirname as dirname11 } from "path";
 import { promisify as promisify3 } from "util";
-init_native();
-var ACTIVITY_DAYS = 30;
-var REFRESH_INTERVAL_MS = 10 * 60000;
-var STALE_START_MS = 2 * 60000;
-var GIT_TIMEOUT_MS = 30000;
+var GIT_TIMEOUT_MS = 60000;
 var execFileAsync3 = promisify3(execFile4);
 var CODE_EXTENSIONS = [
   "py",
@@ -19720,6 +19778,140 @@ var CODE_EXTENSIONS = [
   "zig"
 ];
 var GENERATED_PATH = /(\.min\.(js|css)$|(^|\/)(node_modules|dist|build|vendor|\.venv|output|outputs|data|state|journals|logs|fixtures|snapshots|generated)\/)/;
+var MAX_FILE_LINES_PER_COMMIT = 2000;
+var MAX_LINES_PER_COMMIT = 1e4;
+async function git(args) {
+  try {
+    const { stdout } = await execFileAsync3("git", args, {
+      maxBuffer: 512 * 1024 * 1024,
+      timeout: GIT_TIMEOUT_MS,
+      env: { ...process.env, TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone }
+    });
+    return stdout;
+  } catch {
+    return null;
+  }
+}
+async function repoName(top) {
+  const url = (await git(["-C", top, "config", "--get", "remote.origin.url"]))?.trim();
+  const fromUrl = url ? repoNameFromUrl(url) : null;
+  if (fromUrl)
+    return fromUrl;
+  const common = (await git(["-C", top, "rev-parse", "--path-format=absolute", "--git-common-dir"]))?.trim();
+  if (common && basename5(common) === ".git")
+    return basename5(dirname11(common));
+  return basename5(top);
+}
+function repoNameFromUrl(url) {
+  const name = url.trim().replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
+  return name || null;
+}
+async function resolveRepos(dirs) {
+  const repos = new Map;
+  await Promise.all([...new Set(dirs)].map(async (dir) => {
+    if (!(await stat10(dir).catch(() => null))?.isDirectory())
+      return;
+    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
+    const [common, top] = out?.trim().split(`
+`) ?? [];
+    if (common && top && !repos.has(common))
+      repos.set(common, top);
+  }));
+  return [...repos.values()].sort();
+}
+function dedupeCommits(perRepo) {
+  const hashes = new Set;
+  const contents = new Set;
+  const kept = [];
+  for (const changes of perRepo) {
+    for (const change of changes) {
+      if (hashes.has(change.hash))
+        continue;
+      hashes.add(change.hash);
+      if (contents.has(change.contentKey))
+        continue;
+      contents.add(change.contentKey);
+      kept.push(change);
+    }
+  }
+  return kept;
+}
+async function scanCommittedLines(top, since) {
+  const email = (await git(["-C", top, "config", "user.email"]))?.trim();
+  if (!email)
+    return null;
+  const head = await git(["-C", top, "rev-parse", "--verify", "-q", "HEAD"]);
+  const out = await git([
+    "-C",
+    top,
+    "log",
+    ...head ? ["HEAD"] : [],
+    "--branches",
+    "--remotes",
+    "--no-merges",
+    `--since=${new Date(since).toISOString()}`,
+    "--author",
+    `<${email}>`,
+    "--fixed-strings",
+    "--numstat",
+    "--date=format-local:%Y-%m-%d %H",
+    "--format=@%H %ad %s",
+    "--",
+    ...CODE_EXTENSIONS.map((ext) => `*.${ext}`)
+  ]);
+  if (out === null)
+    return null;
+  const changes = [];
+  let current = null;
+  const flush = () => {
+    if (!current)
+      return;
+    if (current.added > MAX_LINES_PER_COMMIT)
+      current.added = 0;
+    if (current.deleted > MAX_LINES_PER_COMMIT)
+      current.deleted = 0;
+    changes.push({
+      hash: current.hash,
+      contentKey: `${current.subject}\x00${current.files.sort().join("\x00")}`,
+      day: current.day,
+      hour: current.hour,
+      added: current.added,
+      deleted: current.deleted
+    });
+    current = null;
+  };
+  for (const line of out.split(`
+`)) {
+    if (line.startsWith("@")) {
+      flush();
+      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) ?(.*)$/.exec(line);
+      if (match) {
+        current = { hash: match[1], day: match[2], hour: Number(match[3]), subject: match[4] ?? "", files: [], added: 0, deleted: 0 };
+      }
+      continue;
+    }
+    if (!current)
+      continue;
+    const [addedText, deletedText, path] = line.split("\t");
+    if (path === undefined || addedText === "-")
+      continue;
+    const added = Number(addedText);
+    const deleted = Number(deletedText);
+    current.files.push(`${path}	${addedText}	${deletedText}`);
+    if (GENERATED_PATH.test(path) || added > MAX_FILE_LINES_PER_COMMIT)
+      continue;
+    current.added += Number.isFinite(added) ? added : 0;
+    current.deleted += Number.isFinite(deleted) && deleted <= MAX_FILE_LINES_PER_COMMIT ? deleted : 0;
+  }
+  flush();
+  return changes;
+}
+
+// src/lib/activity.ts
+init_native();
+var ACTIVITY_DAYS = 30;
+var REFRESH_INTERVAL_MS = 10 * 60000;
+var STALE_START_MS = 2 * 60000;
 function emptyActivityCache() {
   return { version: 1, startedAt: null, finishedAt: null, repos: 0, days: {} };
 }
@@ -19781,44 +19973,10 @@ async function computeActivity(now) {
   const repos = await collectCommittedLines(cwds, since, days).catch(() => 0);
   return { repos, days };
 }
-async function recentJsonlFiles(roots, since) {
-  const files = new Set;
-  const seenDirs = new Set;
-  const walk = async (dir) => {
-    let real;
-    try {
-      real = await realpath4(dir);
-    } catch {
-      return;
-    }
-    if (seenDirs.has(real))
-      return;
-    seenDirs.add(real);
-    const entries = await readdir10(real, { withFileTypes: true }).catch(() => []);
-    await Promise.all(entries.map(async (entry) => {
-      const path = join25(real, entry.name);
-      if (entry.isDirectory() || entry.isSymbolicLink()) {
-        const info = await stat9(path).catch(() => null);
-        if (info?.isDirectory())
-          return walk(path);
-        if (!info || !entry.name.endsWith(".jsonl"))
-          return;
-        if (info.mtimeMs >= since)
-          files.add(await realpath4(path));
-      } else if (entry.name.endsWith(".jsonl")) {
-        const info = await stat9(path).catch(() => null);
-        if (info && info.mtimeMs >= since)
-          files.add(path);
-      }
-    }));
-  };
-  await Promise.all(roots.map(walk));
-  return [...files];
-}
 async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join25(CLAUDE_DIR(), "projects")];
-  for (const profile of await readdir10(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join25(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+  const roots = [join26(CLAUDE_DIR(), "projects")];
+  for (const profile of await readdir11(CLAUDE_PROFILES_DIR()).catch(() => [])) {
+    roots.push(join26(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
   const seen = new Set;
   for (const file of await recentJsonlFiles(roots, since)) {
@@ -19848,7 +20006,7 @@ async function collectClaudeTokens(since, addTokens, cwds) {
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join25(CODEX_DIR(), "sessions"), join25(CODEX_DIR(), "archived_sessions")], since);
+  const files = await recentJsonlFiles([join26(CODEX_DIR(), "sessions"), join26(CODEX_DIR(), "archived_sessions")], since);
   for (const file of files) {
     const text = await readFile17(file, "utf-8").catch(() => "");
     let previous = 0;
@@ -19880,12 +20038,12 @@ async function collectCodexTokens(since, addTokens, cwds) {
 }
 async function collectOpenCodeTokens(since, addTokens, cwds) {
   const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir10(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+  for (const profileId of await readdir11(OPENCODE_PROFILES_DIR()).catch(() => [])) {
     dbs.push(openCodeProfileV2DatabaseFile(profileId));
   }
   const seen = new Set;
   for (const db of dbs) {
-    if (!await stat9(db).catch(() => null))
+    if (!await stat11(db).catch(() => null))
       continue;
     const messages = await queryRows(db, `SELECT id, time_created AS at,
          coalesce(json_extract(data, '$.tokens.input'), 0) + coalesce(json_extract(data, '$.tokens.output'), 0) +
@@ -19905,71 +20063,17 @@ async function collectOpenCodeTokens(since, addTokens, cwds) {
     }
   }
 }
-async function git(args) {
-  try {
-    const { stdout } = await execFileAsync3("git", args, {
-      maxBuffer: 256 * 1024 * 1024,
-      timeout: GIT_TIMEOUT_MS
-    });
-    return stdout;
-  } catch {
-    return null;
-  }
-}
 async function collectCommittedLines(cwds, since, days) {
-  const repos = new Map;
-  await Promise.all([...cwds].map(async (cwd) => {
-    if (!(await stat9(cwd).catch(() => null))?.isDirectory())
-      return;
-    const out = await git(["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
-    const [common, top] = out?.trim().split(`
-`) ?? [];
-    if (common && top && !repos.has(common))
-      repos.set(common, top);
-  }));
-  const seenCommits = new Set;
-  let counted = 0;
-  await Promise.all([...repos.values()].map(async (top) => {
-    const email = (await git(["-C", top, "config", "user.email"]))?.trim();
-    if (!email)
-      return;
-    const out = await git([
-      "-C",
-      top,
-      "log",
-      "--all",
-      "--no-merges",
-      `--since=${new Date(since).toISOString()}`,
-      "--author",
-      `<${email}>`,
-      "--fixed-strings",
-      "--numstat",
-      "--date=format-local:%Y-%m-%d",
-      "--format=@%H %ad",
-      "--",
-      ...CODE_EXTENSIONS.map((ext) => `*.${ext}`)
-    ]);
-    if (out === null)
-      return;
-    counted++;
-    let day;
-    for (const line of out.split(`
-`)) {
-      if (line.startsWith("@")) {
-        const [hash, date] = line.slice(1).split(" ");
-        day = hash && !seenCommits.has(hash) ? days[date ?? ""] : undefined;
-        if (hash)
-          seenCommits.add(hash);
-        continue;
-      }
-      const [added, deleted, path] = line.split("\t");
-      if (!day || path === undefined || added === "-" || GENERATED_PATH.test(path))
-        continue;
-      day.added += num2(Number(added));
-      day.deleted += num2(Number(deleted));
-    }
-  }));
-  return counted;
+  const scanned = await Promise.all((await resolveRepos(cwds)).map((top) => scanCommittedLines(top, since)));
+  const perRepo = scanned.filter((changes) => changes !== null);
+  for (const change of dedupeCommits(perRepo)) {
+    const day = days[change.day];
+    if (!day)
+      continue;
+    day.added += change.added;
+    day.deleted += change.deleted;
+  }
+  return perRepo.length;
 }
 function num2(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
@@ -20113,8 +20217,8 @@ function parseSnapshot(snapshot) {
 
 // src/providers/cliproxyapi/usage.ts
 init_paths();
-import { readFile as readFile18, readdir as readdir11 } from "node:fs/promises";
-import { join as join26 } from "node:path";
+import { readFile as readFile18, readdir as readdir12 } from "node:fs/promises";
+import { join as join27 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
   if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
@@ -20123,10 +20227,10 @@ async function fetchCLIProxyAPIUsage(profile) {
     return { usage: null, note: null };
   try {
     const directory = cliProxyAPIAuthDir(profile.profileId);
-    const files = (await readdir11(directory)).filter((name) => name.endsWith(".json"));
+    const files = (await readdir12(directory)).filter((name) => name.endsWith(".json"));
     if (files.length !== 1)
       return { usage: null, note: "usage n/a" };
-    const auth = JSON.parse(await readFile18(join26(directory, files[0]), "utf8"));
+    const auth = JSON.parse(await readFile18(join27(directory, files[0]), "utf8"));
     if (auth.type !== "antigravity" || typeof auth.access_token !== "string" || !auth.access_token) {
       return { usage: null, note: "usage n/a" };
     }
@@ -20968,7 +21072,7 @@ async function current2() {
 
 // src/commands/import.ts
 init_paths();
-import { readdir as readdir12 } from "fs/promises";
+import { readdir as readdir13 } from "fs/promises";
 init_fs();
 async function importAccounts() {
   blank();
@@ -21000,7 +21104,7 @@ async function importClaudeProfiles(reg) {
     return { imported: 0, skipped: 0 };
   let imported = 0;
   let skipped = 0;
-  const entries = await readdir12(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
+  const entries = await readdir13(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
   const linked = await linkedClaudeProfileNames();
   for (const entry of entries) {
     if (!entry.isDirectory())
@@ -21087,8 +21191,8 @@ async function importCodexAccounts(reg) {
 // src/commands/refresh.ts
 import { spawn as spawn11 } from "child_process";
 import { randomUUID as randomUUID14 } from "node:crypto";
-import { rm as rm15, stat as stat10 } from "node:fs/promises";
-import { join as join27 } from "node:path";
+import { rm as rm15, stat as stat12 } from "node:fs/promises";
+import { join as join28 } from "node:path";
 init_fs();
 init_paths();
 async function refresh(aliasOrName, options = {}) {
@@ -21309,17 +21413,17 @@ async function refreshNativeAntigravity(alias, profileName) {
 }
 async function stagedNativeAntigravityLogin(alias, profileName) {
   const live = await prepareNativeAntigravity(profileName);
-  const staging = join27(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
+  const staging = join28(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
   try {
     const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
     const exitCode = await runLoginCommand("agy", args, env);
-    const staged = await stat10(tokenFile).catch(() => null);
+    const staged = await stat12(tokenFile).catch(() => null);
     if (exitCode !== 0)
       return { failed: "Antigravity login failed or was cancelled." };
     if (!staged?.isFile() || staged.size === 0)
       return { failed: "agy exited without a new sign-in." };
     const account = await readNativeAntigravityAccount(tokenFile);
-    const current = await stat10(live.tokenFile).catch(() => null);
+    const current = await stat12(live.tokenFile).catch(() => null);
     if (current?.isFile() && current.size > 0) {
       const expected = await readNativeAntigravityAccount(live.tokenFile);
       if (expected && account && expected !== account) {
@@ -21505,12 +21609,12 @@ async function runLoginCommand(command, args, extraEnv) {
 
 // src/lib/update.ts
 import { realpathSync as realpathSync3 } from "fs";
-import { join as join28 } from "path";
+import { join as join29 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.36.2",
+  version: "1.37.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -21527,10 +21631,11 @@ var package_default = {
     "test:opencode-v2-private": "node scripts/verify-opencode-v2-private-store.mjs",
     "test:opencode-subscription": "bun scripts/verify-opencode-subscription.ts",
     "docs:check": "node ./scripts/validate-docs.mjs",
-    verify: "bun run docs:check && bun run test && bun run build && bun ./dist/claudex-switch.js help >/dev/null",
+    verify: "bun run docs:check && bun run test && bun run build && bun ./dist/claudex-switch.js help >/dev/null && bun run build:wrapped && node ./packages/claudex-wrapped/cli.js --help >/dev/null",
     ci: "bash ./scripts/ci-local.sh",
     "release:guard": "bash ./scripts/check-release-state.sh",
-    prepublishOnly: "bun run verify"
+    prepublishOnly: "bun run verify",
+    "build:wrapped": "bun build ./src/wrapped-cli.ts --target node --outfile ./packages/claudex-wrapped/cli.js && cp LICENSE ./packages/claudex-wrapped/LICENSE"
   },
   repository: {
     type: "git",
@@ -21640,7 +21745,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join28(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join29(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -21853,7 +21958,7 @@ init_fs();
 import { spawnSync as spawnSync11 } from "child_process";
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4 } from "fs";
 import { homedir as homedir5 } from "os";
-import { dirname as dirname11, join as join29 } from "path";
+import { dirname as dirname12, join as join30 } from "path";
 
 // src/lib/sync-check.ts
 function parseVersion(text) {
@@ -21993,7 +22098,7 @@ function runningUsers(binary) {
     return 0;
   let root;
   try {
-    root = dirname11(realpathSync4(which.out.split(`
+    root = dirname12(realpathSync4(which.out.split(`
 `)[0]));
   } catch {
     return 0;
@@ -22003,7 +22108,7 @@ function runningUsers(binary) {
 `).filter((line) => line.includes(root) && !line.includes("sync-check")).length;
 }
 function stateDir(env = process.env) {
-  return env.CLAUDEX_SYNC_STATE_DIR || join29(homedir5(), ".local", "state", "claudex-switch", "sync");
+  return env.CLAUDEX_SYNC_STATE_DIR || join30(homedir5(), ".local", "state", "claudex-switch", "sync");
 }
 async function fetchCatalog(env) {
   try {
@@ -22028,7 +22133,7 @@ async function fetchCatalog(env) {
 }
 function codexModelList() {
   try {
-    const data = JSON.parse(readFileSync3(join29(homedir5(), ".codex", "models_cache.json"), "utf-8"));
+    const data = JSON.parse(readFileSync3(join30(homedir5(), ".codex", "models_cache.json"), "utf-8"));
     const models = Array.isArray(data) ? data : data.models ?? [];
     const ids = new Set(models.map((m) => m.slug ?? m.id ?? "").filter(Boolean));
     return ids.size ? { ids, fetched: String(data.fetched_at ?? "?") } : null;
@@ -22075,12 +22180,12 @@ function writeReport(report, env = process.env) {
   mkdirSync2(dir, { recursive: true });
   const text = JSON.stringify(report, null, 2) + `
 `;
-  writeTextAtomicSync(join29(dir, `${report.at.slice(0, 10)}.json`), text);
-  writeTextAtomicSync(join29(dir, "latest.json"), text);
-  return join29(dir, "latest.json");
+  writeTextAtomicSync(join30(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeTextAtomicSync(join30(dir, "latest.json"), text);
+  return join30(dir, "latest.json");
 }
 function health(env = process.env, now = new Date) {
-  const path = join29(stateDir(env), "latest.json");
+  const path = join30(stateDir(env), "latest.json");
   if (!existsSync(path))
     return { code: 1, text: `claudex-switch sync: no report yet (${path}); run claudex-switch sync-check --apply` };
   const report = JSON.parse(readFileSync3(path, "utf-8"));
@@ -24112,6 +24217,849 @@ function fail(message) {
   process.exit(1);
 }
 
+// src/commands/wrapped.ts
+import { readdir as readdir15, writeFile as writeFile13 } from "fs/promises";
+import { tmpdir as tmpdir5 } from "os";
+import { join as join32, resolve as resolve4 } from "path";
+import { pathToFileURL } from "url";
+
+// src/lib/wrapped/collect.ts
+import { readdir as readdir14, readFile as readFile19, realpath as realpath5, stat as stat13 } from "fs/promises";
+import { basename as basename6, join as join31 } from "path";
+init_paths();
+init_native();
+var TOOLS = ["claude", "codex", "opencode"];
+function yearRange(year) {
+  return {
+    since: new Date(year, 0, 1).getTime(),
+    until: new Date(year + 1, 0, 1).getTime()
+  };
+}
+async function collectWrappedData(year, options = {}) {
+  const progress = options.progress ?? (() => {});
+  const { since, until } = yearRange(year);
+  const inYear = (at) => at >= since && at < until;
+  const usage = [];
+  const prompts = [];
+  const dirs = new Set([process.cwd(), ...options.extraDirs ?? []]);
+  const originOf = new Map;
+  progress("Reading Claude Code logs");
+  await collectClaude(since, inYear, usage, prompts, dirs).catch(() => {});
+  progress("Reading Codex history");
+  await collectCodex(since, inYear, usage, prompts, dirs, originOf).catch(() => {});
+  progress("Reading OpenCode history");
+  await collectOpenCode(since, until, usage, prompts, dirs).catch(() => {});
+  progress("Reading git history");
+  const projectOf = {};
+  const commonOf = {};
+  const tops = new Map;
+  await Promise.all([...dirs].map(async (dir) => {
+    if (!(await stat13(dir).catch(() => null))?.isDirectory())
+      return;
+    projectOf[dir] = dir === homeDir() ? "~" : basename6(dir);
+    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
+    const [common, top] = out?.trim().split(`
+`) ?? [];
+    if (!common || !top)
+      return;
+    if (!tops.has(common))
+      tops.set(common, top);
+    commonOf[dir] = common;
+  }));
+  const names = new Map;
+  await Promise.all([...tops].map(async ([common, top]) => names.set(common, await repoName(top))));
+  for (const [dir, common] of Object.entries(commonOf))
+    projectOf[dir] = names.get(common);
+  for (const [dir, url] of originOf) {
+    const name = repoNameFromUrl(url);
+    if (name && !projectOf[dir])
+      projectOf[dir] = name;
+  }
+  const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
+  const scanned = await Promise.all(repos.map(async ([common, top]) => {
+    const changes = await scanCommittedLines(top, since);
+    return (changes ?? []).map((change) => ({ ...change, repo: names.get(common) }));
+  }));
+  const commits = dedupeCommits(scanned).filter((commit) => commit.day < `${year + 1}`);
+  return { year, since, until, usage, prompts, commits, repos: repos.map(([, top]) => top), projectOf };
+}
+function claudeConfigDirs() {
+  const dirs = [CLAUDE_DIR()];
+  const override = process.env.CLAUDE_CONFIG_DIR?.trim();
+  if (override)
+    dirs.push(override);
+  return readdir14(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join31(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
+}
+async function uniqueExisting(paths) {
+  const real = await Promise.all(paths.map((p) => realpath5(p).catch(() => null)));
+  return [...new Set(real.filter((p) => p !== null))];
+}
+async function collectClaude(since, inYear, usage, prompts, dirs) {
+  const configDirs = await claudeConfigDirs();
+  const seen = new Set;
+  const files = await recentJsonlFiles(configDirs.map((d) => join31(d, "projects")), since);
+  for (const file of files) {
+    await forEachJsonLine(file, '"usage"', (record) => {
+      const message = record?.message;
+      const u = message?.usage;
+      const at = Date.parse(record?.timestamp);
+      if (record?.type !== "assistant" || !u || !inYear(at))
+        return;
+      const key = `${message.id}:${record.requestId}`;
+      if (seen.has(key))
+        return;
+      seen.add(key);
+      const tokens = num3(u.input_tokens) + num3(u.output_tokens) + num3(u.cache_creation_input_tokens) + num3(u.cache_read_input_tokens);
+      if (tokens <= 0)
+        return;
+      const cwd = typeof record.cwd === "string" ? record.cwd : null;
+      if (cwd)
+        dirs.add(cwd);
+      usage.push({
+        tool: "claude",
+        at,
+        tokens,
+        model: typeof message.model === "string" && !message.model.startsWith("<") ? message.model : "unknown",
+        session: typeof record.sessionId === "string" ? record.sessionId : file,
+        cwd
+      });
+    });
+  }
+  for (const file of await uniqueExisting(configDirs.map((d) => join31(d, "history.jsonl")))) {
+    await forEachJsonLine(file, '"timestamp"', (record) => {
+      const at = num3(record?.timestamp);
+      if (!inYear(at))
+        return;
+      const cwd = typeof record.project === "string" ? record.project : null;
+      if (cwd)
+        dirs.add(cwd);
+      prompts.push({ tool: "claude", at, cwd });
+    });
+  }
+  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join31(d, ".claude.json"))])) {
+    try {
+      const projects = JSON.parse(await readFile19(file, "utf-8"))?.projects;
+      if (projects && typeof projects === "object")
+        for (const dir of Object.keys(projects))
+          dirs.add(dir);
+    } catch {}
+  }
+}
+function codexHome() {
+  return process.env.CODEX_HOME?.trim() || CODEX_DIR();
+}
+async function codexStateDatabase() {
+  const names = await readdir14(codexHome()).catch(() => []);
+  const versions = names.map((name) => /^state_(\d+)\.sqlite$/.exec(name)).filter((m) => m !== null).sort((a, b) => Number(b[1]) - Number(a[1]));
+  return versions[0] ? join31(codexHome(), versions[0][0]) : null;
+}
+async function collectCodex(since, inYear, usage, prompts, dirs, originOf) {
+  const covered = new Set;
+  const threadCwd = new Map;
+  const db = await codexStateDatabase();
+  const rows = db ? await queryRows(db, `SELECT id, created_at, cwd, model, tokens_used, source, git_origin_url FROM threads
+     WHERE created_at >= ${Math.floor(since / 1000)}`) : null;
+  for (const row of rows ?? []) {
+    if (typeof row.id === "string")
+      covered.add(row.id);
+    const cwd = typeof row.cwd === "string" && row.cwd ? row.cwd : null;
+    if (cwd && typeof row.id === "string")
+      threadCwd.set(row.id, cwd);
+    if (cwd && typeof row.git_origin_url === "string" && row.git_origin_url)
+      originOf.set(cwd, row.git_origin_url);
+    const at = num3(row.created_at) * 1000;
+    const tokens = num3(row.tokens_used);
+    if (!inYear(at) || tokens <= 0)
+      continue;
+    if (cwd)
+      dirs.add(cwd);
+    const helper = typeof row.source === "string" && row.source.startsWith("{");
+    usage.push({
+      tool: "codex",
+      at,
+      tokens,
+      model: typeof row.model === "string" && row.model ? row.model : "unknown",
+      session: helper || typeof row.id !== "string" ? null : row.id,
+      cwd
+    });
+  }
+  const files = await recentJsonlFiles([join31(codexHome(), "sessions"), join31(codexHome(), "archived_sessions")], since);
+  for (const file of files) {
+    const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file)?.[1];
+    if (id && covered.has(id))
+      continue;
+    let previous = 0;
+    let session = null;
+    let cwd = null;
+    let model = "unknown";
+    await forEachJsonLine(file, ['"token_count"', '"turn_context"', '"session_meta"'], (record) => {
+      const payload = record?.payload;
+      if (record?.type === "session_meta") {
+        if (typeof payload?.id === "string")
+          session = payload.id;
+        if (typeof payload?.cwd === "string") {
+          cwd = payload.cwd;
+          dirs.add(payload.cwd);
+        }
+      } else if (record?.type === "turn_context") {
+        if (typeof payload?.model === "string")
+          model = payload.model;
+      } else if (payload?.type === "token_count") {
+        const total = num3(payload?.info?.total_token_usage?.total_tokens);
+        if (total <= previous)
+          return;
+        const at = Date.parse(record.timestamp);
+        if (inYear(at))
+          usage.push({ tool: "codex", at, tokens: total - previous, model, session: session ?? file, cwd });
+        previous = total;
+      }
+    });
+  }
+  await forEachJsonLine(join31(codexHome(), "history.jsonl"), '"ts"', (record) => {
+    const at = num3(record?.ts) * 1000;
+    if (!inYear(at))
+      return;
+    prompts.push({ tool: "codex", at, cwd: threadCwd.get(record.session_id) ?? null });
+  });
+}
+async function collectOpenCode(since, until, usage, prompts, dirs) {
+  const dbs = [nativeOpenCodeDatabaseFile()];
+  for (const profileId of await readdir14(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+    dbs.push(openCodeProfileV2DatabaseFile(profileId));
+  }
+  const seen = new Set;
+  for (const db of await uniqueExisting(dbs)) {
+    const range = `m.time_created >= ${Math.floor(since)} AND m.time_created < ${Math.floor(until)}`;
+    const messages = await queryRows(db, `SELECT m.id, m.session_id, m.type, m.time_created AS at, s.directory,
+         coalesce(json_extract(m.data, '$.model.id'), json_extract(m.data, '$.modelID')) AS model,
+         coalesce(json_extract(m.data, '$.tokens.input'), 0) + coalesce(json_extract(m.data, '$.tokens.output'), 0) +
+         coalesce(json_extract(m.data, '$.tokens.reasoning'), 0) + coalesce(json_extract(m.data, '$.tokens.cache.read'), 0) +
+         coalesce(json_extract(m.data, '$.tokens.cache.write'), 0) AS tokens
+       FROM session_message m LEFT JOIN session_v2 s ON s.id = m.session_id
+       WHERE m.type IN ('assistant', 'user') AND ${range}`);
+    for (const row of messages ?? []) {
+      if (typeof row.id !== "string" || seen.has(row.id))
+        continue;
+      seen.add(row.id);
+      const cwd = typeof row.directory === "string" && row.directory ? row.directory : null;
+      if (cwd)
+        dirs.add(cwd);
+      if (row.type === "user") {
+        prompts.push({ tool: "opencode", at: num3(row.at), cwd });
+      } else if (num3(row.tokens) > 0) {
+        usage.push({
+          tool: "opencode",
+          at: num3(row.at),
+          tokens: num3(row.tokens),
+          model: typeof row.model === "string" && row.model ? basename6(row.model) : "unknown",
+          session: typeof row.session_id === "string" ? row.session_id : null,
+          cwd
+        });
+      }
+    }
+  }
+}
+function num3(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+// src/lib/wrapped/analyze.ts
+function localDay2(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+var byTool = () => ({ claude: 0, codex: 0, opencode: 0 });
+function modelName(model) {
+  return model.replace(/-\d{8}$/, "");
+}
+function coverageOf(days) {
+  const sorted = [...new Set(days)].sort();
+  return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
+}
+function peak(entries) {
+  let best = null;
+  for (const entry of entries)
+    if (entry[1] > 0 && (!best || entry[1] > best[1]))
+      best = entry;
+  return best;
+}
+function nextDay(day) {
+  const [y, m, d] = day.split("-").map(Number);
+  return localDay2(new Date(y, m - 1, d + 1, 12).getTime());
+}
+function analyzeWrapped(data, now = Date.now()) {
+  const days = {};
+  const dayOf = (key) => days[key] ??= { tokens: 0, prompts: 0, commits: 0, added: 0 };
+  const projectOf = (cwd) => cwd ? data.projectOf[cwd] ?? null : null;
+  const projects = new Map;
+  const project = (name) => {
+    let entry = projects.get(name);
+    if (!entry)
+      projects.set(name, entry = { tokens: 0, commits: 0, added: 0 });
+    return entry;
+  };
+  const tokensByTool = byTool();
+  const tokensByMonth = Array(12).fill(0);
+  const models = new Map;
+  const sessions = { claude: new Set, codex: new Set, opencode: new Set };
+  const usageDays = { claude: [], codex: [], opencode: [] };
+  for (const event of data.usage) {
+    const day = localDay2(event.at);
+    tokensByTool[event.tool] += event.tokens;
+    tokensByMonth[new Date(event.at).getMonth()] += event.tokens;
+    dayOf(day).tokens += event.tokens;
+    usageDays[event.tool].push(day);
+    if (event.session)
+      sessions[event.tool].add(event.session);
+    const name = modelName(event.model);
+    const key = `${event.tool}\x00${name}`;
+    const model = models.get(key) ?? { model: name, tool: event.tool, tokens: 0 };
+    model.tokens += event.tokens;
+    models.set(key, model);
+    const projectName = projectOf(event.cwd);
+    if (projectName)
+      project(projectName).tokens += event.tokens;
+  }
+  const promptsByTool = byTool();
+  const promptsByHour = Array(24).fill(0);
+  const promptDays = { claude: [], codex: [], opencode: [] };
+  for (const prompt of data.prompts) {
+    const day = localDay2(prompt.at);
+    promptsByTool[prompt.tool]++;
+    promptsByHour[new Date(prompt.at).getHours()]++;
+    dayOf(day).prompts++;
+    promptDays[prompt.tool].push(day);
+  }
+  const codeByMonth = Array.from({ length: 12 }, () => ({ commits: 0, added: 0, deleted: 0 }));
+  const codeByHour = Array(24).fill(0);
+  let added = 0;
+  let deleted = 0;
+  const reposWithCommits = new Set;
+  for (const commit of data.commits) {
+    const month = codeByMonth[Number(commit.day.slice(5, 7)) - 1];
+    month.commits++;
+    month.added += commit.added;
+    month.deleted += commit.deleted;
+    codeByHour[commit.hour]++;
+    added += commit.added;
+    deleted += commit.deleted;
+    const day = dayOf(commit.day);
+    day.commits++;
+    day.added += commit.added;
+    reposWithCommits.add(commit.repo);
+    const entry = project(commit.repo);
+    entry.commits++;
+    entry.added += commit.added;
+  }
+  const active = Object.keys(days).sort();
+  let longestStreak = null;
+  let runStart = active[0];
+  for (let i = 0;i < active.length; i++) {
+    const day = active[i];
+    if (i > 0 && nextDay(active[i - 1]) !== day)
+      runStart = day;
+    const length = Math.round((new Date(`${day}T12:00:00`).getTime() - new Date(`${runStart}T12:00:00`).getTime()) / 86400000) + 1;
+    if (!longestStreak || length > longestStreak.days)
+      longestStreak = { days: length, from: runStart, to: day };
+  }
+  const tokenPeak = peak(Object.entries(days).map(([d, a]) => [d, a.tokens]));
+  const codePeak = peak(Object.entries(days).map(([d, a]) => [d, a.added]));
+  const hourPeak = peak(promptsByHour.map((n, h) => [String(h), n]));
+  const coverage = Object.fromEntries(TOOLS.map((tool) => [tool, coverageOf([...usageDays[tool], ...promptDays[tool]])]));
+  return {
+    year: data.year,
+    generatedAt: new Date(now).toISOString(),
+    coverage: { ...coverage, git: { ...coverageOf(data.commits.map((c) => c.day)), repos: data.repos.length } },
+    tokens: {
+      total: TOOLS.reduce((sum, tool) => sum + tokensByTool[tool], 0),
+      byTool: tokensByTool,
+      byMonth: tokensByMonth,
+      topModels: [...models.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 8),
+      peakDay: tokenPeak ? { day: tokenPeak[0], tokens: tokenPeak[1] } : null
+    },
+    sessions: {
+      total: TOOLS.reduce((sum, tool) => sum + sessions[tool].size, 0),
+      byTool: { claude: sessions.claude.size, codex: sessions.codex.size, opencode: sessions.opencode.size }
+    },
+    prompts: {
+      total: data.prompts.length,
+      byTool: promptsByTool,
+      byHour: promptsByHour,
+      lateNight: promptsByHour.slice(0, 5).reduce((a, b) => a + b, 0),
+      peakHour: hourPeak ? Number(hourPeak[0]) : null
+    },
+    code: {
+      commits: data.commits.length,
+      added,
+      deleted,
+      repos: reposWithCommits.size,
+      byMonth: codeByMonth,
+      byHour: codeByHour,
+      peakDay: codePeak ? { day: codePeak[0], added: codePeak[1] } : null
+    },
+    projects: [...projects.entries()].map(([name, entry]) => ({ name, ...entry })).sort((a, b) => b.tokens - a.tokens || b.added - a.added).slice(0, 10),
+    days,
+    activeDays: active.length,
+    longestStreak
+  };
+}
+
+// src/lib/wrapped/render.ts
+var TOOL_NAMES = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var PROMO_COMMAND = "npx claudex-wrapped";
+function compact2(n) {
+  const units = [[1000000000000, "T"], [1e9, "B"], [1e6, "M"], [1000, "K"]];
+  for (const [size, suffix] of units) {
+    if (n >= size) {
+      const value = n / size;
+      return `${value >= 100 ? value.toFixed(0) : value.toFixed(1).replace(/\.0$/, "")}${suffix}`;
+    }
+  }
+  return String(Math.round(n));
+}
+var grouped = (n) => Math.round(n).toLocaleString("en-US");
+function shortDate(day) {
+  return `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}`;
+}
+function hourLabel(hour) {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+function range(coverage) {
+  if (!coverage.from || !coverage.to)
+    return "no data";
+  return coverage.from === coverage.to ? shortDate(coverage.from) : `${shortDate(coverage.from)} – ${shortDate(coverage.to)}`;
+}
+function aiWindow(report) {
+  const covered = TOOLS.map((tool) => report.coverage[tool]).filter((c) => c.from && c.to);
+  if (!covered.length)
+    return { from: null, to: null, days: 0 };
+  return {
+    from: covered.map((c) => c.from).sort()[0],
+    to: covered.map((c) => c.to).sort().at(-1),
+    days: 0
+  };
+}
+function coverageNotes(report) {
+  const notes = [];
+  const lateStart = (c) => c.from !== null && c.from > `${report.year}-01-31`;
+  if (lateStart(report.coverage.claude)) {
+    notes.push(`Claude Code keeps session logs for 30 days by default, so its token count starts ${shortDate(report.coverage.claude.from)}.`);
+  }
+  for (const tool of ["codex", "opencode"]) {
+    if (lateStart(report.coverage[tool])) {
+      notes.push(`${TOOL_NAMES[tool]} history on this machine starts ${shortDate(report.coverage[tool].from)}.`);
+    }
+  }
+  return notes;
+}
+function renderTerminal(report) {
+  const lines = [];
+  const rule = (title, window) => lines.push("", `  ${source_default.dim("──")} ${source_default.bold(title)} ${source_default.dim(`── ${window}`)}`);
+  lines.push("", `  ${source_default.bold(`Claudex Wrapped ${report.year}`)}`);
+  const code = report.code;
+  rule("Code", `git, ${range(report.coverage.git)}`);
+  if (code.commits) {
+    lines.push(`  ${source_default.green(`+${grouped(code.added)}`)} ${source_default.red(`-${grouped(code.deleted)}`)} lines · ` + `${grouped(code.commits)} commits · ${code.repos} ${code.repos === 1 ? "repo" : "repos"}`);
+    const busiest = code.byMonth.reduce((best, m, i) => m.added > code.byMonth[best].added ? i : best, 0);
+    lines.push(source_default.dim(`  Busiest month ${MONTHS[busiest]}` + (code.peakDay ? ` · biggest day ${shortDate(code.peakDay.day)} (+${grouped(code.peakDay.added)})` : "")));
+  } else {
+    lines.push(source_default.dim("  No commits of yours found in the repos your AI tools worked in."));
+  }
+  rule("AI tools", `local history, ${range(aiWindow(report))}`);
+  if (report.tokens.total || report.prompts.total) {
+    lines.push(`  ${source_default.cyan(compact2(report.tokens.total))} tokens · ${grouped(report.sessions.total)} sessions · ${grouped(report.prompts.total)} prompts`);
+    for (const tool of TOOLS) {
+      const tokens = report.tokens.byTool[tool];
+      if (!tokens && !report.prompts.byTool[tool])
+        continue;
+      lines.push(`  ${TOOL_NAMES[tool].padEnd(12)} ${compact2(tokens).padStart(7)}  ${source_default.dim(range(report.coverage[tool]))}`);
+    }
+    const top = report.tokens.topModels[0];
+    if (top)
+      lines.push(source_default.dim(`  Top model ${top.model} (${compact2(top.tokens)})`));
+  } else {
+    lines.push(source_default.dim("  No Claude Code, Codex or OpenCode history found on this machine."));
+  }
+  rule("Highlights", `${report.activeDays} active days`);
+  if (report.longestStreak) {
+    lines.push(`  Longest streak ${source_default.bold(`${report.longestStreak.days} days`)} ${source_default.dim(`(${shortDate(report.longestStreak.from)} – ${shortDate(report.longestStreak.to)})`)}`);
+  }
+  if (report.prompts.peakHour !== null) {
+    lines.push(`  Most prompts at ${source_default.bold(hourLabel(report.prompts.peakHour))}` + (report.prompts.lateNight ? source_default.dim(` · ${grouped(report.prompts.lateNight)} sent between 00:00 and 05:00`) : ""));
+  }
+  const project = report.projects[0];
+  if (project)
+    lines.push(`  Top project ${source_default.bold(project.name)}`);
+  for (const note of coverageNotes(report))
+    lines.push(source_default.dim(`  ⓘ ${note}`));
+  return lines;
+}
+function esc(text) {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+var TOOL_SLOT = { codex: 1, claude: 2, opencode: 3 };
+function barPath(x, y, w, h) {
+  const r = Math.min(4, w / 2, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+function niceMax(max) {
+  if (max <= 0)
+    return 1;
+  const pow = 10 ** Math.floor(Math.log10(max));
+  for (const step of [1, 2, 2.5, 5, 10])
+    if (step * pow >= max)
+      return step * pow;
+  return 10 * pow;
+}
+function columnChart(values, labels, tips, color, format, width = 640) {
+  const height = 180;
+  const left = 44;
+  const bottom = 22;
+  const top = 18;
+  const plotH = height - bottom - top;
+  const slot = (width - left) / values.length;
+  const barW = Math.max(4, slot - 2);
+  const max = niceMax(Math.max(...values));
+  const peakIndex = values.indexOf(Math.max(...values));
+  const parts = [];
+  for (const tick of [0, 0.5, 1]) {
+    const y = top + plotH - tick * plotH;
+    parts.push(`<line x1="${left}" x2="${width}" y1="${y}" y2="${y}" class="${tick === 0 ? "axis" : "grid"}"/>`);
+    parts.push(`<text x="${left - 6}" y="${y + 4}" class="tick" text-anchor="end">${esc(format(max * tick))}</text>`);
+  }
+  values.forEach((value, i) => {
+    const x = left + i * slot + (slot - barW) / 2;
+    const h = value / max * plotH;
+    const y = top + plotH - h;
+    if (value > 0)
+      parts.push(`<path d="${barPath(x, y, barW, h)}" fill="${color}"/>`);
+    parts.push(`<rect x="${left + i * slot}" y="${top}" width="${slot}" height="${plotH}" class="hit" data-tip="${esc(tips[i])}"/>`);
+    if (labels[i])
+      parts.push(`<text x="${x + barW / 2}" y="${height - 6}" class="tick" text-anchor="middle">${esc(labels[i])}</text>`);
+    if (i === peakIndex && value > 0) {
+      parts.push(`<text x="${x + barW / 2}" y="${y - 5}" class="label" text-anchor="middle">${esc(format(value))}</text>`);
+    }
+  });
+  return `<svg viewBox="0 0 ${width} ${height}" role="img">${parts.join("")}</svg>`;
+}
+function heatmap(report, value, color, tip) {
+  const cell = 11;
+  const gap = 2;
+  const start = new Date(report.year, 0, 1, 12);
+  const offset = (start.getDay() + 6) % 7;
+  const values = [];
+  for (let i = 0;; i++) {
+    const date = new Date(report.year, 0, 1 + i, 12);
+    if (date.getFullYear() !== report.year)
+      break;
+    const day = `${report.year}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    values.push({ day, value: value(day), col: Math.floor((i + offset) / 7), row: (i + offset) % 7 });
+  }
+  const nonZero = values.map((v) => v.value).filter((v) => v > 0).sort((a, b) => a - b);
+  const q = [0.25, 0.5, 0.75].map((p) => nonZero[Math.floor(p * (nonZero.length - 1))] ?? 0);
+  const level = (v) => v <= 0 ? 0 : v <= q[0] ? 1 : v <= q[1] ? 2 : v <= q[2] ? 3 : 4;
+  const opacity = [0, 0.3, 0.5, 0.75, 1];
+  const left = 26;
+  const topPad = 16;
+  const cols = Math.max(...values.map((v) => v.col)) + 1;
+  const parts = [];
+  for (let m = 0;m < 12; m++) {
+    const first = values.find((v) => Number(v.day.slice(5, 7)) === m + 1);
+    if (first)
+      parts.push(`<text x="${left + first.col * (cell + gap)}" y="10" class="tick">${MONTHS[m]}</text>`);
+  }
+  ["Mon", "", "Wed", "", "Fri", "", ""].forEach((label, row) => {
+    if (label)
+      parts.push(`<text x="0" y="${topPad + row * (cell + gap) + 9}" class="tick">${label}</text>`);
+  });
+  for (const v of values) {
+    const lvl = level(v.value);
+    const x = left + v.col * (cell + gap);
+    const y = topPad + v.row * (cell + gap);
+    const fill = lvl === 0 ? `class="empty"` : `fill="${color}" fill-opacity="${opacity[lvl]}"`;
+    parts.push(`<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2" ${fill} data-tip="${esc(tip(v.day))}"/>`);
+  }
+  const width = left + cols * (cell + gap);
+  const height = topPad + 7 * (cell + gap);
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" class="heatmap">${parts.join("")}</svg>`;
+}
+function hbars(items, format) {
+  const max = Math.max(1, ...items.map((i) => i.value));
+  return `<div class="hbars">${items.map((item) => `
+    <div class="hbar" data-tip="${esc(`${item.label}: ${format(item.value)}`)}">
+      <span class="hbar-label">${esc(item.label)}${item.note ? ` <span class="muted">${esc(item.note)}</span>` : ""}</span>
+      <span class="hbar-track"><span class="hbar-fill" style="width:${Math.max(0.5, item.value / max * 100).toFixed(2)}%;background:${item.color}"></span></span>
+      <span class="hbar-value">${esc(format(item.value))}</span>
+    </div>`).join("")}</div>`;
+}
+function stat14(value, label, sub = "") {
+  return `<div class="stat"><div class="stat-value">${esc(value)}</div><div class="stat-label">${esc(label)}</div>${sub ? `<div class="stat-sub">${esc(sub)}</div>` : ""}</div>`;
+}
+function renderHtml(report) {
+  const ai = aiWindow(report);
+  const toolsWithData = TOOLS.filter((t) => report.tokens.byTool[t] > 0 || report.prompts.byTool[t] > 0);
+  const day = (d) => report.days[d];
+  const series = (tool) => `var(--series-${TOOL_SLOT[tool]})`;
+  const hero = [
+    stat14(`+${compact2(report.code.added)}`, "lines of code", `${grouped(report.code.commits)} commits · ${report.code.repos} repos`),
+    stat14(compact2(report.tokens.total), "tokens", range(ai)),
+    stat14(String(report.activeDays), "active days", report.longestStreak ? `longest streak ${report.longestStreak.days} days` : ""),
+    stat14(grouped(report.prompts.total), "prompts", `${grouped(report.sessions.total)} sessions`)
+  ].join("");
+  const codeHeat = heatmap(report, (d) => day(d)?.added ?? 0, "var(--series-1)", (d) => `${shortDate(d)}: +${grouped(day(d)?.added ?? 0)} lines, ${day(d)?.commits ?? 0} commits`);
+  const tokenHeat = heatmap(report, (d) => day(d)?.tokens ?? 0, "var(--series-2)", (d) => `${shortDate(d)}: ${compact2(day(d)?.tokens ?? 0)} tokens, ${day(d)?.prompts ?? 0} prompts`);
+  const codeMonths = columnChart(report.code.byMonth.map((m) => m.added), MONTHS, report.code.byMonth.map((m, i) => `${MONTHS[i]}: +${grouped(m.added)} / -${grouped(m.deleted)} lines, ${grouped(m.commits)} commits`), "var(--series-1)", compact2);
+  const promptHours = columnChart(report.prompts.byHour, report.prompts.byHour.map((_, h) => h % 3 === 0 ? String(h).padStart(2, "0") : ""), report.prompts.byHour.map((n, h) => `${hourLabel(h)}–${String(h).padStart(2, "0")}:59: ${grouped(n)} prompts`), "var(--series-2)", compact2, 400);
+  const commitHours = columnChart(report.code.byHour, report.code.byHour.map((_, h) => h % 3 === 0 ? String(h).padStart(2, "0") : ""), report.code.byHour.map((n, h) => `${hourLabel(h)}–${String(h).padStart(2, "0")}:59: ${grouped(n)} commits`), "var(--series-1)", compact2, 400);
+  const toolBars = hbars(toolsWithData.map((tool) => ({
+    label: TOOL_NAMES[tool],
+    value: report.tokens.byTool[tool],
+    color: series(tool)
+  })), compact2);
+  const modelBars = hbars(report.tokens.topModels.map((m) => ({
+    label: m.model,
+    value: m.tokens,
+    color: series(m.tool)
+  })), compact2);
+  const legend = toolsWithData.length > 1 ? `<div class="legend">${toolsWithData.map((t) => `<span><i style="background:${series(t)}"></i>${TOOL_NAMES[t]}</span>`).join("")}</div>` : "";
+  const projectRows = report.projects.map((p) => `<tr><td>${esc(p.name)}</td><td>${compact2(p.tokens)}</td><td>${grouped(p.commits)}</td><td>+${grouped(p.added)}</td></tr>`).join("");
+  const monthRows = MONTHS.map((m, i) => `<tr><td>${m}</td><td>${grouped(report.code.byMonth[i].commits)}</td><td>+${grouped(report.code.byMonth[i].added)}</td><td>-${grouped(report.code.byMonth[i].deleted)}</td><td>${compact2(report.tokens.byMonth[i])}</td></tr>`).join("");
+  const notes = coverageNotes(report);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claudex Wrapped ${report.year}</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 40px 20px 60px; }
+h1 { font-size: 34px; margin: 0 0 4px; letter-spacing: -0.02em; }
+h2 { font-size: 17px; margin: 0 0 2px; }
+.sub, .muted, .stat-sub, .card-sub { color: var(--ink-2); }
+.card-sub { font-size: 13px; margin-bottom: 14px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 28px 0 12px; }
+.stat, .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 14px; }
+.stat { padding: 18px 20px; }
+.stat-value { font-size: 38px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.stat-label { font-weight: 600; margin-top: 4px; }
+.stat-sub { font-size: 13px; }
+.notes { font-size: 13px; color: var(--ink-2); margin: 0 0 20px; padding-left: 18px; }
+.card { padding: 20px 22px; margin-top: 14px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.grid2 .card { margin-top: 0; }
+.row { margin-top: 14px; }
+svg { width: 100%; height: auto; display: block; overflow: visible; }
+svg .grid { stroke: var(--grid); stroke-width: 1; }
+svg .axis { stroke: var(--axis); stroke-width: 1; }
+svg .tick { fill: var(--ink-2); font-size: 10px; font-variant-numeric: tabular-nums; }
+svg .label { fill: var(--ink); font-size: 11px; font-weight: 600; }
+svg .hit { fill: transparent; }
+svg .empty { fill: var(--grid); }
+svg [data-tip]:hover { stroke: var(--ink); stroke-width: 1; }
+svg .hit:hover { stroke: none; fill: var(--ink); fill-opacity: 0.04; }
+.heatmap { max-width: 720px; }
+.hbars { display: grid; gap: 8px; }
+.hbar { display: grid; grid-template-columns: minmax(130px, 42%) 1fr 56px; align-items: center; gap: 10px; font-size: 14px; }
+.hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-label .muted { font-size: 12px; }
+.hbar-track { height: 12px; }
+.hbar-fill { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.hbar-value { text-align: right; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--ink-2); font-weight: 600; }
+details summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
+footer { margin-top: 28px; text-align: center; color: var(--ink-2); font-size: 14px; }
+code { background: var(--surface); border: 1px solid var(--ring); border-radius: 6px; padding: 2px 6px; }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 12px; padding: 5px 8px; border-radius: 6px; opacity: 0; transition: opacity .08s; white-space: nowrap; z-index: 9; }
+</style>
+</head>
+<body>
+<main>
+<h1>Claudex Wrapped ${report.year}</h1>
+<div class="sub">Your year in code and AI agents · generated ${esc(shortDate(report.generatedAt.slice(0, 10)))}</div>
+
+<section class="stats">${hero}</section>
+${notes.length ? `<ul class="notes">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+
+<section class="card">
+  <h2>Code you committed</h2>
+  <div class="card-sub">Lines added per day in source files, from git · ${esc(range(report.coverage.git))}</div>
+  ${codeHeat}
+</section>
+
+<section class="card">
+  <h2>Tokens</h2>
+  <div class="card-sub">Tokens per day across your AI tools, from their local history · ${esc(range(ai))}</div>
+  ${tokenHeat}
+</section>
+
+<section class="card">
+  <h2>Lines added by month</h2>
+  <div class="card-sub">Source files only. Generated output, single files over 2,000 lines and bulk commits over 10,000 lines are left out</div>
+  ${codeMonths}
+</section>
+
+<div class="grid2 row">
+  <section class="card">
+    <h2>Tokens by tool</h2>
+    <div class="card-sub">Input, output and cache, as each tool records them</div>
+    ${toolBars || `<div class="muted">No AI tool history found.</div>`}
+  </section>
+  <section class="card">
+    <h2>Top models</h2>
+    <div class="card-sub">By tokens</div>
+    ${legend}
+    ${modelBars || `<div class="muted">No AI tool history found.</div>`}
+  </section>
+</div>
+
+<div class="grid2 row">
+  <section class="card">
+    <h2>When you prompt</h2>
+    <div class="card-sub">Prompts by hour of day${report.prompts.peakHour !== null ? ` · busiest ${hourLabel(report.prompts.peakHour)}` : ""}</div>
+    ${promptHours}
+  </section>
+  <section class="card">
+    <h2>When you commit</h2>
+    <div class="card-sub">Commits by hour of day</div>
+    ${commitHours}
+  </section>
+</div>
+
+<section class="card">
+  <h2>Top projects</h2>
+  <div class="card-sub">By tokens, then lines added</div>
+  <table><thead><tr><th>Project</th><th>Tokens</th><th>Commits</th><th>Lines added</th></tr></thead><tbody>${projectRows}</tbody></table>
+</section>
+
+<section class="card">
+  <details>
+    <summary>Monthly data table</summary>
+    <table><thead><tr><th>Month</th><th>Commits</th><th>Added</th><th>Deleted</th><th>Tokens</th></tr></thead><tbody>${monthRows}</tbody></table>
+  </details>
+</section>
+
+<footer>Made with claudex-switch · get yours with <code>${PROMO_COMMAND}</code></footer>
+</main>
+<div id="tip"></div>
+<script>
+(() => {
+  const tip = document.getElementById("tip");
+  document.addEventListener("mousemove", (e) => {
+    const target = e.target.closest && e.target.closest("[data-tip]");
+    if (!target) { tip.style.opacity = 0; return; }
+    tip.textContent = target.getAttribute("data-tip");
+    const x = Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 8);
+    tip.style.left = x + "px";
+    tip.style.top = (e.clientY + 14) + "px";
+    tip.style.opacity = 1;
+  });
+})();
+</script>
+</body>
+</html>
+`;
+}
+
+// src/commands/wrapped.ts
+var WRAPPED_USAGE = "wrapped [--year <yyyy>] [--scan <dir>] [--out <file.html>] [--no-open] [--json]";
+function parseWrappedArgs(args, now = new Date) {
+  const options = { year: now.getFullYear(), open: true, json: false, scan: [] };
+  for (let i = 0;i < args.length; i++) {
+    const arg = args[i];
+    const value = () => {
+      const next = args[++i];
+      if (!next || next.startsWith("-"))
+        throw new Error(`${arg} needs a value.`);
+      return next;
+    };
+    if (arg === "--no-open")
+      options.open = false;
+    else if (arg === "--json")
+      options.json = true;
+    else if (arg === "--year") {
+      const year = Number(value());
+      if (!Number.isInteger(year) || year < 2000 || year > now.getFullYear()) {
+        throw new Error(`--year needs a year between 2000 and ${now.getFullYear()}.`);
+      }
+      options.year = year;
+    } else if (arg === "--out" || arg === "-o")
+      options.out = resolve4(value());
+    else if (arg === "--scan")
+      options.scan.push(resolve4(value()));
+    else
+      throw new Error(`Unknown option: ${arg}`);
+  }
+  return options;
+}
+var SKIP_DIRS = new Set(["node_modules", ".venv", "venv", "vendor", "dist", "build", "Library", ".Trash"]);
+async function findRepos(root, depth = 3) {
+  const entries = await readdir15(root, { withFileTypes: true }).catch(() => []);
+  if (entries.some((e) => e.name === ".git"))
+    return [root];
+  if (depth === 0)
+    return [];
+  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join32(root, e.name), depth - 1)));
+  return nested.flat();
+}
+async function wrapped(args = []) {
+  let options;
+  try {
+    options = parseWrappedArgs(args);
+  } catch (err) {
+    blank();
+    error(err instanceof Error ? err.message : String(err));
+    hint(`Usage: ${source_default.cyan(`claudex-switch ${WRAPPED_USAGE}`)}`);
+    blank();
+    process.exit(1);
+  }
+  const progress = (message) => process.stderr.write(source_default.dim(`  ${message}…
+`));
+  const extraDirs = (await Promise.all(options.scan.map((dir) => findRepos(dir)))).flat();
+  const data = await collectWrappedData(options.year, { progress, extraDirs });
+  const report = analyzeWrapped(data);
+  if (options.json) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}
+`);
+    return;
+  }
+  const out = options.out ?? join32(tmpdir5(), `claudex-wrapped-${options.year}.html`);
+  await writeFile13(out, renderHtml(report));
+  for (const line of renderTerminal(report))
+    console.log(line);
+  blank();
+  if (!options.scan.length) {
+    hint(`Counted the repos your AI tools worked in. Add ${source_default.cyan("--scan <dir>")} to include every repo under a folder.`);
+  }
+  hint(`Report: ${source_default.cyan(out)}`);
+  if (options.open && !openExternalUrl(pathToFileURL(out).href)) {
+    hint("Could not open a browser automatically — open the file above.");
+  }
+  blank();
+}
+
 // src/index.ts
 var HELP = `
   ${source_default.bold("claudex-switch")} — Manage Claude Code, Codex, and OpenCode accounts
@@ -24135,6 +25083,7 @@ var HELP = `
     claudex-switch doctor <alias> [--live] [--restart] [--binary <path>]  Check or update this account's local provider proxy (Antigravity / WorkBuddy / Cursor)
     claudex-switch webconfig [--port <n>] [--no-open]  Open the local config UI
     claudex-switch current             Show active accounts
+    claudex-switch wrapped [--year <yyyy>] [--scan <dir>] [--out <file>] [--no-open] [--json]  Your year in code and AI tokens (also: npx claudex-wrapped)
     claudex-switch import              Import existing accounts
     claudex-switch update              Upgrade to the latest release
     claudex-switch sync-check [--apply] [--json] [--health]  Compare agent CLIs and model aliases with what was published
@@ -24158,18 +25107,18 @@ function isHelpCommand(command) {
 function isRepoLocalEntrypoint(scriptPath) {
   if (!scriptPath)
     return false;
-  const entry = resolve4(scriptPath);
-  const entryName = basename5(entry);
-  const parentName = basename5(dirname12(entry));
+  const entry = resolve5(scriptPath);
+  const entryName = basename7(entry);
+  const parentName = basename7(dirname13(entry));
   let root = null;
   if (parentName === "src" && entryName === "index.ts") {
-    root = dirname12(dirname12(entry));
+    root = dirname13(dirname13(entry));
   } else if (parentName === "dist" && (entryName === "claudex-switch.js" || entryName === "claudex-switch")) {
-    root = dirname12(dirname12(entry));
+    root = dirname13(dirname13(entry));
   }
   if (!root)
     return false;
-  const packageFile = join30(root, "package.json");
+  const packageFile = join33(root, "package.json");
   if (!existsSync2(packageFile))
     return false;
   try {
@@ -24187,6 +25136,8 @@ function enforceRepoLocalHomeSafety(command, machineReadable = false) {
   if (!isRepoLocalEntrypoint(process.argv[1]))
     return;
   if (isVersionCommand(command) || isHelpCommand(command))
+    return;
+  if (command === "wrapped")
     return;
   if (machineReadable) {
     console.error("Refusing to run repo-local claudex-switch against your real HOME. Set CLAUDEX_TEST_HOME for an isolated inventory.");
@@ -24276,7 +25227,7 @@ async function main() {
     return;
   }
   const shortcutIndex = command === "use" ? 1 : 0;
-  if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "sync-check", "current"].includes(command)) && args[shortcutIndex] === "cc") {
+  if ((command === "use" || command && !["add", "model", "rename", "remove", "rm", "purge", "refresh", "doctor", "list", "ls", "webconfig", "import", "update", "sync-check", "current", "wrapped"].includes(command)) && args[shortcutIndex] === "cc") {
     args.splice(shortcutIndex, 1, "--run", "--cliproxy", "claudecode");
   }
   try {
@@ -24414,6 +25365,9 @@ async function main() {
         break;
       case "current":
         await current2();
+        break;
+      case "wrapped":
+        await wrapped(args);
         break;
       case "refresh":
         if (!args[0] || !(args.length === 1 || args.length === 3 && args[1] === "--cliproxy" && args[2] === "claudecode")) {

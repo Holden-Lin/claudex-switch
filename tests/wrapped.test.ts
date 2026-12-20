@@ -1,0 +1,276 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { execFileSync } from "child_process";
+import { mkdir, readFile, writeFile } from "fs/promises";
+import { dirname, join } from "path";
+import { findRepos, parseWrappedArgs, wrapped } from "../src/commands/wrapped";
+import { dedupeCommits, repoNameFromUrl, scanCommittedLines } from "../src/lib/git-lines";
+import { analyzeWrapped, localDay, modelName, type WrappedReport } from "../src/lib/wrapped/analyze";
+import { collectWrappedData } from "../src/lib/wrapped/collect";
+import { coverageNotes, renderHtml, renderTerminal } from "../src/lib/wrapped/render";
+import { OPENCODE_GLOBAL_DATA_DIR } from "../src/lib/paths";
+import { resetTestHome, TEST_HOME } from "./helpers";
+
+const at = (month: number, day: number, hour = 12) => new Date(2026, month - 1, day, hour).getTime();
+const iso = (ms: number) => new Date(ms).toISOString();
+const secs = (ms: number) => Math.floor(ms / 1000);
+const REPO = () => join(TEST_HOME, "work", "repo");
+const REPO2 = () => join(TEST_HOME, "work", "other");
+const UUID1 = "01a2935d-08e5-7f31-a146-33515748d256";
+const UUID9 = "01a2935d-08e5-7f31-a146-999999999999";
+
+async function writeLines(path: string, records: unknown[]): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, records.map((r) => JSON.stringify(r)).join("\n") + "\n");
+}
+
+function git(cwd: string, args: string[], env: Record<string, string> = {}): string {
+  return execFileSync("git", args, { cwd, encoding: "utf-8", env: { ...process.env, ...env } });
+}
+
+async function commit(
+  repo: string,
+  files: Record<string, number>,
+  when: number,
+  subject = "c",
+  email = "me@example.com",
+): Promise<void> {
+  for (const [path, lines] of Object.entries(files)) {
+    await mkdir(dirname(join(repo, path)), { recursive: true });
+    await writeFile(join(repo, path), Array.from({ length: lines }, (_, i) => `${subject} ${i}`).join("\n") + "\n");
+  }
+  git(repo, ["add", "-A"]);
+  const date = iso(when);
+  git(repo, ["-c", `user.email=${email}`, "-c", "user.name=T", "commit", "-qm", subject], {
+    GIT_AUTHOR_DATE: date,
+    GIT_COMMITTER_DATE: date,
+  });
+}
+
+async function initRepo(repo: string): Promise<void> {
+  await mkdir(repo, { recursive: true });
+  git(repo, ["init", "-q", "-b", "main"]);
+  git(repo, ["config", "user.email", "me@example.com"]);
+}
+
+async function writeGitFixtures(): Promise<void> {
+  await initRepo(REPO());
+  await commit(REPO(), { "src/old.py": 5 }, new Date(2025, 11, 20).getTime(), "last year");
+  await commit(REPO(), { "src/a.py": 10, "output/gen.py": 500, "notes.json": 300 }, at(6, 15), "a");
+  await commit(REPO(), { "src/big.py": 2500 }, at(6, 14), "one huge file");
+  await commit(REPO(), Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`src/bulk${i}.py`, 1900])), at(6, 13), "bulk import");
+  await commit(REPO(), { "src/theirs.ts": 7 }, at(6, 15), "not mine", "other@example.com");
+
+  // A change on a feature branch, then copied onto main: counted once.
+  git(REPO(), ["checkout", "-q", "-b", "feature"]);
+  await commit(REPO(), { "src/c.go": 4 }, at(6, 14, 22), "copy me");
+  git(REPO(), ["checkout", "-q", "main"]);
+  git(REPO(), ["-c", "user.email=me@example.com", "-c", "user.name=T", "cherry-pick", "feature"]);
+
+  // Kept only under a backup ref: not counted.
+  git(REPO(), ["checkout", "-q", "-b", "scratch"]);
+  await commit(REPO(), { "src/attic.py": 50 }, at(6, 14), "backup only");
+  git(REPO(), ["update-ref", "refs/attic/old", "scratch"]);
+  git(REPO(), ["checkout", "-q", "main"]);
+  git(REPO(), ["branch", "-q", "-D", "scratch"]);
+
+  // A second repo, known only from Claude Code's project list.
+  await initRepo(REPO2());
+  await commit(REPO2(), { "lib/x.rs": 3 }, at(6, 15, 9), "other repo");
+}
+
+async function writeToolFixtures(): Promise<void> {
+  const usage = { input_tokens: 1, output_tokens: 2, cache_creation_input_tokens: 3, cache_read_input_tokens: 4 };
+  // One assistant message split over two lines, plus one from last year.
+  await writeLines(join(TEST_HOME, ".claude", "projects", "-work-repo", "s1.jsonl"), [
+    { type: "assistant", timestamp: iso(at(6, 15)), cwd: join(REPO(), "src"), sessionId: "sess-a", requestId: "r1", message: { id: "m1", model: "claude-opus-5-5-20260101", usage } },
+    { type: "assistant", timestamp: iso(at(6, 15)), cwd: join(REPO(), "src"), sessionId: "sess-a", requestId: "r1", message: { id: "m1", model: "claude-opus-5-5-20260101", usage } },
+    { type: "assistant", timestamp: iso(new Date(2025, 5, 1).getTime()), cwd: REPO(), sessionId: "sess-a", requestId: "r0", message: { id: "m0", usage } },
+  ]);
+  // A profile's session in a folder that no longer exists.
+  await writeLines(join(TEST_HOME, ".claude-profiles", "p1", "config", "projects", "-gone", "s2.jsonl"), [
+    { type: "assistant", timestamp: iso(at(6, 14)), cwd: "/gone/worktree", sessionId: "sess-b", requestId: "r2", message: { id: "m2", model: "claude-sonnet-5-5", usage: { input_tokens: 5 } } },
+  ]);
+  await writeLines(join(TEST_HOME, ".claude", "history.jsonl"), [
+    { display: "hi", timestamp: at(6, 15, 2), project: REPO() },
+    { display: "again", timestamp: at(6, 15, 11), project: REPO() },
+    { display: "old", timestamp: new Date(2025, 0, 2).getTime(), project: REPO() },
+  ]);
+  await writeFile(join(TEST_HOME, ".claude.json"), JSON.stringify({ projects: { [REPO2()]: {} } }));
+
+  // Codex: the thread database, a rollout it already covers, and one it lacks.
+  const codex = join(TEST_HOME, ".codex");
+  await mkdir(codex, { recursive: true });
+  const db = new Database(join(codex, "state_5.sqlite"));
+  db.exec("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, cwd TEXT, model TEXT, tokens_used INTEGER, source TEXT, git_origin_url TEXT)");
+  const insert = db.prepare("INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  insert.run(UUID1, "/elsewhere/rollout.jsonl", secs(at(6, 15)), REPO(), "gpt-x", 100, "cli", null);
+  insert.run("helper", null, secs(at(6, 15)), REPO(), "gpt-x", 50, '{"subagent":"review"}', null);
+  insert.run("t3", null, secs(at(6, 14)), "/gone/pa-worktree", "gpt-x", 30, "cli", "git@github.com:me/renamed.git");
+  insert.run("t-old", null, secs(new Date(2025, 3, 1).getTime()), REPO(), "gpt-x", 1000, "cli", null);
+  db.close();
+  const tokenCount = (when: number, total: number) => ({
+    timestamp: iso(when), type: "event_msg",
+    payload: { type: "token_count", info: { total_token_usage: { total_tokens: total } } },
+  });
+  await writeLines(join(codex, "sessions", "2026", "06", "15", `rollout-2026-06-15T12-00-00-${UUID1}.jsonl`), [
+    { timestamp: iso(at(6, 15)), type: "session_meta", payload: { id: UUID1, cwd: REPO() } },
+    tokenCount(at(6, 15), 999),
+  ]);
+  await writeLines(join(codex, "sessions", "2026", "06", "14", `rollout-2026-06-14T12-00-00-${UUID9}.jsonl`), [
+    { timestamp: iso(at(6, 14)), type: "session_meta", payload: { id: UUID9, cwd: REPO() } },
+    { timestamp: iso(at(6, 14)), type: "turn_context", payload: { model: "gpt-y" } },
+    tokenCount(at(6, 14), 20),
+    tokenCount(at(6, 14), 20),
+    tokenCount(at(6, 14), 70),
+  ]);
+  await writeLines(join(codex, "history.jsonl"), [{ session_id: UUID1, ts: secs(at(6, 15, 10)), text: "go" }]);
+
+  // OpenCode: one prompt and one answer.
+  const dbFile = join(OPENCODE_GLOBAL_DATA_DIR(), "opencode.db");
+  await mkdir(dirname(dbFile), { recursive: true });
+  const oc = new Database(dbFile);
+  oc.exec("CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, time_created INTEGER, data TEXT)");
+  oc.exec("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, time_updated INTEGER)");
+  const tokens = { input: 10, output: 20, reasoning: 30, cache: { read: 40, write: 50 } };
+  const message = oc.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?, ?)");
+  message.run("a1", "s1", "assistant", at(6, 13), JSON.stringify({ tokens, model: { id: "x/<b>bold", providerID: "x" } }));
+  message.run("u1", "s1", "user", at(6, 13, 23), JSON.stringify({}));
+  oc.prepare("INSERT INTO session_v2 VALUES (?, ?, ?)").run("s1", REPO(), at(6, 13));
+  oc.close();
+}
+
+describe("committed lines", () => {
+  beforeEach(async () => {
+    await resetTestHome();
+    await writeGitFixtures();
+  });
+
+  test("counts branch commits once, skipping backup refs, other authors, huge files and bulk commits", async () => {
+    const changes = await scanCommittedLines(REPO(), new Date(2026, 0, 1).getTime());
+    const kept = dedupeCommits([changes!]);
+    const bySubjectLines = kept.map((c) => [c.day, c.added]).sort();
+    // a (10, generated + JSON skipped), one huge file (0), bulk import (0), copy me (4, once).
+    expect(bySubjectLines).toEqual([["2026-06-13", 0], ["2026-06-14", 0], ["2026-06-14", 4], ["2026-06-15", 10]]);
+    expect(kept.find((c) => c.added === 4)!.hour).toBe(22);
+  });
+
+  test("names repos after their origin", () => {
+    expect(repoNameFromUrl("git@github.com:me/renamed.git")).toBe("renamed");
+    expect(repoNameFromUrl("https://github.com/me/thing/")).toBe("thing");
+  });
+
+  test("finds repos under a folder without descending into them", async () => {
+    await mkdir(join(REPO(), "nested", ".git"), { recursive: true });
+    expect((await findRepos(join(TEST_HOME, "work"))).sort()).toEqual([REPO2(), REPO()].sort());
+  });
+});
+
+describe("wrapped report", () => {
+  let report: WrappedReport;
+
+  beforeEach(async () => {
+    await resetTestHome();
+    await writeGitFixtures();
+    await writeToolFixtures();
+    const cwd = spyOn(process, "cwd").mockReturnValue(TEST_HOME);
+    try {
+      report = analyzeWrapped(await collectWrappedData(2026), at(12, 20));
+    } finally {
+      cwd.mockRestore();
+    }
+  });
+
+  test("sums each tool's tokens once, from the Codex database first", () => {
+    // Claude 10 (deduplicated) + 5; Codex 100 + 50 + 30 (database) + 70 (rollout it lacks); OpenCode 150.
+    expect(report.tokens.byTool).toEqual({ claude: 15, codex: 250, opencode: 150 });
+    expect(report.tokens.total).toBe(415);
+    // Codex helper runs are not sessions of their own.
+    expect(report.sessions.byTool).toEqual({ claude: 2, codex: 3, opencode: 1 });
+    expect(report.tokens.topModels[0]).toEqual({ model: "gpt-x", tool: "codex", tokens: 180 });
+    expect(report.tokens.topModels.map((m) => m.model)).toContain("claude-opus-5-5");
+  });
+
+  test("counts prompts from each tool's history", () => {
+    expect(report.prompts.byTool).toEqual({ claude: 2, codex: 1, opencode: 1 });
+    expect(report.prompts.lateNight).toBe(1);
+    expect(report.prompts.byHour[23]).toBe(1);
+  });
+
+  test("counts code in every repo the tools worked in", () => {
+    expect(report.code).toMatchObject({ commits: 5, added: 17, repos: 2 });
+    expect(report.code.byMonth[5]).toEqual({ commits: 5, added: 17, deleted: 0 });
+    expect(report.coverage.git).toMatchObject({ from: "2026-06-13", to: "2026-06-15", repos: 2 });
+  });
+
+  test("attributes tokens to repos, naming gone folders by their Codex origin", () => {
+    const projects = Object.fromEntries(report.projects.map((p) => [p.name, p]));
+    expect(projects.repo).toEqual({ name: "repo", tokens: 380, commits: 4, added: 14 });
+    expect(projects.other).toEqual({ name: "other", tokens: 0, commits: 1, added: 3 });
+    expect(projects.renamed!.tokens).toBe(30);
+    expect(projects.worktree).toBeUndefined();
+  });
+
+  test("finds the active days, streak and peaks", () => {
+    expect(report.activeDays).toBe(3);
+    expect(report.longestStreak).toEqual({ days: 3, from: "2026-06-13", to: "2026-06-15" });
+    expect(report.tokens.peakDay!.day).toBe("2026-06-15");
+    expect(report.code.peakDay).toEqual({ day: "2026-06-15", added: 13 });
+  });
+
+  test("says where each tool's history starts", () => {
+    expect(report.coverage.claude).toEqual({ from: "2026-06-14", to: "2026-06-15", days: 2 });
+    const notes = coverageNotes(report);
+    expect(notes[0]).toContain("30 days");
+    expect(notes.join(" ")).toContain("Codex history on this machine starts Jun 14");
+  });
+
+  test("renders a self-contained page with every figure and escaped names", () => {
+    const html = renderHtml(report);
+    expect(html).toContain("Claudex Wrapped 2026");
+    expect(html).toContain("&lt;b&gt;bold");
+    expect(html).not.toContain("<b>bold");
+    expect(html).not.toMatch(/<(script|link|img)[^>]+(src|href)=/);
+    expect(html).toContain("npx claudex-wrapped");
+    const terminal = renderTerminal(report).join("\n");
+    expect(terminal).toContain("+17 -0 lines · 5 commits · 2 repos");
+    expect(terminal).toContain("415 tokens · 6 sessions · 4 prompts");
+    expect(terminal).toContain("Longest streak 3 days");
+  });
+});
+
+describe("wrapped command", () => {
+  afterEach(() => {
+    process.exitCode = 0;
+  });
+
+  test("parses its options", () => {
+    const now = new Date(2026, 11, 20);
+    expect(parseWrappedArgs([], now)).toEqual({ year: 2026, open: true, json: false, scan: [] });
+    expect(parseWrappedArgs(["--year", "2025", "--no-open", "--json", "--scan", "/tmp/x", "--out", "/tmp/r.html"], now))
+      .toEqual({ year: 2025, open: false, json: true, scan: ["/tmp/x"], out: "/tmp/r.html" });
+    expect(() => parseWrappedArgs(["--year", "2027"], now)).toThrow("--year");
+    expect(() => parseWrappedArgs(["--bogus"], now)).toThrow("Unknown option");
+  });
+
+  test("writes the report and prints the summary", async () => {
+    await resetTestHome();
+    const out = join(TEST_HOME, "report.html");
+    const logs: string[] = [];
+    const log = spyOn(console, "log").mockImplementation((...args) => void logs.push(args.join(" ")));
+    const err = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await wrapped(["--no-open", "--out", out, "--year", "2026"]);
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+    }
+    expect(await readFile(out, "utf-8")).toContain("<!DOCTYPE html>");
+    expect(logs.join("\n")).toContain("Claudex Wrapped 2026");
+  });
+});
+
+test("local helpers", () => {
+  expect(modelName("claude-opus-5-5-20260101")).toBe("claude-opus-5-5");
+  expect(localDay(at(6, 15, 0))).toBe("2026-06-15");
+});

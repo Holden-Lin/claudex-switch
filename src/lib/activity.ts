@@ -1,8 +1,6 @@
 import chalk from "chalk";
-import { execFile } from "child_process";
-import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from "fs/promises";
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "fs/promises";
 import { join } from "path";
-import { promisify } from "util";
 import {
   ACTIVITY_CACHE_FILE,
   CLAUDE_DIR,
@@ -13,6 +11,8 @@ import {
   openCodeProfileV2DatabaseFile,
 } from "./paths";
 import { formatAge } from "./usage-cache";
+import { recentJsonlFiles } from "./jsonl-files";
+import { dedupeCommits, resolveRepos, scanCommittedLines, type CommittedChange } from "./git-lines";
 import { nativeOpenCodeDatabaseFile, queryRows } from "../providers/opencode/native";
 
 // The trend under `list`: tokens read from local Claude Code / Codex / OpenCode
@@ -25,9 +25,6 @@ export const ACTIVITY_DAYS = 30;
 const REFRESH_INTERVAL_MS = 10 * 60_000;
 // A refresher killed mid-scan must not block the next one for long.
 const STALE_START_MS = 2 * 60_000;
-const GIT_TIMEOUT_MS = 30_000;
-
-const execFileAsync = promisify(execFile);
 
 export interface ActivityDay {
   tokens: number;
@@ -42,19 +39,6 @@ export interface ActivityCache {
   repos: number;
   days: Record<string, ActivityDay>;
 }
-
-// Git pathspecs: only source files are diffed. Letting git skip large JSON /
-// HTML / data files is what keeps `git log --numstat` fast (9s → 0.6s on a
-// repo with committed agent journals).
-const CODE_EXTENSIONS = [
-  "py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "rs", "sh", "swift", "java", "kt",
-  "c", "cc", "cpp", "h", "hpp", "cs", "rb", "php", "lua", "sql", "css", "scss", "vue",
-  "svelte", "dart", "zig",
-];
-// Source-looking files that machines write: build output, vendored code, and
-// agent / script output directories.
-const GENERATED_PATH =
-  /(\.min\.(js|css)$|(^|\/)(node_modules|dist|build|vendor|\.venv|output|outputs|data|state|journals|logs|fixtures|snapshots|generated)\/)/;
 
 export function emptyActivityCache(): ActivityCache {
   return { version: 1, startedAt: null, finishedAt: null, repos: 0, days: {} };
@@ -130,37 +114,6 @@ export async function computeActivity(now: number): Promise<Pick<ActivityCache, 
 }
 
 type AddTokens = (ms: number, tokens: number) => void;
-
-async function recentJsonlFiles(roots: string[], since: number): Promise<string[]> {
-  const files = new Set<string>();
-  const seenDirs = new Set<string>();
-  const walk = async (dir: string): Promise<void> => {
-    let real: string;
-    try {
-      real = await realpath(dir);
-    } catch {
-      return;
-    }
-    // Profiles commonly symlink their projects dir to ~/.claude/projects.
-    if (seenDirs.has(real)) return;
-    seenDirs.add(real);
-    const entries = await readdir(real, { withFileTypes: true }).catch(() => []);
-    await Promise.all(entries.map(async (entry) => {
-      const path = join(real, entry.name);
-      if (entry.isDirectory() || entry.isSymbolicLink()) {
-        const info = await stat(path).catch(() => null);
-        if (info?.isDirectory()) return walk(path);
-        if (!info || !entry.name.endsWith(".jsonl")) return;
-        if (info.mtimeMs >= since) files.add(await realpath(path));
-      } else if (entry.name.endsWith(".jsonl")) {
-        const info = await stat(path).catch(() => null);
-        if (info && info.mtimeMs >= since) files.add(path);
-      }
-    }));
-  };
-  await Promise.all(roots.map(walk));
-  return [...files];
-}
 
 async function collectClaudeTokens(since: number, addTokens: AddTokens, cwds: Set<string>): Promise<void> {
   const roots = [join(CLAUDE_DIR(), "projects")];
@@ -257,62 +210,21 @@ async function collectOpenCodeTokens(since: number, addTokens: AddTokens, cwds: 
   }
 }
 
-async function git(args: string[]): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("git", args, {
-      maxBuffer: 256 * 1024 * 1024,
-      timeout: GIT_TIMEOUT_MS,
-    });
-    return stdout;
-  } catch {
-    return null;
-  }
-}
-
 /** Adds the user's committed source lines per day; returns the repo count. */
 async function collectCommittedLines(
   cwds: Set<string>,
   since: number,
   days: Record<string, ActivityDay>,
 ): Promise<number> {
-  // Worktrees and subdirectories of one repo share a common git dir.
-  const repos = new Map<string, string>();
-  await Promise.all([...cwds].map(async (cwd) => {
-    if (!(await stat(cwd).catch(() => null))?.isDirectory()) return;
-    const out = await git(["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
-    const [common, top] = out?.trim().split("\n") ?? [];
-    if (common && top && !repos.has(common)) repos.set(common, top);
-  }));
-
-  const seenCommits = new Set<string>();
-  let counted = 0;
-  await Promise.all([...repos.values()].map(async (top) => {
-    const email = (await git(["-C", top, "config", "user.email"]))?.trim();
-    if (!email) return;
-    const out = await git([
-      "-C", top, "log", "--all", "--no-merges", `--since=${new Date(since).toISOString()}`,
-      "--author", `<${email}>`, "--fixed-strings", "--numstat",
-      "--date=format-local:%Y-%m-%d", "--format=@%H %ad", "--",
-      ...CODE_EXTENSIONS.map((ext) => `*.${ext}`),
-    ]);
-    if (out === null) return;
-    counted++;
-    let day: ActivityDay | undefined;
-    for (const line of out.split("\n")) {
-      if (line.startsWith("@")) {
-        const [hash, date] = line.slice(1).split(" ");
-        // The same commit can live in a fork or a copied repo.
-        day = hash && !seenCommits.has(hash) ? days[date ?? ""] : undefined;
-        if (hash) seenCommits.add(hash);
-        continue;
-      }
-      const [added, deleted, path] = line.split("\t");
-      if (!day || path === undefined || added === "-" || GENERATED_PATH.test(path)) continue;
-      day.added += num(Number(added));
-      day.deleted += num(Number(deleted));
-    }
-  }));
-  return counted;
+  const scanned = await Promise.all((await resolveRepos(cwds)).map((top) => scanCommittedLines(top, since)));
+  const perRepo = scanned.filter((changes): changes is CommittedChange[] => changes !== null);
+  for (const change of dedupeCommits(perRepo)) {
+    const day = days[change.day];
+    if (!day) continue;
+    day.added += change.added;
+    day.deleted += change.deleted;
+  }
+  return perRepo.length;
 }
 
 function num(value: unknown): number {

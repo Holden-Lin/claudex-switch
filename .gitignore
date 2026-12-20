@@ -8,3 +8,7 @@ docs/req_changelog.md
 docs/memory/
 CLAUDE.local.md
 .tmp/
+
+# claudex-wrapped npm package: built by `bun run build:wrapped` at publish time
+packages/claudex-wrapped/cli.js
+packages/claudex-wrapped/LICENSE

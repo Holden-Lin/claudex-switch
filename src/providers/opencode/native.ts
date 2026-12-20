@@ -11,6 +11,8 @@ import { fileExists } from "../../lib/fs";
 // create a working alias without hunting for the raw API key first.
 
 const execFileAsync = promisify(execFile);
+// Usage history reads (`wrapped`) return a year of rows; execFile's 1MB default would drop them.
+const QUERY_MAX_BUFFER = 256 * 1024 * 1024;
 
 export type NativeCredentialReadResult =
   | { status: "ok"; credentials: NativeOpenCodeGoCredential[] }
@@ -58,7 +60,7 @@ export async function queryRows(
       "-json",
       dbPath,
       sql,
-    ]);
+    ], { maxBuffer: QUERY_MAX_BUFFER });
     const parsed: unknown = JSON.parse(stdout.trim() || "[]");
     return Array.isArray(parsed) ? (parsed as JsonRecord[]) : null;
   } catch {
@@ -78,7 +80,7 @@ const db = new DatabaseSync(process.argv[1], { readOnly: true });
 try { process.stdout.write(JSON.stringify(db.prepare(process.argv[2]).all())); }
 finally { db.close(); }`,
         dbPath, sql,
-      ]);
+      ], { maxBuffer: QUERY_MAX_BUFFER });
       const parsed: unknown = JSON.parse(stdout.trim() || "[]");
       return Array.isArray(parsed) ? parsed as JsonRecord[] : null;
     } catch {

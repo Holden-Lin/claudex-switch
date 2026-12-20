@@ -59,6 +59,24 @@ jobs:
             gh release create "${GITHUB_REF_NAME}" ./release/*.tar.gz ./release/checksums.txt ./release/claudex-switch.rb --generate-notes
           fi
 
+      - name: Publish claudex-wrapped to npm
+        # Runs once the NPM_TOKEN secret exists (an npm token that can publish
+        # claudex-wrapped); until then releases skip it.
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        if: env.NPM_TOKEN != ''
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cd packages/claudex-wrapped
+          if npm view "claudex-wrapped@${version}" version >/dev/null 2>&1; then
+            echo "claudex-wrapped@${version} is already on npm"
+            exit 0
+          fi
+          npm version "${version}" --no-git-tag-version --allow-same-version
+          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
+          npm publish --access public
+          git checkout -- package.json
+
       - name: Update formula on main
         env:
           GITHUB_TOKEN: ${{ github.token }}

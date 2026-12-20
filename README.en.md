@@ -152,6 +152,17 @@ When an OAuth session expires locally, refresh it in one command without re-addi
 claudex-switch refresh <alias>
 ```
 
+### 5. Your Year in Review (Wrapped)
+One command summarizes this year's code and AI token usage: a summary in the terminal plus a shareable HTML report in your browser. Without claudex-switch installed, run `npx claudex-wrapped`.
+```bash
+claudex-switch wrapped                # or: npx claudex-wrapped
+claudex-switch wrapped --scan ~/code  # also count every git repo under a folder
+```
+
+It only reads what is already on your machine, uploads nothing, and needs no setup:
+- **Code**: source lines you (the repo's `user.email`) committed. Local and remote branches only (backup refs and stashes do not count), a rebased or cherry-picked copy counts once, and generated paths, single files over 2,000 lines and commits over 10,000 lines are left out. By default it covers repos your AI tools worked in or Claude Code opened.
+- **Tokens**: Claude Code, Codex and OpenCode usage, sessions, prompts and top models from each tool's local history. Codex and OpenCode keep everything; Claude Code keeps 30 days of session logs by default, and the report shows the dates each figure covers.
+
 ---
 
 ## 📖 Command Cheat Sheet
@@ -166,6 +177,7 @@ claudex-switch refresh <alias>
 | `claudex-switch import` | - | One-click import from `claude-switch` / `codex-auth` |
 | `claudex-switch refresh <alias>` | - | Re-authenticate in a throw-away login space; cancelling or signing in as another account changes nothing |
 | `claudex-switch webconfig` | - | Open local web UI for batch configuration |
+| `claudex-switch wrapped` | - | Your year in code and AI tokens (without installing: `npx claudex-wrapped`) |
 | `claudex-switch model <alias> <model>` | - | Change default model for an account |
 | `claudex-switch rename <old> <new>` | - | Rename an alias |
 | `claudex-switch remove <alias>` | `rm` | Remove alias only (preserves underlying credentials) |

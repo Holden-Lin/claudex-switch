@@ -12,3 +12,12 @@ describe("dist bundle metadata", () => {
     expect(match?.[1]).toBe(packageJson.version);
   });
 });
+
+describe("claudex-wrapped package metadata", () => {
+  test("is versioned with claudex-switch, so each release publishes the matching report", () => {
+    const wrapped = JSON.parse(readFileSync("./packages/claudex-wrapped/package.json", "utf-8"));
+    expect(wrapped.name).toBe("claudex-wrapped");
+    expect(wrapped.version).toBe(packageJson.version);
+    expect(wrapped.dependencies).toBeUndefined();
+  });
+});

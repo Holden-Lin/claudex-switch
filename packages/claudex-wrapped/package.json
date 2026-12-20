@@ -1,0 +1,24 @@
+{
+  "name": "claudex-wrapped",
+  "version": "1.37.0",
+  "description": "Your year in code and AI tokens: Claude Code, Codex and OpenCode usage plus git, from local history. Run with npx.",
+  "type": "module",
+  "bin": {
+    "claudex-wrapped": "cli.js"
+  },
+  "files": ["cli.js", "LICENSE", "README.md"],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "prepublishOnly": "cd ../.. && bun run build:wrapped"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Holden-Lin/claudex-switch.git",
+    "directory": "packages/claudex-wrapped"
+  },
+  "homepage": "https://github.com/Holden-Lin/claudex-switch",
+  "keywords": ["claude-code", "codex", "opencode", "wrapped", "year-in-review", "tokens", "git-stats"],
+  "license": "SEE LICENSE IN LICENSE"
+}

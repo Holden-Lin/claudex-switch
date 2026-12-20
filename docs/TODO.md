@@ -2,6 +2,10 @@
 
 ## Now
 
+- [x] 2026-12-20：v1.37.0 新增年度总结 `claudex-switch wrapped`，未安装也能 `npx claudex-wrapped`（独立 npm 包，单文件零依赖，Node 18+）。只用新用户本机已有的数据：git 全年代码量、Codex 线程数据库（全部历史）、OpenCode 数据库、Claude Code 会话日志（默认 30 天）与提问历史；报告注明每项覆盖的日期。代码量口径同时用于 `list` 走势：只算本地与远程分支（不算 attic 等备份引用、stash），rebase / cherry-pick 副本按“标题+逐文件行数”去重，单文件一次超 2000 行、单次提交超 1 万行不计。本机实测 19 秒，Node 下 `npm pack` 后经 npx 运行结果一致；全量 780 项测试、类型 / 文档检查与构建通过。
+
+- [ ] 2026-12-20：把 `claudex-wrapped` 发到 npm（名字已确认无人占用；npm 上的 `claudex-switch` 属于他人，不能用）。做法二选一：在 npm 建可发布该包的 token，存为 GitHub 仓库 secret `NPM_TOKEN`，之后每次打 tag 由 release 工作流自动发布；或本机 `npm login` 后在 `packages/claudex-wrapped` 里 `npm publish --access public` 先发一次。完成信号：另一台机器上 `npx claudex-wrapped --no-open` 输出年度摘要。
+
 - [x] 2026-12-20：v1.36.2 修模型名带 `[1m]` 的第三方 API 账号从不提前压缩（实测涨到 61 万 token 无一次压缩）：默认压缩窗口 500K，并清除继承的百分比；账号自定义 env 优先，Claude 模型不变。
 
 - [x] 2026-12-10：v1.34.0 WorkBuddy 别名的 `--run` 启动官方 CodeBuddy Code；修复 Codex、Antigravity 代理登录页开在普通窗口。714 项测试、类型／文档检查与构建通过；`scripts/verify-private-browser.ts` 用真实 claude 2.1.341 / codex 0.174.0 / opencode 2.0.32 核对均请求无痕窗口，Codex 经本地假授权服务走完登录并保存；真实 codebuddy 2.182.0 在隔离 HOME 用假 token 核对区域正确、不写共享登录文件。
@@ -64,7 +68,7 @@
 
 - [ ] 用户升级 v1.25.0 后跑 `claudex-switch list`，核对 `wk` 后的重置时间与各家官网/`/status` 显示一致（本次仅以测试数据验证，真实 HOME 被仓库保护拦截）。
 - [ ] 用户升级 v1.24.0 后开新终端，确认 `.zshrc` 里的 `list --cached` 第一次没有走势（缓存尚未生成），第二次起出现走势且启动无明显变慢。
-- [ ] 用户自行在 `~/.claude/settings.json` 加 `"cleanupPeriodDays": 3650`（本次被权限拦截，未改），否则 Claude Code 日志 30 天后被清，走势与年度统计都会缺这部分。
+- [x] ~~用户自行在 `~/.claude/settings.json` 加 `"cleanupPeriodDays": 3650`~~（2026-12-20 撤销：统计只用新用户默认就有的数据，不靠改配置补齐；`list` 走势只看 30 天，不受影响）
 
 - [ ] 用户升级 v1.22.0 后，在默认 Codex 账号之外运行一次 `claudex-switch <另一个codex别名> -run`，在 Codex 里 `/status` 核对身份，退出后 `claudex-switch list` 确认默认账号未变、裸 `codex` 仍是原账号（本次仅在隔离 HOME 用真实 `codex login status` 验证）。
 - [ ] 用户首次运行 `claudex-switch holdenx --run --cliproxy claudecode`（或 satoshix）完成浏览器登录，确认同账号核对通过、Claude Code 能对话（本次只用 fake 二进制验证；真实 OAuth 需本人操作）。

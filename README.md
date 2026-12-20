@@ -163,6 +163,17 @@ claudex-switch refresh <alias>
 
 Antigravity 的 `refresh agy` 打开与 `agy --run` 相同的原生账号目录。按提示完成登录后退出 agy，下次启动沿用该登录。Claude Code 代理使用独立凭据，需要刷新代理时运行 `claudex-switch refresh agy --cliproxy claudecode`。已登录的原生账号无需退出或清除登录。
 
+### 5. 年度总结（Wrapped）
+一条命令生成今年的代码量与 AI token 用量报告：终端打印摘要，同时在浏览器打开一个可截图分享的网页。没装 claudex-switch 也能直接用 `npx claudex-wrapped`。
+```bash
+claudex-switch wrapped              # 或：npx claudex-wrapped
+claudex-switch wrapped --scan ~/code  # 把某个目录下所有 git 仓库都算进来
+```
+
+只读本机已有的数据，不上传任何内容，也不需要提前配置：
+- **代码**：git 历史里你本人（仓库 `user.email`）提交的源码行数。只算本地和远程分支（备份引用、stash 不算），rebase / cherry-pick 的副本只算一次；生成目录、单文件一次超过 2000 行、单次提交超过 1 万行的不计。默认统计 AI 工具用过或 Claude Code 打开过的仓库。
+- **Token**：Claude Code、Codex、OpenCode 各自本地记录的用量、会话数、提问数和常用模型。Codex 与 OpenCode 保留全部历史；Claude Code 默认只保留 30 天会话日志，报告会注明每个数字覆盖的日期范围。
+
 ---
 
 ## 📖 常用命令速查
@@ -182,6 +193,7 @@ Antigravity 的 `refresh agy` 打开与 `agy --run` 相同的原生账号目录�
 | `claudex-switch remove <alias>` | `rm` | 仅删除别名映射（保留底层登录凭证） |
 | `claudex-switch purge <alias>` | - | 彻底删除底层账号及其所有关联别名 |
 | `claudex-switch update` | - | 检查并升级到最新版本 |
+| `claudex-switch wrapped` | - | 年度总结：今年的代码量与 AI token 用量（未安装可用 `npx claudex-wrapped`） |
 
 Codex 和 OpenCode 会话的 autoreview 默认关闭；需要时用 `claudex-switch <alias> --run --autoreview on` 为本次会话开启。
 
