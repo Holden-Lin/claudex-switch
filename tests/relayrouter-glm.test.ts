@@ -56,3 +56,26 @@ describe("RelayRouter GLM profile settings", () => {
     expect(apiProfileExtraEnv({ ...config, baseUrl })).toEqual({});
   });
 });
+
+describe("unknown [1m] API model compaction", () => {
+  const model = "deepseek/deepseek-v4.1-flash-1214[1m]";
+  const openrouter = { apiKey: "fixture-key", baseUrl: "https://openrouter.ai/api", model };
+  beforeEach(resetTestHome);
+
+  test("compacts at 500K and drops an inherited percentage", async () => {
+    const file = await prepareApiProfileClaudeSettings("openrouter", openrouter);
+    expect((await readJson<Settings>(file, { env: {} })).env).toMatchObject({
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "",
+    });
+  });
+
+  test("explicit profile values win", () => {
+    const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "800000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "70" };
+    expect(apiProfileExtraEnv({ ...openrouter, env })).toEqual(env);
+  });
+
+  test.each([undefined, "deepseek/deepseek-v4.1-flash-1214", "claude-opus-4-6[1m]", "anthropic/claude-opus-4.6[1m]"])(
+    "leaves other models alone: %s", (other) => {
+      expect(apiProfileExtraEnv({ ...openrouter, model: other })).toEqual({});
+    });
+});

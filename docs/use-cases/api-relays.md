@@ -32,6 +32,10 @@ claudex-switch relayrouter --run
 
 RelayRouter 的 GLM 后端无法接受回传的 Anthropic `thinking` 内容块，可能在工具执行后报 `400 … ChatCompletionRequestAssistantMessageContent`。仅对此组合的 `--run` 会话，启动器会创建一个临时本地转发层，从请求的 assistant 历史中移除 `thinking` / `redacted_thinking` 块及由此变空的消息；文本、工具调用、工具结果和返回的思考流均保留，不关闭模型思考，也不改变权限判定。转发层随会话退出，不启动或替换 CLIProxyAPI 守护进程。
 
+## 模型名带 `[1m]` 的第三方模型
+
+API 账号的默认模型带 `[1m]` 后缀且不是 Claude 模型（例如 OpenRouter 的 `deepseek/deepseek-v4.1-flash-1214[1m]`）时，Claude Code 不会提前压缩对话。启动器默认设置 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000`，并清除继承的 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`，使对话接近 500K 时压缩。要使用其他值，在该账号的自定义 env 中设置这两个变量；环境变量优先于会话内的 `/autocompact`。
+
 For a custom Codex provider, switching writes the active provider/model and bearer credential into `~/.codex/config.toml` as `experimental_bearer_token` when the key is available; if not, the provider's configured `env_key` is used. The CLI applies mode `0600` to this file. Treat it as a credential store: don't commit or share it. `--run` also injects the saved key into the configured environment variable for the spawned Codex process. Switching is a local configuration change and can affect subsequent Codex sessions.
 
 ## Optional one-api / new-api wallet balance

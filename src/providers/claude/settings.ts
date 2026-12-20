@@ -52,8 +52,19 @@ export function localCLIProxyAPIExtraEnv(extraEnv?: CustomEnv): CustomEnv {
   };
 }
 
+// Claude Code gives an unknown ID with [1m] a 1M window but no proactive
+// compaction, and ignores the inherited percentage until a window is set.
+function isUnknown1MModel(model?: string): boolean {
+  return !!model && /\[1m\]$/i.test(model) && !/claude/i.test(model);
+}
+
 export function apiProfileExtraEnv(config: ClaudeApiProfileConfig): CustomEnv {
   return {
+    ...(isUnknown1MModel(config.model) ? {
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000",
+      // A global percentage would multiply the window (50% => 250K).
+      CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "",
+    } : {}),
     ...(isRelayrouterGLMProfile(config) ? {
       // Z.AI publishes a 1M window; the relay's /v1/models only lists IDs.
       // Keep the raw ID: adding [1m] can change gateway routing.

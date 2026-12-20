@@ -2740,8 +2740,15 @@ function localCLIProxyAPIExtraEnv(extraEnv) {
     ...normalizeCustomEnv(extraEnv)
   };
 }
+function isUnknown1MModel(model) {
+  return !!model && /\[1m\]$/i.test(model) && !/claude/i.test(model);
+}
 function apiProfileExtraEnv(config) {
   return {
+    ...isUnknown1MModel(config.model) ? {
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000",
+      CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: ""
+    } : {},
     ...isRelayrouterGLMProfile(config) ? {
       CLAUDE_CODE_MAX_CONTEXT_TOKENS: "1000000",
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: "800000",
@@ -21503,7 +21510,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.36.1",
+  version: "1.36.2",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {

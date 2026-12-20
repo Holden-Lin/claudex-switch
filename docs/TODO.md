@@ -2,6 +2,8 @@
 
 ## Now
 
+- [x] 2026-12-20：v1.36.2 修模型名带 `[1m]` 的第三方 API 账号从不提前压缩（实测涨到 61 万 token 无一次压缩）：默认压缩窗口 500K，并清除继承的百分比；账号自定义 env 优先，Claude 模型不变。
+
 - [x] 2026-12-10：v1.34.0 WorkBuddy 别名的 `--run` 启动官方 CodeBuddy Code；修复 Codex、Antigravity 代理登录页开在普通窗口。714 项测试、类型／文档检查与构建通过；`scripts/verify-private-browser.ts` 用真实 claude 2.1.341 / codex 0.174.0 / opencode 2.0.32 核对均请求无痕窗口，Codex 经本地假授权服务走完登录并保存；真实 codebuddy 2.182.0 在隔离 HOME 用假 token 核对区域正确、不写共享登录文件。
 
 - [ ] 2026-12-10：升级 v1.34.0 后用真实账号各验一次。完成信号：`claudex-switch buddy --run --model deepseek-v4.1-flash -p "Reply OK"` 返回 OK；`claudex-switch refresh <Codex 别名>` 打开无痕窗口并刷新成功。
