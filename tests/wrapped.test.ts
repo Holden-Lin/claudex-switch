@@ -7,7 +7,11 @@ import { findRepos, parseWrappedArgs, wrapped } from "../src/commands/wrapped";
 import { dedupeCommits, repoNameFromUrl, scanCommittedLines } from "../src/lib/git-lines";
 import { analyzeWrapped, localDay, modelName, type WrappedReport } from "../src/lib/wrapped/analyze";
 import { collectWrappedData } from "../src/lib/wrapped/collect";
-import { coverageNotes, renderHtml, renderTerminal } from "../src/lib/wrapped/render";
+import { renderCardSvg, renderHtml, renderTerminal, wrapText } from "../src/lib/wrapped/cards";
+import { buildStory, coverageNotes, fmtNum } from "../src/lib/wrapped/story";
+import { autonomyOf, burstOf, languageOf, phraseOf } from "../src/lib/wrapped/insights";
+import { queryRows } from "../src/providers/opencode/native";
+import { existsSync, rmSync } from "fs";
 import { OPENCODE_GLOBAL_DATA_DIR } from "../src/lib/paths";
 import { resetTestHome, TEST_HOME } from "./helpers";
 
@@ -91,9 +95,22 @@ async function writeToolFixtures(): Promise<void> {
   await writeLines(join(TEST_HOME, ".claude-profiles", "p1", "config", "projects", "-gone", "s2.jsonl"), [
     { type: "assistant", timestamp: iso(at(6, 14)), cwd: "/gone/worktree", sessionId: "sess-b", requestId: "r2", message: { id: "m2", model: "claude-sonnet-5-5", usage: { input_tokens: 5 } } },
   ]);
+  // A request, three tool calls over five minutes, then the session idles for
+  // an hour: one turn of 3 steps. Tool results, commands and injected context
+  // are not requests.
+  const toolUse = (id: string) => ({ type: "tool_use", id, name: "Bash", input: {} });
+  await writeLines(join(TEST_HOME, ".claude", "projects", "-work-repo", "s3.jsonl"), [
+    { type: "user", userType: "external", entrypoint: "cli", timestamp: iso(at(6, 15, 10)), sessionId: "sess-c", message: { role: "user", content: "fix the build" } },
+    { type: "assistant", timestamp: iso(at(6, 15, 10) + 60_000), sessionId: "sess-c", requestId: "r3", message: { id: "m3", content: [toolUse("t1"), toolUse("t2")], usage: {} } },
+    { type: "user", userType: "external", timestamp: iso(at(6, 15, 10) + 90_000), sessionId: "sess-c", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
+    { type: "assistant", timestamp: iso(at(6, 15, 10) + 300_000), sessionId: "sess-c", requestId: "r4", message: { id: "m4", content: [toolUse("t3")], usage: {} } },
+    { type: "assistant", timestamp: iso(at(6, 15, 11, ) + 300_000), sessionId: "sess-c", requestId: "r5", message: { id: "m5", content: [toolUse("t4")], usage: {} } },
+    { type: "user", userType: "external", isMeta: true, timestamp: iso(at(6, 15, 12)), sessionId: "sess-c", message: { role: "user", content: "injected" } },
+    { type: "user", userType: "external", timestamp: iso(at(6, 15, 12)), sessionId: "sess-c", message: { role: "user", content: "<command-name>/model</command-name>" } },
+  ]);
   await writeLines(join(TEST_HOME, ".claude", "history.jsonl"), [
-    { display: "hi", timestamp: at(6, 15, 2), project: REPO() },
-    { display: "again", timestamp: at(6, 15, 11), project: REPO() },
+    { display: "继续", timestamp: at(6, 15, 2), project: REPO() },
+    { display: "继续。", timestamp: at(6, 15, 11), project: REPO() },
     { display: "old", timestamp: new Date(2025, 0, 2).getTime(), project: REPO() },
   ]);
   await writeFile(join(TEST_HOME, ".claude.json"), JSON.stringify({ projects: { [REPO2()]: {} } }));
@@ -113,8 +130,19 @@ async function writeToolFixtures(): Promise<void> {
     timestamp: iso(when), type: "event_msg",
     payload: { type: "token_count", info: { total_token_usage: { total_tokens: total } } },
   });
+  const event = (when: number, payload: Record<string, unknown>) => ({ timestamp: iso(when), type: "event_msg", payload });
+  const call = (when: number, type: string) => ({ timestamp: iso(when), type: "response_item", payload: { type, name: "shell" } });
   await writeLines(join(codex, "sessions", "2026", "06", "15", `rollout-2026-06-15T12-00-00-${UUID1}.jsonl`), [
     { timestamp: iso(at(6, 15)), type: "session_meta", payload: { id: UUID1, cwd: REPO() } },
+    // The user's turn: two tool calls, 2 minutes. The agent-triggered one is not a request.
+    event(at(6, 15), { type: "task_started", turn_attribution: { turn_trigger: "user" } }),
+    call(at(6, 15), "function_call"),
+    call(at(6, 15), "custom_tool_call"),
+    { timestamp: iso(at(6, 15)), type: "response_item", payload: { type: "function_call_output", output: "x" } },
+    event(at(6, 15), { type: "task_complete", duration_ms: 120_000 }),
+    event(at(6, 15), { type: "task_started", turn_attribution: { turn_trigger: "agent" } }),
+    call(at(6, 15), "function_call"),
+    event(at(6, 15), { type: "task_complete", duration_ms: 5_000 }),
     tokenCount(at(6, 15), 999),
   ]);
   await writeLines(join(codex, "sessions", "2026", "06", "14", `rollout-2026-06-14T12-00-00-${UUID9}.jsonl`), [
@@ -124,7 +152,7 @@ async function writeToolFixtures(): Promise<void> {
     tokenCount(at(6, 14), 20),
     tokenCount(at(6, 14), 70),
   ]);
-  await writeLines(join(codex, "history.jsonl"), [{ session_id: UUID1, ts: secs(at(6, 15, 10)), text: "go" }]);
+  await writeLines(join(codex, "history.jsonl"), [{ session_id: UUID1, ts: secs(at(6, 15, 10)), text: "继续!" }]);
 
   // OpenCode: one prompt and one answer.
   const dbFile = join(OPENCODE_GLOBAL_DATA_DIR(), "opencode.db");
@@ -225,17 +253,117 @@ describe("wrapped report", () => {
     expect(notes.join(" ")).toContain("Codex history on this machine starts Jun 14");
   });
 
-  test("renders a self-contained page with every figure and escaped names", () => {
-    const html = renderHtml(report);
-    expect(html).toContain("Claudex Wrapped 2026");
+  test("collects each request's steps and time, from Claude transcripts and Codex rollouts", async () => {
+    const cwd = spyOn(process, "cwd").mockReturnValue(TEST_HOME);
+    let turns;
+    try {
+      turns = (await collectWrappedData(2026)).turns;
+    } finally {
+      cwd.mockRestore();
+    }
+    expect(turns.map((t) => [t.tool, t.steps, t.durationMs]).sort()).toEqual([
+      ["claude", 3, 300_000],
+      ["codex", 2, 120_000],
+    ]);
+  });
+
+  test("finds the phrase of the year and the language mix in what the user typed", () => {
+    expect(report.insights.phrases.top).toEqual([{ text: "继续", count: 3 }]);
+    expect(report.insights.phrases.languages.zh).toBe(3);
+    expect(new Date(report.insights.phrases.latestAt!).getHours()).toBe(2);
+  });
+
+  test("finds new projects, the busiest day and a persona", () => {
+    expect(report.insights.moments.newProjects).toEqual(["other"]);
+    expect(report.insights.moments.biggestCodeDay).toEqual({ day: "2026-06-15", added: 13, repo: "repo" });
+    expect(report.insights.concurrency).toBeNull();
+    expect(report.insights.autonomy).toBeNull();
+    // A quarter of the prompts were sent after midnight.
+    expect(report.insights.persona).toBe("midnight-hacker");
+  });
+
+  test("tells the story only with cards its data supports", () => {
+    const ids = buildStory(report, "zh").map((c) => c.id);
+    expect(ids).toEqual(["cover", "months", "tools", "models", "project", "phrases", "moments", "persona", "summary"]);
+    const empty = analyzeWrapped({
+      year: 2026, since: 0, until: 0, usage: [], prompts: [], turns: [], pings: [], commits: [], repos: [],
+      repoBorn: {}, projectOf: {}, warnings: [], codexCache: { tokens: 0, cacheRead: 0 },
+    }, at(12, 20));
+    expect(buildStory(empty, "en").map((c) => c.id)).toEqual(["cover", "persona", "summary"]);
+  });
+
+  test("renders standalone cards with escaped names that can be hidden", () => {
+    const html = renderHtml(report, "zh");
+    expect(html).toContain("2026，你和 AI 一起写下了 17 行代码");
     expect(html).toContain("&lt;b&gt;bold");
     expect(html).not.toContain("<b>bold");
-    expect(html).not.toMatch(/<(script|link|img)[^>]+(src|href)=/);
+    expect(html).not.toMatch(/<(script|link|img|image)[^>]+(src|href)=/);
+    expect(html).toContain('data-anon="项目 A"');
     expect(html).toContain("npx claudex-wrapped");
-    const terminal = renderTerminal(report).join("\n");
-    expect(terminal).toContain("+17 -0 lines · 5 commits · 2 repos");
-    expect(terminal).toContain("415 tokens · 6 sessions · 4 prompts");
-    expect(terminal).toContain("Longest streak 3 days");
+    // Every card is its own SVG with an explicit size, so it saves as a PNG on its own.
+    const cards = buildStory(report, "en");
+    const svg = renderCardSvg(cards[0]!, 0, cards.length, "en");
+    expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" width="1080" height="1350"');
+    expect(svg).toContain("In 2026, you and your AI wrote 17 lines");
+    const terminal = renderTerminal(report, "en").join("\n");
+    expect(terminal).toContain("Your phrase of the year: “继续”");
+    expect(terminal).toContain("The Midnight Hacker");
+  });
+});
+
+describe("story helpers", () => {
+  test("formats counts per language", () => {
+    expect(fmtNum(2_918_062, "zh")).toBe("292 万");
+    expect(fmtNum(46_405_631_667, "zh")).toBe("464 亿");
+    expect(fmtNum(46_405_631_667, "en")).toBe("46.4B");
+  });
+
+  test("wraps CJK anywhere, Latin at spaces, and keeps a short quote whole", () => {
+    expect(wrapText("你今年说得最多的是「继续」", 12.2)).toEqual(["你今年说得最多的是", "「继续」"]);
+    const lines = wrapText("One prompt from you and many steps", 6);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join(" ")).toBe("One prompt from you and many steps");
+  });
+
+  test("keeps only short typed phrases", () => {
+    expect(phraseOf("  继续。 ")).toBe("继续");
+    expect(phraseOf("Continue!")).toBe("continue");
+    expect(phraseOf("/model sonnet")).toBeNull();
+    expect(phraseOf("[Pasted text #1 +20 lines]")).toBeNull();
+    expect(phraseOf("这是一条很长很长的任务说明，不算口头禅")).toBeNull();
+    expect(languageOf("こんにちは")).toBe("ja");
+    expect(languageOf("继续")).toBe("zh");
+    expect(languageOf("go on")).toBe("en");
+  });
+
+  test("measures autonomy only with enough requests, by median and P90", () => {
+    const turn = (steps: number) => ({ tool: "claude" as const, at: 0, steps, durationMs: steps * 1000 });
+    const data = { turns: Array.from({ length: 19 }, (_, i) => turn(i)) } as never;
+    expect(autonomyOf(data)).toBeNull();
+    const enough = { turns: Array.from({ length: 21 }, (_, i) => turn(i)) } as never;
+    expect(autonomyOf(enough)).toMatchObject({ turns: 21, stepsMedian: 10, stepsP90: 18, longestMs: 20_000 });
+  });
+
+  test("calls a jump of at least 2x over a real base a burst", () => {
+    const months = (values: number[]) => values.map((added) => ({ added }));
+    expect(burstOf(months([0, 500, 4000, 0]), 3)).toBeNull();
+    expect(burstOf(months([2000, 3000, 12000, 13000]), 3)).toEqual({ month: 2, ratio: 4, before: 3000, after: 12000 });
+  });
+});
+
+describe("database reads", () => {
+  beforeEach(resetTestHome);
+
+  test("read a WAL database whose writer has exited", async () => {
+    const file = join(TEST_HOME, "wal.sqlite");
+    const db = new Database(file);
+    db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (7); PRAGMA wal_checkpoint(TRUNCATE);");
+    db.close();
+    // What a writer leaves behind when it exits cleanly: no -wal / -shm.
+    rmSync(`${file}-wal`, { force: true });
+    rmSync(`${file}-shm`, { force: true });
+    expect(existsSync(`${file}-shm`)).toBe(false);
+    expect(await queryRows(file, "SELECT n FROM t")).toEqual([{ n: 7 }]);
   });
 });
 
@@ -246,9 +374,10 @@ describe("wrapped command", () => {
 
   test("parses its options", () => {
     const now = new Date(2026, 11, 20);
-    expect(parseWrappedArgs([], now)).toEqual({ year: 2026, open: true, json: false, scan: [] });
-    expect(parseWrappedArgs(["--year", "2025", "--no-open", "--json", "--scan", "/tmp/x", "--out", "/tmp/r.html"], now))
-      .toEqual({ year: 2025, open: false, json: true, scan: ["/tmp/x"], out: "/tmp/r.html" });
+    expect(parseWrappedArgs([], now, "zh")).toEqual({ year: 2026, open: true, json: false, scan: [], lang: "zh" });
+    expect(parseWrappedArgs(["--year", "2025", "--no-open", "--json", "--scan", "/tmp/x", "--out", "/tmp/r.html", "--lang", "en"], now, "zh"))
+      .toEqual({ year: 2025, open: false, json: true, scan: ["/tmp/x"], out: "/tmp/r.html", lang: "en" });
+    expect(() => parseWrappedArgs(["--lang", "fr"], now)).toThrow("--lang");
     expect(() => parseWrappedArgs(["--year", "2027"], now)).toThrow("--year");
     expect(() => parseWrappedArgs(["--bogus"], now)).toThrow("Unknown option");
   });
@@ -267,6 +396,7 @@ describe("wrapped command", () => {
     }
     expect(await readFile(out, "utf-8")).toContain("<!DOCTYPE html>");
     expect(logs.join("\n")).toContain("Claudex Wrapped 2026");
+    expect(await readFile(out, "utf-8")).toContain('class="card active"');
   });
 });
 

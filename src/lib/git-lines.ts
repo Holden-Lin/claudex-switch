@@ -46,6 +46,8 @@ export interface CommittedChange {
   hour: number;
   added: number;
   deleted: number;
+  /** Paths whose lines were counted. */
+  files: string[];
 }
 
 export async function git(args: string[]): Promise<string | null> {
@@ -131,7 +133,7 @@ export async function scanCommittedLines(
   if (out === null) return null;
 
   const changes: CommittedChange[] = [];
-  let current: { hash: string; day: string; hour: number; subject: string; files: string[]; added: number; deleted: number } | null = null;
+  let current: { hash: string; day: string; hour: number; subject: string; files: string[]; counted: string[]; added: number; deleted: number } | null = null;
   const flush = () => {
     if (!current) return;
     if (current.added > MAX_LINES_PER_COMMIT) current.added = 0;
@@ -143,6 +145,7 @@ export async function scanCommittedLines(
       hour: current.hour,
       added: current.added,
       deleted: current.deleted,
+      files: current.added || current.deleted ? current.counted : [],
     });
     current = null;
   };
@@ -151,7 +154,7 @@ export async function scanCommittedLines(
       flush();
       const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) ?(.*)$/.exec(line);
       if (match) {
-        current = { hash: match[1]!, day: match[2]!, hour: Number(match[3]), subject: match[4] ?? "", files: [], added: 0, deleted: 0 };
+        current = { hash: match[1]!, day: match[2]!, hour: Number(match[3]), subject: match[4] ?? "", files: [], counted: [], added: 0, deleted: 0 };
       }
       continue;
     }
@@ -162,6 +165,7 @@ export async function scanCommittedLines(
     const deleted = Number(deletedText);
     current.files.push(`${path}\t${addedText}\t${deletedText}`);
     if (GENERATED_PATH.test(path) || added > MAX_FILE_LINES_PER_COMMIT) continue;
+    current.counted.push(path);
     current.added += Number.isFinite(added) ? added : 0;
     current.deleted += Number.isFinite(deleted) && deleted <= MAX_FILE_LINES_PER_COMMIT ? deleted : 0;
   }

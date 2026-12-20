@@ -164,15 +164,17 @@ claudex-switch refresh <alias>
 Antigravity 的 `refresh agy` 打开与 `agy --run` 相同的原生账号目录。按提示完成登录后退出 agy，下次启动沿用该登录。Claude Code 代理使用独立凭据，需要刷新代理时运行 `claudex-switch refresh agy --cliproxy claudecode`。已登录的原生账号无需退出或清除登录。
 
 ### 5. 年度总结（Wrapped）
-一条命令生成今年的代码量与 AI token 用量报告：终端打印摘要，同时在浏览器打开一个可截图分享的网页。没装 claudex-switch 也能直接用 `npx claudex-wrapped`。
+一条命令生成你的 AI 编程年度报告：像 Spotify Wrapped 一样一张卡讲一个发现。比如「10 月，你的代码产量突然翻了 4 倍」「你说一句话，AI 自己连干 14 步」「你今年说得最多的是「继续」」，最后给出年度称号。每张卡 1080×1350，可单独存成图片发到朋友圈、小红书或 X，也能一键隐藏项目名。没装 claudex-switch 也能直接用 `npx claudex-wrapped`。
 ```bash
 claudex-switch wrapped              # 或：npx claudex-wrapped
 claudex-switch wrapped --scan ~/code  # 把某个目录下所有 git 仓库都算进来
+claudex-switch wrapped --lang en      # 英文卡片（默认跟随系统语言）
 ```
 
 只读本机已有的数据，不上传任何内容，也不需要提前配置：
 - **代码**：git 历史里你本人（仓库 `user.email`）提交的源码行数。只算本地和远程分支（备份引用、stash 不算），rebase / cherry-pick 的副本只算一次；生成目录、单文件一次超过 2000 行、单次提交超过 1 万行的不计。默认统计 AI 工具用过或 Claude Code 打开过的仓库。
 - **Token**：Claude Code、Codex、OpenCode 各自本地记录的用量、会话数、提问数和常用模型。Codex 与 OpenCode 保留全部历史；Claude Code 默认只保留 30 天会话日志，报告会注明每个数字覆盖的日期范围。
+- **工作方式**：每次提问后 AI 自己做了多少步、跑了多久，最多同时开着几个会话，你和 AI 各在几点干活，以及你最常说的短语。短语只取 12 个字以内、出现 3 次以上的，长段提示词不会出现在报告里。
 
 ---
 

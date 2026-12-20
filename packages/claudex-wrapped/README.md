@@ -1,16 +1,12 @@
 # claudex-wrapped
 
-Your year in code and AI agents, in one command:
+Your year in AI coding as Spotify-Wrapped-style cards, in one command:
 
 ```sh
 npx claudex-wrapped
 ```
 
-It reads what is already on your machine and opens an HTML report:
-
-- **Code** — lines you committed, per day and month, from git history (your `user.email` only, source files only).
-- **Tokens** — Claude Code, Codex and OpenCode usage, sessions, prompts and top models, from each tool's local history.
-- **Highlights** — active days, longest streak, when you prompt and commit, top projects.
+It reads what is already on your machine and opens a deck of cards, one finding each: your code burst month, which tool and model carried your tokens, your main project, how many steps your AI takes per prompt, how many agents you ran at once, when you and your agents work, your phrase of the year, your most extreme days, and a title for your year. Every card is 1080×1350 and saves as a PNG, with a switch to hide project names.
 
 Nothing is uploaded. No install, no account, no setup.
 
@@ -34,6 +30,7 @@ Lines are counted on local and remote branches, once per change: a rebased or ch
 ```
 --year <yyyy>   Year to summarize (default: this year)
 --scan <dir>    Also count every git repo under <dir> (repeatable)
+--lang zh|en    Card language (default: your system language)
 --out <file>    Where to write the HTML report (default: a temp file)
 --no-open       Do not open the report in a browser
 --json          Print the numbers as JSON

@@ -1,4 +1,5 @@
-import { TOOLS, type Tool, type WrappedData } from "./collect";
+import { TOOLS, type Tool, type Warning, type WrappedData } from "./collect";
+import { insightsOf, type Insights } from "./insights";
 
 // Turns collected events into the numbers `wrapped` shows. Pure: no I/O, so
 // tests feed it fixtures and the terminal / HTML renderers share one result.
@@ -50,6 +51,8 @@ export interface WrappedReport {
   days: Record<string, DayActivity>;
   activeDays: number;
   longestStreak: { days: number; from: string; to: string } | null;
+  insights: Insights;
+  warnings: Warning[];
 }
 
 export function localDay(ms: number): string {
@@ -206,5 +209,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     days,
     activeDays: active.length,
     longestStreak,
+    insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
+    warnings: data.warnings,
   };
 }

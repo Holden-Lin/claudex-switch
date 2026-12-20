@@ -1,6 +1,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { join } from "path";
+import { pathToFileURL } from "url";
 import { OPENCODE_GLOBAL_DATA_DIR } from "../../lib/paths";
 import { fileExists } from "../../lib/fs";
 
@@ -39,6 +40,20 @@ export function nativeOpenCodeDatabaseFile(): string {
 }
 
 export async function queryRows(
+  dbPath: string,
+  sql: string,
+): Promise<JsonRecord[] | null> {
+  const rows = await queryRowsAt(dbPath, sql);
+  if (rows !== null) return rows;
+  // A WAL database whose writer has exited has no -shm file, and a read-only
+  // connection may not create one, so the open fails ("unable to open
+  // database file"). Nothing is writing then: read the file as immutable.
+  if (!(await fileExists(dbPath))) return null;
+  return queryRowsAt(`${pathToFileURL(dbPath).href}?immutable=1`, sql);
+}
+
+/** One read-only query of `dbPath` (a path or a file: URI) by the first SQLite reader that works. */
+async function queryRowsAt(
   dbPath: string,
   sql: string,
 ): Promise<JsonRecord[] | null> {

@@ -153,15 +153,17 @@ claudex-switch refresh <alias>
 ```
 
 ### 5. Your Year in Review (Wrapped)
-One command summarizes this year's code and AI token usage: a summary in the terminal plus a shareable HTML report in your browser. Without claudex-switch installed, run `npx claudex-wrapped`.
+One command turns your year of AI coding into Spotify-Wrapped-style cards, one finding each: "In October, your output jumped 4×", "One prompt from you. 14 steps from your AI.", your phrase of the year, and a title to end on. Every card is 1080×1350 and saves as an image to post, with a switch to hide project names. Without claudex-switch installed, run `npx claudex-wrapped`.
 ```bash
 claudex-switch wrapped                # or: npx claudex-wrapped
 claudex-switch wrapped --scan ~/code  # also count every git repo under a folder
+claudex-switch wrapped --lang zh      # Chinese cards (default follows your system language)
 ```
 
 It only reads what is already on your machine, uploads nothing, and needs no setup:
 - **Code**: source lines you (the repo's `user.email`) committed. Local and remote branches only (backup refs and stashes do not count), a rebased or cherry-picked copy counts once, and generated paths, single files over 2,000 lines and commits over 10,000 lines are left out. By default it covers repos your AI tools worked in or Claude Code opened.
 - **Tokens**: Claude Code, Codex and OpenCode usage, sessions, prompts and top models from each tool's local history. Codex and OpenCode keep everything; Claude Code keeps 30 days of session logs by default, and the report shows the dates each figure covers.
+- **How you work**: how many steps and how long the AI runs after each prompt, how many sessions ran at once, when you and your agents work, and your most repeated phrases (only phrases of up to 12 characters said at least 3 times; full prompts never appear).
 
 ---
 

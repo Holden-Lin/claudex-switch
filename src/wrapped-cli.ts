@@ -17,6 +17,7 @@ if (args.includes("--help") || args.includes("-h")) {
   ${chalk.dim("Options:")}
     --year <yyyy>     Year to summarize (default: this year)
     --scan <dir>      Also count every git repo under <dir> (repeatable)
+    --lang zh|en      Card language (default: from your system locale)
     --out <file>      Where to write the HTML report (default: a temp file)
     --no-open         Do not open the report in a browser
     --json            Print the numbers as JSON instead

@@ -19,6 +19,7 @@ import { nativeOpenCodeDatabaseFile, queryRows } from "../../providers/opencode/
 // `npx claudex-wrapped` on a fresh machine sees the same numbers.
 // Read-only throughout. No credential store is opened; from ~/.claude.json
 // (which can also hold account details) only the project paths are kept.
+// Prompt text stays in memory: only short repeated phrases reach the report.
 
 export type Tool = "claude" | "codex" | "opencode";
 export const TOOLS: Tool[] = ["claude", "codex", "opencode"];
@@ -27,6 +28,8 @@ export interface UsageEvent {
   tool: Tool;
   at: number;
   tokens: number;
+  /** Tokens re-read from the prompt cache; undefined when the source does not split them out. */
+  cacheRead?: number;
   model: string;
   /** null for helper runs (Codex auto-review / spawned agents) that are not a session of their own. */
   session: string | null;
@@ -36,6 +39,26 @@ export interface UsageEvent {
 export interface PromptEvent {
   tool: Tool;
   at: number;
+  cwd: string | null;
+  /** What the user typed, as the tool recorded it ("" when it did not). */
+  text: string;
+}
+
+/** One request from the user and what the agent did before the next one. */
+export interface Turn {
+  tool: Tool;
+  at: number;
+  /** Tool calls the agent made. */
+  steps: number;
+  /** From the request to the agent's last action. */
+  durationMs: number;
+}
+
+/** A moment an agent session was working, for concurrency and the agents' clock. */
+export interface Ping {
+  tool: Tool;
+  at: number;
+  session: string;
   cwd: string | null;
 }
 
@@ -50,9 +73,20 @@ export interface WrappedData {
   until: number;
   usage: UsageEvent[];
   prompts: PromptEvent[];
+  turns: Turn[];
+  /** Agent activity not already in `usage` (Codex threads counted from its database). */
+  pings: Ping[];
   commits: RepoCommit[];
   /** Repos whose history was read. */
   repos: string[];
+  warnings: Warning[];
+  /**
+   * Cache split of Codex threads counted from its database (whose rows carry
+   * only a total), read from their rollouts where those still exist.
+   */
+  codexCache: { tokens: number; cacheRead: number };
+  /** Project name → day of the repo's first commit ever. */
+  repoBorn: Record<string, string>;
   /**
    * Working directory → project name: its repo's name, else the folder's name.
    * Directories that are gone and match no repo are absent.
@@ -61,6 +95,8 @@ export interface WrappedData {
 }
 
 type Progress = (message: string) => void;
+
+const TURN_IDLE_MS = 30 * 60_000;
 
 export function yearRange(year: number): { since: number; until: number } {
   return {
@@ -75,28 +111,53 @@ export interface CollectOptions {
   extraDirs?: string[];
 }
 
+interface Sink {
+  inYear: (at: number) => boolean;
+  since: number;
+  until: number;
+  usage: UsageEvent[];
+  prompts: PromptEvent[];
+  turns: Turn[];
+  pings: Ping[];
+  dirs: Set<string>;
+  /** Codex records each thread's origin URL, which names the repo of a folder since deleted. */
+  originOf: Map<string, string>;
+  warnings: Warning[];
+  codexCache: { tokens: number; cacheRead: number };
+}
+
+/** Sources that exist but could not be read, so their figures are incomplete. */
+export type Warning = "codex-db-unreadable" | "opencode-db-unreadable";
+
 export async function collectWrappedData(year: number, options: CollectOptions = {}): Promise<WrappedData> {
   const progress = options.progress ?? (() => {});
   const { since, until } = yearRange(year);
-  const inYear = (at: number) => at >= since && at < until;
-  const usage: UsageEvent[] = [];
-  const prompts: PromptEvent[] = [];
-  const dirs = new Set<string>([process.cwd(), ...(options.extraDirs ?? [])]);
-  // Codex records each thread's origin URL, which names the repo of a folder since deleted.
-  const originOf = new Map<string, string>();
+  const sink: Sink = {
+    inYear: (at: number) => at >= since && at < until,
+    since,
+    until,
+    usage: [],
+    prompts: [],
+    turns: [],
+    pings: [],
+    dirs: new Set<string>([process.cwd(), ...(options.extraDirs ?? [])]),
+    originOf: new Map(),
+    warnings: [],
+    codexCache: { tokens: 0, cacheRead: 0 },
+  };
 
   progress("Reading Claude Code logs");
-  await collectClaude(since, inYear, usage, prompts, dirs).catch(() => {});
+  await collectClaude(sink).catch(() => {});
   progress("Reading Codex history");
-  await collectCodex(since, inYear, usage, prompts, dirs, originOf).catch(() => {});
+  await collectCodex(sink).catch(() => {});
   progress("Reading OpenCode history");
-  await collectOpenCode(since, until, usage, prompts, dirs).catch(() => {});
+  await collectOpenCode(sink).catch(() => {});
 
   progress("Reading git history");
   const projectOf: Record<string, string> = {};
   const commonOf: Record<string, string> = {};
   const tops = new Map<string, string>();
-  await Promise.all([...dirs].map(async (dir) => {
+  await Promise.all([...sink.dirs].map(async (dir) => {
     if (!(await stat(dir).catch(() => null))?.isDirectory()) return;
     // The home folder is named by the user's login: keep it out of a shared report.
     projectOf[dir] = dir === homeDir() ? "~" : basename(dir);
@@ -110,18 +171,27 @@ export async function collectWrappedData(year: number, options: CollectOptions =
   const names = new Map<string, string>();
   await Promise.all([...tops].map(async ([common, top]) => names.set(common, await repoName(top))));
   for (const [dir, common] of Object.entries(commonOf)) projectOf[dir] = names.get(common)!;
-  for (const [dir, url] of originOf) {
+  for (const [dir, url] of sink.originOf) {
     const name = repoNameFromUrl(url);
     if (name && !projectOf[dir]) projectOf[dir] = name;
   }
   const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
+  const repoBorn: Record<string, string> = {};
   const scanned = await Promise.all(repos.map(async ([common, top]) => {
+    const name = names.get(common)!;
+    const roots = await git(["-C", top, "log", "--max-parents=0", "--branches", "--remotes", "--format=%ad", "--date=short"]);
+    const born = roots?.trim().split("\n").filter(Boolean).sort()[0];
+    if (born && (!repoBorn[name] || born < repoBorn[name]!)) repoBorn[name] = born;
     const changes = await scanCommittedLines(top, since);
-    return (changes ?? []).map((change) => ({ ...change, repo: names.get(common)! }));
+    return (changes ?? []).map((change) => ({ ...change, repo: name }));
   }));
   const commits = dedupeCommits(scanned)
     .filter((commit) => commit.day < `${year + 1}`);
-  return { year, since, until, usage, prompts, commits, repos: repos.map(([, top]) => top), projectOf };
+  return {
+    year, since, until,
+    usage: sink.usage, prompts: sink.prompts, turns: sink.turns, pings: sink.pings, warnings: sink.warnings, codexCache: sink.codexCache,
+    commits, repos: repos.map(([, top]) => top), repoBorn, projectOf,
+  };
 }
 
 function claudeConfigDirs(): Promise<string[]> {
@@ -138,52 +208,88 @@ async function uniqueExisting(paths: string[]): Promise<string[]> {
   return [...new Set(real.filter((p): p is string => p !== null))];
 }
 
-async function collectClaude(
-  since: number,
-  inYear: (at: number) => boolean,
-  usage: UsageEvent[],
-  prompts: PromptEvent[],
-  dirs: Set<string>,
-): Promise<void> {
+/** Text the user typed in a Claude Code user record, or null for tool results, commands and injected context. */
+function claudeHumanText(record: any): string | null {
+  if (record?.type !== "user" || record.isMeta || record.isSidechain || record.userType !== "external") return null;
+  // Non-interactive runs (`claude -p`, SDK) are scripts, not a person typing.
+  if (typeof record.entrypoint === "string" && record.entrypoint.startsWith("sdk")) return null;
+  const content = record.message?.content;
+  let text: string | null = null;
+  if (typeof content === "string") text = content;
+  else if (Array.isArray(content)) {
+    if (content.some((block: any) => block?.type === "tool_result")) return null;
+    text = content.filter((block: any) => block?.type === "text").map((block: any) => block.text).join("\n");
+  }
+  if (!text || !text.trim()) return null;
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("<") || trimmed.startsWith("Caveat:") || trimmed.startsWith("[Request interrupted")) return null;
+  return text;
+}
+
+async function collectClaude(sink: Sink): Promise<void> {
   const configDirs = await claudeConfigDirs();
 
   // Transcripts: Claude Code deletes them after cleanupPeriodDays (30 by default).
   // One assistant message is written as several lines sharing its usage.
   const seen = new Set<string>();
-  const files = await recentJsonlFiles(configDirs.map((d) => join(d, "projects")), since);
+  const files = await recentJsonlFiles(configDirs.map((d) => join(d, "projects")), sink.since);
   for (const file of files) {
-    await forEachJsonLine(file, '"usage"', (record) => {
+    let turn: Turn | null = null;
+    const closeTurn = () => {
+      if (turn && sink.inYear(turn.at)) sink.turns.push(turn);
+      turn = null;
+    };
+    // Tool results are "user" records too; their (often huge) lines are skipped unparsed.
+    await forEachJsonLine(file, ['"usage"', '"type":"user"'], (record) => {
+      const at = Date.parse(record?.timestamp);
+      if (record?.type === "user") {
+        if (claudeHumanText(record) === null) return;
+        closeTurn();
+        turn = { tool: "claude", at, steps: 0, durationMs: 0 };
+        return;
+      }
       const message = record?.message;
       const u = message?.usage;
-      const at = Date.parse(record?.timestamp);
-      if (record?.type !== "assistant" || !u || !inYear(at)) return;
+      if (record?.type !== "assistant" || !u || !sink.inYear(at)) return;
+      if (turn && !record.isSidechain) {
+        const t: Turn = turn;
+        // A session left open and picked up hours later is not one long run.
+        if (at - (t.at + t.durationMs) > TURN_IDLE_MS) {
+          closeTurn();
+        } else {
+          if (Array.isArray(message.content)) t.steps += message.content.filter((b: any) => b?.type === "tool_use").length;
+          t.durationMs = Math.max(t.durationMs, at - t.at);
+        }
+      }
       const key = `${message.id}:${record.requestId}`;
       if (seen.has(key)) return;
       seen.add(key);
-      const tokens = num(u.input_tokens) + num(u.output_tokens) +
-        num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens);
+      const cacheRead = num(u.cache_read_input_tokens);
+      const tokens = num(u.input_tokens) + num(u.output_tokens) + num(u.cache_creation_input_tokens) + cacheRead;
       if (tokens <= 0) return;
       const cwd = typeof record.cwd === "string" ? record.cwd : null;
-      if (cwd) dirs.add(cwd);
-      usage.push({
+      if (cwd) sink.dirs.add(cwd);
+      sink.usage.push({
         tool: "claude",
         at,
         tokens,
+        cacheRead,
         model: typeof message.model === "string" && !message.model.startsWith("<") ? message.model : "unknown",
         session: typeof record.sessionId === "string" ? record.sessionId : file,
         cwd,
       });
-    });
+    }, (line) => !(line.includes('"type":"user"') && line.includes('"tool_use_id"')));
+    closeTurn();
   }
 
   // Prompt history: what the user typed, kept separately from transcripts.
   for (const file of await uniqueExisting(configDirs.map((d) => join(d, "history.jsonl")))) {
     await forEachJsonLine(file, '"timestamp"', (record) => {
       const at = num(record?.timestamp);
-      if (!inYear(at)) return;
+      if (!sink.inYear(at)) return;
       const cwd = typeof record.project === "string" ? record.project : null;
-      if (cwd) dirs.add(cwd);
-      prompts.push({ tool: "claude", at, cwd });
+      if (cwd) sink.dirs.add(cwd);
+      sink.prompts.push({ tool: "claude", at, cwd, text: typeof record.display === "string" ? record.display : "" });
     });
   }
 
@@ -191,7 +297,7 @@ async function collectClaude(
   for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join(d, ".claude.json"))])) {
     try {
       const projects = JSON.parse(await readFile(file, "utf-8"))?.projects;
-      if (projects && typeof projects === "object") for (const dir of Object.keys(projects)) dirs.add(dir);
+      if (projects && typeof projects === "object") for (const dir of Object.keys(projects)) sink.dirs.add(dir);
     } catch {}
   }
 }
@@ -210,118 +316,163 @@ async function codexStateDatabase(): Promise<string | null> {
   return versions[0] ? join(codexHome(), versions[0][0]) : null;
 }
 
-async function collectCodex(
-  since: number,
-  inYear: (at: number) => boolean,
-  usage: UsageEvent[],
-  prompts: PromptEvent[],
-  dirs: Set<string>,
-  originOf: Map<string, string>,
-): Promise<void> {
+async function collectCodex(sink: Sink): Promise<void> {
   // The thread database keeps every thread with its token total, including
-  // threads whose rollout file is gone. Rollout files cover what it lacks
-  // (older Codex without the database, or a database we cannot read).
-  // Thread ids. The database records the path a thread was written through,
-  // which for a private CODEX_HOME differs from the ~/.codex path of the same file.
+  // threads whose rollout file is gone. Rollout files add what it lacks:
+  // tokens of threads it does not list (older Codex, unreadable database),
+  // and for every thread its turns and activity times.
+  // Thread ids, not paths: the database records the path a thread was written
+  // through, which for a private CODEX_HOME differs from the ~/.codex path.
   const covered = new Set<string>();
+  const helperThreads = new Set<string>();
   const threadCwd = new Map<string, string>();
   const db = await codexStateDatabase();
-  const rows = db ? await queryRows(db,
+  const rows = db ? await queryWithRetry(db,
     `SELECT id, created_at, cwd, model, tokens_used, source, git_origin_url FROM threads
-     WHERE created_at >= ${Math.floor(since / 1000)}`) : null;
+     WHERE created_at >= ${Math.floor(sink.since / 1000)}`) : null;
+  if (db && rows === null) sink.warnings.push("codex-db-unreadable");
   for (const row of rows ?? []) {
-    if (typeof row.id === "string") covered.add(row.id);
+    if (typeof row.id !== "string") continue;
+    covered.add(row.id);
     const cwd = typeof row.cwd === "string" && row.cwd ? row.cwd : null;
-    if (cwd && typeof row.id === "string") threadCwd.set(row.id, cwd);
-    if (cwd && typeof row.git_origin_url === "string" && row.git_origin_url) originOf.set(cwd, row.git_origin_url);
-    const at = num(row.created_at) * 1000;
-    const tokens = num(row.tokens_used);
-    if (!inYear(at) || tokens <= 0) continue;
-    if (cwd) dirs.add(cwd);
+    if (cwd) threadCwd.set(row.id, cwd);
+    if (cwd && typeof row.git_origin_url === "string" && row.git_origin_url) sink.originOf.set(cwd, row.git_origin_url);
     // Sources are "cli", "exec", "vscode"…; helper agents carry a JSON object.
     const helper = typeof row.source === "string" && row.source.startsWith("{");
-    usage.push({
+    if (helper) helperThreads.add(row.id);
+    const at = num(row.created_at) * 1000;
+    const tokens = num(row.tokens_used);
+    if (!sink.inYear(at) || tokens <= 0) continue;
+    if (cwd) sink.dirs.add(cwd);
+    sink.usage.push({
       tool: "codex",
       at,
       tokens,
       model: typeof row.model === "string" && row.model ? row.model : "unknown",
-      session: helper || typeof row.id !== "string" ? null : row.id,
+      session: helper ? null : row.id,
       cwd,
     });
   }
 
-  const files = await recentJsonlFiles([join(codexHome(), "sessions"), join(codexHome(), "archived_sessions")], since);
+  const files = await recentJsonlFiles([join(codexHome(), "sessions"), join(codexHome(), "archived_sessions")], sink.since);
   for (const file of files) {
-    const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file)?.[1];
-    if (id && covered.has(id)) continue;
+    const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file)?.[1];
+    const countTokens = !(fileId && covered.has(fileId));
     // token_count carries the session's running total (it can repeat after a
     // rate-limit update), so each event contributes only its increase.
     let previous = 0;
-    let session: string | null = null;
-    let cwd: string | null = null;
+    let previousCached = 0;
+    let session: string = fileId ?? file;
+    let helper = fileId ? helperThreads.has(fileId) : false;
+    let cwd: string | null = fileId ? threadCwd.get(fileId) ?? null : null;
     let model = "unknown";
-    await forEachJsonLine(file, ['"token_count"', '"turn_context"', '"session_meta"'], (record) => {
+    let turn: Turn | null = null;
+    const closeTurn = () => {
+      if (turn && sink.inYear(turn.at)) sink.turns.push(turn);
+      turn = null;
+    };
+    await forEachJsonLine(file, [
+      '"token_count"', '"turn_context"', '"session_meta"', '"task_started"', '"task_complete"',
+      '"function_call"', '"custom_tool_call"',
+    ], (record) => {
       const payload = record?.payload;
+      const at = Date.parse(record?.timestamp);
       if (record?.type === "session_meta") {
         if (typeof payload?.id === "string") session = payload.id;
+        if (payload?.source && typeof payload.source === "object") helper = true;
         if (typeof payload?.cwd === "string") {
           cwd = payload.cwd;
-          dirs.add(payload.cwd);
+          sink.dirs.add(payload.cwd);
         }
       } else if (record?.type === "turn_context") {
         if (typeof payload?.model === "string") model = payload.model;
+      } else if (payload?.type === "task_started") {
+        closeTurn();
+        // Older rollouts lack the trigger; their interactive turns were all the user's.
+        const trigger = payload.turn_attribution?.turn_trigger;
+        if (!helper && (trigger === undefined || trigger === "user")) turn = { tool: "codex", at, steps: 0, durationMs: 0 };
+      } else if (payload?.type === "task_complete") {
+        if (turn) {
+          const t: Turn = turn;
+          t.durationMs = num(payload.duration_ms) || Math.max(0, at - t.at);
+        }
+        closeTurn();
+      } else if (record?.type === "response_item" && (payload?.type === "function_call" || payload?.type === "custom_tool_call")) {
+        if (turn) (turn as Turn).steps++;
       } else if (payload?.type === "token_count") {
-        const total = num(payload?.info?.total_token_usage?.total_tokens);
+        const usage = payload?.info?.total_token_usage;
+        const total = num(usage?.total_tokens);
         if (total <= previous) return;
-        const at = Date.parse(record.timestamp);
-        if (inYear(at)) usage.push({ tool: "codex", at, tokens: total - previous, model, session: session ?? file, cwd });
+        const cached = num(usage?.cached_input_tokens);
+        if (sink.inYear(at)) {
+          if (!helper) sink.pings.push({ tool: "codex", at, session, cwd });
+          if (countTokens) {
+            sink.usage.push({
+              tool: "codex", at, tokens: total - previous, cacheRead: Math.max(0, cached - previousCached),
+              model, session: helper ? null : session, cwd,
+            });
+          }
+        }
         previous = total;
+        previousCached = cached;
       }
     });
+    closeTurn();
+    if (!countTokens) {
+      sink.codexCache.tokens += previous;
+      sink.codexCache.cacheRead += previousCached;
+    }
   }
 
   // Prompt history: one line per message the user sent.
   await forEachJsonLine(join(codexHome(), "history.jsonl"), '"ts"', (record) => {
     const at = num(record?.ts) * 1000;
-    if (!inYear(at)) return;
-    prompts.push({ tool: "codex", at, cwd: threadCwd.get(record.session_id) ?? null });
+    if (!sink.inYear(at)) return;
+    sink.prompts.push({
+      tool: "codex", at, cwd: threadCwd.get(record.session_id) ?? null,
+      text: typeof record.text === "string" ? record.text : "",
+    });
   });
 }
 
-async function collectOpenCode(
-  since: number,
-  until: number,
-  usage: UsageEvent[],
-  prompts: PromptEvent[],
-  dirs: Set<string>,
-): Promise<void> {
+async function collectOpenCode(sink: Sink): Promise<void> {
   const dbs = [nativeOpenCodeDatabaseFile()];
   for (const profileId of await readdir(OPENCODE_PROFILES_DIR()).catch(() => [])) {
     dbs.push(openCodeProfileV2DatabaseFile(profileId));
   }
   const seen = new Set<string>();
   for (const db of await uniqueExisting(dbs)) {
-    const range = `m.time_created >= ${Math.floor(since)} AND m.time_created < ${Math.floor(until)}`;
-    const messages = await queryRows(db,
+    const tables = await queryWithRetry(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_message'");
+    if (tables === null) {
+      sink.warnings.push("opencode-db-unreadable");
+      continue;
+    }
+    if (!tables.length) continue;
+    const range = `m.time_created >= ${Math.floor(sink.since)} AND m.time_created < ${Math.floor(sink.until)}`;
+    const messages = await queryWithRetry(db,
       `SELECT m.id, m.session_id, m.type, m.time_created AS at, s.directory,
          coalesce(json_extract(m.data, '$.model.id'), json_extract(m.data, '$.modelID')) AS model,
+         CASE WHEN m.type = 'user' THEN json_extract(m.data, '$.text') END AS text,
+         coalesce(json_extract(m.data, '$.tokens.cache.read'), 0) AS cache_read,
          coalesce(json_extract(m.data, '$.tokens.input'), 0) + coalesce(json_extract(m.data, '$.tokens.output'), 0) +
          coalesce(json_extract(m.data, '$.tokens.reasoning'), 0) + coalesce(json_extract(m.data, '$.tokens.cache.read'), 0) +
          coalesce(json_extract(m.data, '$.tokens.cache.write'), 0) AS tokens
        FROM session_message m LEFT JOIN session_v2 s ON s.id = m.session_id
        WHERE m.type IN ('assistant', 'user') AND ${range}`);
+    if (messages === null) sink.warnings.push("opencode-db-unreadable");
     for (const row of messages ?? []) {
       if (typeof row.id !== "string" || seen.has(row.id)) continue;
       seen.add(row.id);
       const cwd = typeof row.directory === "string" && row.directory ? row.directory : null;
-      if (cwd) dirs.add(cwd);
+      if (cwd) sink.dirs.add(cwd);
       if (row.type === "user") {
-        prompts.push({ tool: "opencode", at: num(row.at), cwd });
+        sink.prompts.push({ tool: "opencode", at: num(row.at), cwd, text: typeof row.text === "string" ? row.text : "" });
       } else if (num(row.tokens) > 0) {
-        usage.push({
+        sink.usage.push({
           tool: "opencode",
           at: num(row.at),
           tokens: num(row.tokens),
+          cacheRead: num(row.cache_read),
           model: typeof row.model === "string" && row.model ? basename(row.model) : "unknown",
           session: typeof row.session_id === "string" ? row.session_id : null,
           cwd,
@@ -329,6 +480,19 @@ async function collectOpenCode(
       }
     }
   }
+}
+
+/**
+ * A read of a database the tool may be writing right now: a read-only open
+ * can fail while it checkpoints, and a silent miss would drop most of its usage.
+ */
+async function queryWithRetry(db: string, sql: string): Promise<Record<string, unknown>[] | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const rows = await queryRows(db, sql);
+    if (rows !== null) return rows;
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+  }
+  return null;
 }
 
 function num(value: unknown): number {

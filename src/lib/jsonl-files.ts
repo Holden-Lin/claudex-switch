@@ -40,12 +40,15 @@ export async function forEachJsonLine(
   file: string,
   marker: string | string[],
   onLine: (record: any) => void,
+  /** Optional check on the raw line, to skip large lines without parsing them. */
+  accept?: (line: string) => boolean,
 ): Promise<void> {
   const markers = Array.isArray(marker) ? marker : [marker];
   const lines = createInterface({ input: createReadStream(file, { encoding: "utf-8" }), crlfDelay: Infinity });
   try {
     for await (const line of lines) {
       if (!markers.some((m) => line.includes(m))) continue;
+      if (accept && !accept(line)) continue;
       let record: unknown;
       try {
         record = JSON.parse(line);

@@ -2,6 +2,8 @@
 
 ## Now
 
+- [x] 2026-12-20：v1.38.0 年度总结改为 Wrapped 式故事卡：每张卡讲一个发现，标题即结论（爆发月、主力工具与模型、主线项目、每次提问 AI 自主步数、同时运行的会话数、你和 AI 的作息、缓存占比、年度口头禅、极端瞬间、年度称号、分享总结卡）。每张都是 1080×1350 的 SVG，可在浏览器单张或全部存成 PNG，可一键隐藏项目名；中英两套文案，默认跟随系统语言，`--lang` 可指定。数据不足的卡自动略过。顺带修复：Codex 等 WAL 数据库在写入方退出后（无 -shm）只读打开失败，导致 Codex 用量被悄悄少算一半以上；现在失败时以 immutable 方式重读，仍读不到就在报告里提示。验证：全量测试、类型 / 文档检查、构建通过；真实数据生成 13 张卡，中英文截图检查，无头 Chrome 实测 SVG→PNG 导出成功。
+
 - [x] 2026-12-20：v1.37.0 新增年度总结 `claudex-switch wrapped`，未安装也能 `npx claudex-wrapped`（独立 npm 包，单文件零依赖，Node 18+）。只用新用户本机已有的数据：git 全年代码量、Codex 线程数据库（全部历史）、OpenCode 数据库、Claude Code 会话日志（默认 30 天）与提问历史；报告注明每项覆盖的日期。代码量口径同时用于 `list` 走势：只算本地与远程分支（不算 attic 等备份引用、stash），rebase / cherry-pick 副本按“标题+逐文件行数”去重，单文件一次超 2000 行、单次提交超 1 万行不计。本机实测 19 秒，Node 下 `npm pack` 后经 npx 运行结果一致；全量 780 项测试、类型 / 文档检查与构建通过。
 
 - [ ] 2026-12-20：把 `claudex-wrapped` 发到 npm（名字已确认无人占用；npm 上的 `claudex-switch` 属于他人，不能用）。做法二选一：在 npm 建可发布该包的 token，存为 GitHub 仓库 secret `NPM_TOKEN`，之后每次打 tag 由 release 工作流自动发布；或本机 `npm login` 后在 `packages/claudex-wrapped` 里 `npm publish --access public` 先发一次。完成信号：另一台机器上 `npx claudex-wrapped --no-open` 输出年度摘要。
