@@ -46,6 +46,40 @@ jobs:
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main')
         run: bun run release:guard
 
+  wrapped-portability:
+    # npx @claudex-switch/wrapped runs on whatever machine a stranger has:
+    # check the packaged CLI under plain Node on each OS, against a made-up history.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 24]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the npm package CLI
+        run: bun build ./src/wrapped-cli.ts --target node --outfile ./packages/claudex-wrapped/cli.js
+
+      - name: Run it on a made-up history
+        run: bun scripts/wrapped-smoke.ts
+
   opencode-v2-runtime:
     needs: verify
     runs-on: ubuntu-latest

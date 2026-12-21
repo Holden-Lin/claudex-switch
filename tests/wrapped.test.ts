@@ -11,7 +11,9 @@ import { renderCardSvg, renderHtml, renderTerminal, wrapText } from "../src/lib/
 import { buildStory, coverageNotes, fmtNum, personaText, promoOf, shareText } from "../src/lib/wrapped/story";
 import { REPO_TEXT, REPO_URL, WRAPPED_COMMAND } from "../src/lib/wrapped/brand";
 import { autonomyOf, burstOf, languageOf, phraseOf } from "../src/lib/wrapped/insights";
-import { queryRows } from "../src/providers/opencode/native";
+import { nodeSqliteNeedsFlag, queryRows } from "../src/providers/opencode/native";
+import { forEachJsonLine, recentJsonlFiles } from "../src/lib/jsonl-files";
+import { zstdCompressSync } from "zlib";
 import { existsSync, rmSync } from "fs";
 import { OPENCODE_GLOBAL_DATA_DIR } from "../src/lib/paths";
 import { resetTestHome, TEST_HOME } from "./helpers";
@@ -454,4 +456,73 @@ describe("wrapped command", () => {
 test("local helpers", () => {
   expect(modelName("claude-opus-5-5-20260101")).toBe("claude-opus-5-5");
   expect(localDay(at(6, 15, 0))).toBe("2026-06-15");
+});
+
+describe("portability", () => {
+  test("reads Codex's compressed rollouts, once per thread", async () => {
+    await resetTestHome();
+    const dir = join(TEST_HOME, "logs");
+    const body = JSON.stringify({ type: "event_msg", payload: { type: "token_count" } }) + "\n";
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "a.jsonl.zst"), zstdCompressSync(Buffer.from(body)));
+    await writeFile(join(dir, "b.jsonl"), body);
+    expect((await recentJsonlFiles([dir], 0)).map((f) => f.split(/[\\/]/).pop())).toEqual(["b.jsonl"]);
+    const both = (await recentJsonlFiles([dir], 0, true)).map((f) => f.split(/[\\/]/).pop()).sort();
+    expect(both).toEqual(["a.jsonl.zst", "b.jsonl"]);
+    const seen: unknown[] = [];
+    expect(await forEachJsonLine(join(dir, "a.jsonl.zst"), '"token_count"', (r) => seen.push(r))).toBe(true);
+    expect(seen).toHaveLength(1);
+  });
+
+  test("counts a compressed Codex rollout the database does not list", async () => {
+    await resetTestHome();
+    const id = "01a2935d-08e5-7f31-a146-000000000077";
+    const rollout = [
+      { timestamp: iso(at(6, 15)), type: "session_meta", payload: { id, cwd: REPO() } },
+      { timestamp: iso(at(6, 15)), type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 500 } } } },
+    ].map((r) => JSON.stringify(r)).join("\n") + "\n";
+    const file = join(TEST_HOME, ".codex", "sessions", "2026", "06", "15", `rollout-2026-06-15T12-00-00-${id}`);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(`${file}.jsonl.zst`, zstdCompressSync(Buffer.from(rollout)));
+    // Caught mid-compression: the plain copy is the same thread and counts once.
+    await writeFile(`${file}.jsonl`, rollout);
+    const report = analyzeWrapped(await collectWrappedData(2026, {}), at(12, 20));
+    expect(report.tokens.byTool.codex).toBe(500);
+    expect(report.warnings).toEqual([]);
+    rmSync(`${file}.jsonl`);
+    expect(analyzeWrapped(await collectWrappedData(2026, {}), at(12, 20)).tokens.byTool.codex).toBe(500);
+  });
+
+  test("names a missing git instead of reporting zero lines silently", async () => {
+    await resetTestHome();
+    const path = process.env.PATH;
+    process.env.PATH = join(TEST_HOME, "no-bin");
+    try {
+      const data = await collectWrappedData(2026, {});
+      expect(data.warnings).toEqual(["git-missing"]);
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
+  test("says once per problem how to fix it", () => {
+    const base = analyzeWrapped({
+      year: 2026, since: 0, until: 0, usage: [], prompts: [], turns: [], pings: [], commits: [], repos: [],
+      repoBorn: {}, projectOf: {}, warnings: ["opencode-db-unreadable", "opencode-db-unreadable", "git-missing"], codexCache: { tokens: 0, cacheRead: 0 },
+    }, at(12, 20));
+    const notes = coverageNotes(base, "zh");
+    expect(notes.filter((n) => n.includes("OpenCode"))).toHaveLength(1);
+    expect(notes.join("\n")).toContain("Node 22.13");
+    expect(notes.join("\n")).toContain("没找到 git");
+  });
+
+  test("passes --experimental-sqlite only to the Node versions that need it", () => {
+    expect(nodeSqliteNeedsFlag("22.12.0")).toBe(true);
+    expect(nodeSqliteNeedsFlag("22.5.1")).toBe(true);
+    expect(nodeSqliteNeedsFlag("23.3.0")).toBe(true);
+    expect(nodeSqliteNeedsFlag("22.13.0")).toBe(false);
+    expect(nodeSqliteNeedsFlag("24.1.0")).toBe(false);
+    // Older Node has no node:sqlite at all and rejects the flag.
+    expect(nodeSqliteNeedsFlag("20.18.0")).toBe(false);
+  });
 });

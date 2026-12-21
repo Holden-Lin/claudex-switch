@@ -127,7 +127,7 @@ interface Sink {
 }
 
 /** Sources that exist but could not be read, so their figures are incomplete. */
-export type Warning = "codex-db-unreadable" | "opencode-db-unreadable";
+export type Warning = "codex-db-unreadable" | "codex-compressed-unreadable" | "opencode-db-unreadable" | "git-missing";
 
 export async function collectWrappedData(year: number, options: CollectOptions = {}): Promise<WrappedData> {
   const progress = options.progress ?? (() => {});
@@ -154,6 +154,7 @@ export async function collectWrappedData(year: number, options: CollectOptions =
   await collectOpenCode(sink).catch(() => {});
 
   progress("Reading git history");
+  if ((await git(["--version"])) === null) warn(sink, "git-missing");
   const projectOf: Record<string, string> = {};
   const commonOf: Record<string, string> = {};
   const tops = new Map<string, string>();
@@ -192,6 +193,11 @@ export async function collectWrappedData(year: number, options: CollectOptions =
     usage: sink.usage, prompts: sink.prompts, turns: sink.turns, pings: sink.pings, warnings: sink.warnings, codexCache: sink.codexCache,
     commits, repos: repos.map(([, top]) => top), repoBorn, projectOf,
   };
+}
+
+/** Each warning once, however many places hit it. */
+function warn(sink: Sink, warning: Warning): void {
+  if (!sink.warnings.includes(warning)) sink.warnings.push(warning);
 }
 
 function claudeConfigDirs(): Promise<string[]> {
@@ -330,7 +336,7 @@ async function collectCodex(sink: Sink): Promise<void> {
   const rows = db ? await queryWithRetry(db,
     `SELECT id, created_at, cwd, model, tokens_used, source, git_origin_url FROM threads
      WHERE created_at >= ${Math.floor(sink.since / 1000)}`) : null;
-  if (db && rows === null) sink.warnings.push("codex-db-unreadable");
+  if (db && rows === null) warn(sink, "codex-db-unreadable");
   for (const row of rows ?? []) {
     if (typeof row.id !== "string") continue;
     covered.add(row.id);
@@ -354,9 +360,13 @@ async function collectCodex(sink: Sink): Promise<void> {
     });
   }
 
-  const files = await recentJsonlFiles([join(codexHome(), "sessions"), join(codexHome(), "archived_sessions")], sink.since);
-  for (const file of files) {
-    const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file)?.[1];
+  const files = await recentJsonlFiles([join(codexHome(), "sessions"), join(codexHome(), "archived_sessions")], sink.since, true);
+  // A rollout caught mid-compression exists both plain and as .zst: read it once.
+  const seenIds = new Set<string>();
+  for (const file of files.sort()) {
+    const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/.exec(file)?.[1];
+    if (fileId && seenIds.has(fileId)) continue;
+    if (fileId) seenIds.add(fileId);
     const countTokens = !(fileId && covered.has(fileId));
     // token_count carries the session's running total (it can repeat after a
     // rate-limit update), so each event contributes only its increase.
@@ -371,7 +381,7 @@ async function collectCodex(sink: Sink): Promise<void> {
       if (turn && sink.inYear(turn.at)) sink.turns.push(turn);
       turn = null;
     };
-    await forEachJsonLine(file, [
+    const read = await forEachJsonLine(file, [
       '"token_count"', '"turn_context"', '"session_meta"', '"task_started"', '"task_complete"',
       '"function_call"', '"custom_tool_call"',
     ], (record) => {
@@ -418,6 +428,7 @@ async function collectCodex(sink: Sink): Promise<void> {
       }
     });
     closeTurn();
+    if (!read) warn(sink, "codex-compressed-unreadable");
     if (!countTokens) {
       sink.codexCache.tokens += previous;
       sink.codexCache.cacheRead += previousCached;
@@ -444,7 +455,7 @@ async function collectOpenCode(sink: Sink): Promise<void> {
   for (const db of await uniqueExisting(dbs)) {
     const tables = await queryWithRetry(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_message'");
     if (tables === null) {
-      sink.warnings.push("opencode-db-unreadable");
+      warn(sink, "opencode-db-unreadable");
       continue;
     }
     if (!tables.length) continue;
@@ -459,7 +470,7 @@ async function collectOpenCode(sink: Sink): Promise<void> {
          coalesce(json_extract(m.data, '$.tokens.cache.write'), 0) AS tokens
        FROM session_message m LEFT JOIN session_v2 s ON s.id = m.session_id
        WHERE m.type IN ('assistant', 'user') AND ${range}`);
-    if (messages === null) sink.warnings.push("opencode-db-unreadable");
+    if (messages === null) warn(sink, "opencode-db-unreadable");
     for (const row of messages ?? []) {
       if (typeof row.id !== "string" || seen.has(row.id)) continue;
       seen.add(row.id);

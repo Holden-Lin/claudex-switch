@@ -124,11 +124,20 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
         : `${TOOL_NAMES[tool]} history on this machine starts ${fmtDay(from!, lang)}.`);
     }
   }
-  for (const warning of report.warnings) {
-    const tool = warning.startsWith("codex") ? "Codex" : "OpenCode";
-    notes.push(lang === "zh"
-      ? `${tool} 的数据库没能读取，它的用量可能偏少。`
-      : `Could not read ${tool}'s database; its usage may be undercounted.`);
+  const zh = lang === "zh";
+  for (const warning of new Set(report.warnings)) {
+    if (warning === "git-missing") {
+      notes.push(zh ? "没找到 git，代码量没有统计。装好 git 后重新运行即可。" : "git was not found, so lines of code are not counted. Install git and run again.");
+    } else if (warning === "codex-compressed-unreadable") {
+      notes.push(zh
+        ? "这个 Node 版本读不了 Codex 的压缩记录，Codex 的部分统计可能偏少。用 Node 22.15 以上版本运行可补全。"
+        : "This Node version cannot read Codex's compressed logs, so some Codex figures may be low. Run with Node 22.15+ to include them.");
+    } else {
+      const tool = warning.startsWith("codex") ? "Codex" : "OpenCode";
+      notes.push(zh
+        ? `${tool} 的数据库没能读取，它的用量可能偏少。安装 sqlite3，或用 Node 22.13 以上版本运行即可。`
+        : `Could not read ${tool}'s database, so its usage may be undercounted. Install sqlite3 or run with Node 22.13+.`);
+    }
   }
   return notes;
 }

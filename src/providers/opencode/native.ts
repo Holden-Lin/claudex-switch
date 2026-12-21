@@ -89,6 +89,8 @@ async function queryRowsAt(
       // other warnings in the CLI remain visible. argv carries paths/SQL,
       // never credential values, and credentials are returned over stdout.
       const { stdout } = await execFileAsync(process.execPath, [
+        // node:sqlite needs this flag on Node 22.5–22.12; later versions accept it.
+        ...(nodeSqliteNeedsFlag() ? ["--experimental-sqlite"] : []),
         "--disable-warning=ExperimentalWarning", "--input-type=module", "-e",
         `import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync(process.argv[1], { readOnly: true });
@@ -103,6 +105,12 @@ finally { db.close(); }`,
     }
   }
   return null;
+}
+
+/** Node 22.5–22.12 has node:sqlite only behind --experimental-sqlite; Node 23.0–23.3 too. */
+export function nodeSqliteNeedsFlag(version = process.versions.node): boolean {
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  return (major === 22 && minor >= 5 && minor < 13) || (major === 23 && minor < 4);
 }
 
 export interface OpenCodeConsoleCredential {
