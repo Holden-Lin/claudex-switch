@@ -2004,6 +2004,7 @@ async function queryRowsAt(dbPath, sql) {
   if (!process.versions.bun) {
     try {
       const { stdout } = await execFileAsync(process.execPath, [
+        ...nodeSqliteNeedsFlag() ? ["--experimental-sqlite"] : [],
         "--disable-warning=ExperimentalWarning",
         "--input-type=module",
         "-e",
@@ -2019,6 +2020,10 @@ finally { db.close(); }`,
     } catch {}
   }
   return null;
+}
+function nodeSqliteNeedsFlag(version = process.versions.node) {
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  return major === 22 && minor >= 5 && minor < 13 || major === 23 && minor < 4;
 }
 async function readOpenCodeConsoleCredentials(dbPath) {
   if (!await fileExists(dbPath))
@@ -19735,7 +19740,9 @@ import { createReadStream as createReadStream2 } from "fs";
 import { readdir as readdir10, realpath as realpath4, stat as stat9 } from "fs/promises";
 import { join as join25 } from "path";
 import { createInterface as createInterface4 } from "readline";
-async function recentJsonlFiles(roots, since) {
+import * as zlib2 from "zlib";
+async function recentJsonlFiles(roots, since, compressed = false) {
+  const wanted = (name) => name.endsWith(".jsonl") || compressed && name.endsWith(".jsonl.zst");
   const files = new Set;
   const seenDirs = new Set;
   const walk = async (dir) => {
@@ -19755,11 +19762,11 @@ async function recentJsonlFiles(roots, since) {
         const info = await stat9(path).catch(() => null);
         if (info?.isDirectory())
           return walk(path);
-        if (!info || !entry.name.endsWith(".jsonl"))
+        if (!info || !wanted(entry.name))
           return;
         if (info.mtimeMs >= since)
           files.add(await realpath4(path));
-      } else if (entry.name.endsWith(".jsonl")) {
+      } else if (wanted(entry.name)) {
         const info = await stat9(path).catch(() => null);
         if (info && info.mtimeMs >= since)
           files.add(path);
@@ -19769,9 +19776,19 @@ async function recentJsonlFiles(roots, since) {
   await Promise.all(roots.map(walk));
   return [...files];
 }
+function canReadZstd() {
+  return typeof zlib2.createZstdDecompress === "function";
+}
 async function forEachJsonLine(file, marker, onLine, accept) {
   const markers = Array.isArray(marker) ? marker : [marker];
-  const lines = createInterface4({ input: createReadStream2(file, { encoding: "utf-8" }), crlfDelay: Infinity });
+  const zst = file.endsWith(".zst");
+  if (zst && !canReadZstd())
+    return false;
+  const raw = createReadStream2(file);
+  const input = zst ? raw.pipe(zlib2.createZstdDecompress()) : raw;
+  input.setEncoding?.("utf-8");
+  raw.on("error", (err) => input.destroy?.(err));
+  const lines = createInterface4({ input, crlfDelay: Infinity });
   try {
     for await (const line of lines) {
       if (!markers.some((m) => line.includes(m)))
@@ -19786,7 +19803,13 @@ async function forEachJsonLine(file, marker, onLine, accept) {
       }
       onLine(record);
     }
-  } catch {}
+  } catch {} finally {
+    lines.close();
+    raw.destroy();
+    if (input !== raw)
+      input.destroy();
+  }
+  return true;
 }
 
 // src/lib/git-lines.ts
@@ -21666,7 +21689,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.40.0",
+  version: "1.40.1",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -24319,6 +24342,8 @@ async function collectWrappedData(year, options = {}) {
   progress("Reading OpenCode history");
   await collectOpenCode(sink).catch(() => {});
   progress("Reading git history");
+  if (await git(["--version"]) === null)
+    warn2(sink, "git-missing");
   const projectOf = {};
   const commonOf = {};
   const tops = new Map;
@@ -24372,6 +24397,10 @@ async function collectWrappedData(year, options = {}) {
     repoBorn,
     projectOf
   };
+}
+function warn2(sink, warning) {
+  if (!sink.warnings.includes(warning))
+    sink.warnings.push(warning);
 }
 function claudeConfigDirs() {
   const dirs = [CLAUDE_DIR()];
@@ -24499,7 +24528,7 @@ async function collectCodex(sink) {
   const rows = db ? await queryWithRetry(db, `SELECT id, created_at, cwd, model, tokens_used, source, git_origin_url FROM threads
      WHERE created_at >= ${Math.floor(sink.since / 1000)}`) : null;
   if (db && rows === null)
-    sink.warnings.push("codex-db-unreadable");
+    warn2(sink, "codex-db-unreadable");
   for (const row of rows ?? []) {
     if (typeof row.id !== "string")
       continue;
@@ -24527,9 +24556,14 @@ async function collectCodex(sink) {
       cwd
     });
   }
-  const files = await recentJsonlFiles([join31(codexHome(), "sessions"), join31(codexHome(), "archived_sessions")], sink.since);
-  for (const file of files) {
-    const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file)?.[1];
+  const files = await recentJsonlFiles([join31(codexHome(), "sessions"), join31(codexHome(), "archived_sessions")], sink.since, true);
+  const seenIds = new Set;
+  for (const file of files.sort()) {
+    const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/.exec(file)?.[1];
+    if (fileId && seenIds.has(fileId))
+      continue;
+    if (fileId)
+      seenIds.add(fileId);
     const countTokens = !(fileId && covered.has(fileId));
     let previous = 0;
     let previousCached = 0;
@@ -24543,7 +24577,7 @@ async function collectCodex(sink) {
         sink.turns.push(turn);
       turn = null;
     };
-    await forEachJsonLine(file, [
+    const read = await forEachJsonLine(file, [
       '"token_count"',
       '"turn_context"',
       '"session_meta"',
@@ -24606,6 +24640,8 @@ async function collectCodex(sink) {
       }
     });
     closeTurn();
+    if (!read)
+      warn2(sink, "codex-compressed-unreadable");
     if (!countTokens) {
       sink.codexCache.tokens += previous;
       sink.codexCache.cacheRead += previousCached;
@@ -24632,7 +24668,7 @@ async function collectOpenCode(sink) {
   for (const db of await uniqueExisting(dbs)) {
     const tables = await queryWithRetry(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_message'");
     if (tables === null) {
-      sink.warnings.push("opencode-db-unreadable");
+      warn2(sink, "opencode-db-unreadable");
       continue;
     }
     if (!tables.length)
@@ -24648,7 +24684,7 @@ async function collectOpenCode(sink) {
        FROM session_message m LEFT JOIN session_v2 s ON s.id = m.session_id
        WHERE m.type IN ('assistant', 'user') AND ${range}`);
     if (messages === null)
-      sink.warnings.push("opencode-db-unreadable");
+      warn2(sink, "opencode-db-unreadable");
     for (const row of messages ?? []) {
       if (typeof row.id !== "string" || seen.has(row.id))
         continue;
@@ -25170,9 +25206,16 @@ function coverageNotes(report, lang) {
       notes.push(lang === "zh" ? `本机的 ${TOOL_NAMES[tool]} 记录从 ${fmtDay(from, lang)}开始。` : `${TOOL_NAMES[tool]} history on this machine starts ${fmtDay(from, lang)}.`);
     }
   }
-  for (const warning of report.warnings) {
-    const tool = warning.startsWith("codex") ? "Codex" : "OpenCode";
-    notes.push(lang === "zh" ? `${tool} 的数据库没能读取，它的用量可能偏少。` : `Could not read ${tool}'s database; its usage may be undercounted.`);
+  const zh = lang === "zh";
+  for (const warning of new Set(report.warnings)) {
+    if (warning === "git-missing") {
+      notes.push(zh ? "没找到 git，代码量没有统计。装好 git 后重新运行即可。" : "git was not found, so lines of code are not counted. Install git and run again.");
+    } else if (warning === "codex-compressed-unreadable") {
+      notes.push(zh ? "这个 Node 版本读不了 Codex 的压缩记录，Codex 的部分统计可能偏少。用 Node 22.15 以上版本运行可补全。" : "This Node version cannot read Codex's compressed logs, so some Codex figures may be low. Run with Node 22.15+ to include them.");
+    } else {
+      const tool = warning.startsWith("codex") ? "Codex" : "OpenCode";
+      notes.push(zh ? `${tool} 的数据库没能读取，它的用量可能偏少。安装 sqlite3，或用 Node 22.13 以上版本运行即可。` : `Could not read ${tool}'s database, so its usage may be undercounted. Install sqlite3 or run with Node 22.13+.`);
+    }
   }
   return notes;
 }
