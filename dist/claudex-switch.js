@@ -19803,7 +19803,12 @@ async function forEachJsonLine(file, marker, onLine, accept) {
       }
       onLine(record);
     }
-  } catch {}
+  } catch {} finally {
+    lines.close();
+    raw.destroy();
+    if (input !== raw)
+      input.destroy();
+  }
   return true;
 }
 

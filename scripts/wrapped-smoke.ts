@@ -84,7 +84,12 @@ try {
   const html = readFileSync(out, "utf-8");
   check("report page written with the brand", html.includes("Claudex Switch") && html.includes("npx @claudex-switch/wrapped"), html.length);
 } finally {
-  rmSync(home, { recursive: true, force: true });
+  // Best effort: Windows can still hold a handle on the fixture for a moment.
+  try {
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch (err) {
+    console.log(`(left ${home}: ${err instanceof Error ? err.message : err})`);
+  }
 }
 if (failures.length) {
   console.error(`${failures.length} check(s) failed`);

@@ -83,6 +83,11 @@ export async function forEachJsonLine(
     }
   } catch {
     // Unreadable or vanished mid-read: keep what was read.
+  } finally {
+    // A failed decompressor unpipes but leaves the file open: close everything.
+    lines.close();
+    raw.destroy();
+    if (input !== raw) (input as NodeJS.ReadableStream & { destroy: () => void }).destroy();
   }
   return true;
 }

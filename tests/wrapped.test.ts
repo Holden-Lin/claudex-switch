@@ -472,6 +472,14 @@ describe("portability", () => {
     const seen: unknown[] = [];
     expect(await forEachJsonLine(join(dir, "a.jsonl.zst"), '"token_count"', (r) => seen.push(r))).toBe(true);
     expect(seen).toHaveLength(1);
+    // A corrupt archive yields nothing and leaves no file open behind it.
+    await writeFile(join(dir, "bad.jsonl.zst"), Buffer.alloc(1 << 20, 7));
+    const { readdirSync } = await import("fs");
+    const fds = () => (existsSync("/dev/fd") ? readdirSync("/dev/fd").length : 0);
+    const before = fds();
+    for (let i = 0; i < 20; i++) expect(await forEachJsonLine(join(dir, "bad.jsonl.zst"), "x", () => {})).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fds() - before).toBeLessThan(5);
   });
 
   test("counts a compressed Codex rollout the database does not list", async () => {
