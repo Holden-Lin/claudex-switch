@@ -331,6 +331,10 @@ describe("remote collection", () => {
     expect(npx.stdin).toBeNull();
     expect(npx.command).toContain("npx -y @claudex-switch/wrapped@1.41.0 --export - --year 2026");
     await expect(remotePlan(2026, "latest", "/nowhere/x.ts")).rejects.toThrow();
+    // The bundle is an ES module: Node must read stdin as one (Node 18/20 default to CommonJS).
+    const piped = await remotePlan(2026, "1.41.0", join(import.meta.dir, "..", "packages", "claudex-wrapped", "cli.js"));
+    expect(piped.stdin).not.toBeNull();
+    expect(piped.command).toContain("exec node --input-type=module - --export - --year 2026");
   });
 
   test("reads another machine's export over ssh", async () => {

@@ -112,6 +112,16 @@ try {
   const merged = JSON.parse(run(["--json", "--import", exportFile]));
   check("merge keeps totals for copied history", merged.tokens.total === report.tokens.total && merged.code.added === report.code.added, { before: report.tokens.total, after: merged.tokens.total });
   check("merge names two machines", merged.devices?.length === 2 && merged.multi.duplicates.sessions > 0, merged.multi?.duplicates);
+  // The command --host runs on the other machine, run here through sh with the bundle on stdin.
+  if (process.platform !== "win32") {
+    const { remotePlan } = await import("../src/lib/wrapped/remote");
+    const { parseExport } = await import("../src/lib/wrapped/devices");
+    const plan = await remotePlan(new Date().getFullYear(), "0.0.0", cli);
+    const remote = spawnSync("/bin/sh", ["-c", plan.command], { input: plan.stdin!, env: { ...env, HOME: other, PATH: `${dirname(spawnSync(node, ["-p", "process.execPath"], { encoding: "utf-8" }).stdout.trim())}:${process.env.PATH}` }, maxBuffer: 64 * 1024 * 1024 });
+    let parsed: { usage: unknown[] } | null = null;
+    try { parsed = parseExport(remote.stdout); } catch {}
+    check("remote command runs the piped bundle", remote.status === 0 && !!parsed && parsed.usage.length > 0, { status: remote.status, err: remote.stderr.toString().split("\n").filter((l) => /rror/.test(l)).slice(0, 2) });
+  }
   try { rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
 } finally {
   // Best effort: Windows can still hold a handle on the fixture for a moment.

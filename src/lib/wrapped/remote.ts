@@ -30,7 +30,7 @@ export function remoteScript(run: string): string {
 export interface RemotePlan {
   /** Command line the remote shell runs. */
   command: string;
-  /** Script fed to `node -` on stdin, when this run has one to send. */
+  /** Script fed to `node -` on stdin, when this run has one to send. The bundle is an ES module, so stdin is read as one. */
   stdin: Buffer | null;
 }
 
@@ -41,10 +41,10 @@ export interface RemotePlan {
 export async function remotePlan(year: number, version: string, script = process.argv[1]): Promise<RemotePlan> {
   const args = `--export - --year ${Math.trunc(year)}`;
   if (script && /(^|[\\/])cli\.js$/.test(script) && existsSync(script)) {
-    return { command: remoteScript(`node - ${args}`), stdin: await readFile(script) };
+    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile(script) };
   }
   const bundled = script ? join(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
-  if (bundled && existsSync(bundled)) return { command: remoteScript(`node - ${args}`), stdin: await readFile(bundled) };
+  if (bundled && existsSync(bundled)) return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile(bundled) };
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("unknown version");
   return { command: remoteScript(`npx -y @claudex-switch/wrapped@${version} ${args}`), stdin: null };
 }

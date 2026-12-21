@@ -5620,11 +5620,11 @@ function remoteScript(run) {
 async function remotePlan(year, version, script = process.argv[1]) {
   const args = `--export - --year ${Math.trunc(year)}`;
   if (script && /(^|[\\/])cli\.js$/.test(script) && existsSync2(script)) {
-    return { command: remoteScript(`node - ${args}`), stdin: await readFile21(script) };
+    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile21(script) };
   }
   const bundled = script ? join32(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
   if (bundled && existsSync2(bundled))
-    return { command: remoteScript(`node - ${args}`), stdin: await readFile21(bundled) };
+    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile21(bundled) };
   if (!/^\d+\.\d+\.\d+$/.test(version))
     throw new Error("unknown version");
   return { command: remoteScript(`npx -y @claudex-switch/wrapped@${version} ${args}`), stdin: null };
