@@ -7,6 +7,29 @@
 
 ---
 
+## 🎉 2026 AI Coding Wrapped
+
+How much code did you and your AI write this year? See your token burn, coding habits, top projects and how you work with AI, one finding per card, each one ready to save and share.
+
+No need to install Claudex Switch. Just run:
+
+```bash
+npx @claudex-switch/wrapped
+```
+
+Generated locally · no sign-up · your coding history never leaves your machine
+
+<p>
+  <img src="docs/images/wrapped/wrapped-en-cover.jpg" width="31%" alt="Wrapped cover: lines of code, tokens, active days">
+  <img src="docs/images/wrapped/wrapped-en-autonomy.jpg" width="31%" alt="A finding: one prompt from you, 12 steps from your AI">
+  <img src="docs/images/wrapped/wrapped-en-persona.jpg" width="31%" alt="Your card: your title for the year and key figures">
+</p>
+<sub>Sample data, not a real person's year. Details in <a href="#5-your-year-in-review-wrapped">Your Year in Review</a>.</sub>
+
+**Wrapped is just one feature of Claudex Switch.** Switch accounts, check quotas, and manage your AI coding tools from one terminal 👇
+
+---
+
 ## 💡 What Pain Points Does It Solve?
 
 When using Claude Code, Codex, or OpenCode for daily AI coding, developers often juggle multiple accounts (personal, work, backup, and relay APIs). Single-account native CLIs lead to four major pain points:
@@ -153,9 +176,9 @@ claudex-switch refresh <alias>
 ```
 
 ### 5. Your Year in Review (Wrapped)
-One command turns your year of AI coding into Spotify-Wrapped-style cards, one finding each: "In October, your output jumped 4×", "One prompt from you. 14 steps from your AI.", your phrase of the year, and a title to end on. Every card is 1080×1350 and saves as an image to post, with a switch to hide project names. Without claudex-switch installed, run `npx claudex-wrapped`.
+One command turns your year of AI coding into Spotify-Wrapped-style cards, one finding each: "In October, your output jumped 4×", "One prompt from you. 14 steps from your AI.", your phrase of the year, and a title to end on. Every card is 1080×1350 and saves as an image to post, with a switch to hide project names and a button to copy a ready-made post. Without claudex-switch installed, run `npx @claudex-switch/wrapped` (needs Node 18+).
 ```bash
-claudex-switch wrapped                # or: npx claudex-wrapped
+claudex-switch wrapped                # or: npx @claudex-switch/wrapped
 claudex-switch wrapped --scan ~/code  # also count every git repo under a folder
 claudex-switch wrapped --lang zh      # Chinese cards (default follows your system language)
 ```
@@ -179,7 +202,7 @@ It only reads what is already on your machine, uploads nothing, and needs no set
 | `claudex-switch import` | - | One-click import from `claude-switch` / `codex-auth` |
 | `claudex-switch refresh <alias>` | - | Re-authenticate in a throw-away login space; cancelling or signing in as another account changes nothing |
 | `claudex-switch webconfig` | - | Open local web UI for batch configuration |
-| `claudex-switch wrapped` | - | Your year in code and AI tokens (without installing: `npx claudex-wrapped`) |
+| `claudex-switch wrapped` | - | Your year in code and AI tokens (without installing: `npx @claudex-switch/wrapped`) |
 | `claudex-switch model <alias> <model>` | - | Change default model for an account |
 | `claudex-switch rename <old> <new>` | - | Rename an alias |
 | `claudex-switch remove <alias>` | `rm` | Remove alias only (preserves underlying credentials) |

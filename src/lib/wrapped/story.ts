@@ -1,6 +1,7 @@
 import { TOOLS, type Tool } from "./collect";
 import type { WrappedReport } from "./analyze";
 import type { PersonaId } from "./insights";
+import { BRAND, REPO_TEXT, WRAPPED_COMMAND } from "./brand";
 
 // The report as a story: one finding per card, the headline states the
 // finding. Cards whose data is missing are skipped, never padded. Copy lives
@@ -19,7 +20,7 @@ export type Viz =
   | { kind: "big"; value: string; unit: string }
   | { kind: "phrases"; top: Array<{ text: string; count: string }>; languages: Array<{ label: string; share: number }> }
   | { kind: "tiles"; items: Array<{ value: string; label: string; sub?: string; anon?: string }> }
-  | { kind: "persona"; title: string; tagline: string; facts: string[] };
+  | { kind: "persona"; title: string; tagline: string; facts: Array<{ value: string; label: string }> };
 
 export interface Card {
   id: string;
@@ -165,6 +166,11 @@ const PERSONAS: Record<PersonaId, { zh: [string, string]; en: [string, string] }
 
 export function personaText(report: WrappedReport, lang: Lang): { title: string; tagline: string } {
   const i = report.insights;
+  if (report.activeDays === 0) {
+    return lang === "zh"
+      ? { title: "新手上路", tagline: "本机还没有 AI 编程记录。用 Claude Code、Codex 或 OpenCode 写点代码，再来看看。" }
+      : { title: "Just Getting Started", tagline: "No AI coding history on this machine yet. Code with Claude Code, Codex or OpenCode, then come back." };
+  }
   const [title, template] = PERSONAS[i.persona][lang];
   const values: Record<string, string> = {
     peak: String(i.concurrency?.peakSessions ?? 0),
@@ -177,6 +183,21 @@ export function personaText(report: WrappedReport, lang: Lang): { title: string;
   };
   return { title, tagline: template.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "") };
 }
+
+const KICKERS: Record<string, { zh: string; en: string }> = {
+  cover: { zh: "年度报告", en: "YEAR IN REVIEW" },
+  months: { zh: "代码产量", en: "YOUR OUTPUT" },
+  tools: { zh: "工具", en: "YOUR TOOLS" },
+  models: { zh: "模型", en: "YOUR MODELS" },
+  project: { zh: "年度项目", en: "TOP PROJECT" },
+  autonomy: { zh: "放手程度", en: "AUTONOMY" },
+  concurrency: { zh: "并行", en: "PARALLEL AGENTS" },
+  clock: { zh: "作息", en: "YOUR HOURS" },
+  cache: { zh: "上下文", en: "CONTEXT" },
+  phrases: { zh: "口头禅", en: "YOUR WORDS" },
+  moments: { zh: "高光时刻", en: "MOMENTS" },
+  persona: { zh: "年度名片", en: "YOUR CARD" },
+};
 
 const PALETTE: Record<string, { colors: [string, string]; accent: string }> = {
   cover: { colors: ["#0b1026", "#3b1d6e"], accent: "#c4b5fd" },
@@ -191,7 +212,6 @@ const PALETTE: Record<string, { colors: [string, string]; accent: string }> = {
   phrases: { colors: ["#22060f", "#7a1f3d"], accent: "#fda4af" },
   moments: { colors: ["#0c0c0c", "#3a3a3a"], accent: "#fde68a" },
   persona: { colors: ["#1f1200", "#8a5a00"], accent: "#fde68a" },
-  summary: { colors: ["#0b1026", "#3b1d6e"], accent: "#c4b5fd" },
 };
 
 export function buildStory(report: WrappedReport, lang: Lang): Card[] {
@@ -205,20 +225,15 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const gitNote = report.coverage.git.from
     ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}`
     : "";
-  const kicker = `CLAUDEX WRAPPED ${report.year}`;
   const cards: Card[] = [];
-  const push = (id: keyof typeof PALETTE, card: Omit<Card, "id" | "colors" | "accent" | "kicker"> & { kicker?: string }) =>
-    cards.push({ id, kicker, ...card, ...PALETTE[id]! });
+  const push = (id: keyof typeof PALETTE, card: Omit<Card, "id" | "colors" | "accent" | "kicker">) =>
+    cards.push({ id, kicker: KICKERS[id]![lang], ...card, ...PALETTE[id]! });
   const code = report.code;
   const tokens = report.tokens.total;
 
-  // Cover.
+  // Cover: the brand is the title, the year's totals are the figures.
   push("cover", {
-    headline: code.added > 0
-      ? zh ? `${report.year}，你和 AI 一起写下了 ${zhCount(n(code.added), "行")}代码` : `In ${report.year}, you and your AI wrote ${n(code.added)} lines of code`
-      : tokens > 0
-        ? zh ? `${report.year}，你和 AI 一起烧掉了 ${n(tokens)} token` : `In ${report.year}, you and your AI burned ${n(tokens)} tokens`
-        : zh ? `${report.year}，你的 AI 编程年度报告` : `Your ${report.year} in AI coding`,
+    headline: zh ? "你的 AI 编程年度报告" : "Your year of coding with AI.",
     viz: {
       kind: "stats",
       items: [
@@ -413,31 +428,25 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
     });
   }
 
-  // Persona.
+  // Persona: the year's name card, the one card worth sharing alone.
   const persona = personaText(report, lang);
   push("persona", {
-    headline: zh ? "你的年度称号是" : "Your title this year",
-    viz: { kind: "persona", title: persona.title, tagline: persona.tagline, facts: [] },
-    body: [],
-    note: "",
-  });
-
-  // Summary to share.
-  push("summary", {
-    headline: persona.title,
+    headline: zh ? "你的年度称号" : "Your title this year",
     viz: {
-      kind: "tiles",
-      items: [
+      kind: "persona",
+      title: persona.title,
+      tagline: persona.tagline,
+      facts: [
         ...(code.added ? [{ value: `+${n(code.added)}`, label: zh ? "行代码" : "lines of code" }] : []),
         ...(tokens ? [{ value: n(tokens), label: "tokens" }] : []),
-        { value: String(report.activeDays), label: zh ? "活跃日" : "active days" },
+        { value: String(report.activeDays), label: zh ? "个活跃日" : "active days" },
+        ...(i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个 AI 同时在跑" : "AIs at once" }] : []),
         ...(i.autonomy ? [{ value: String(i.autonomy.stepsMedian), label: zh ? "步 / 每次提问" : "steps per prompt" }] : []),
-        ...(i.concurrency ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个 AI 同时在跑" : "AIs at once" }] : []),
         ...(p.top[0] ? [{ value: `「${p.top[0].text}」`, label: zh ? "年度口头禅" : "phrase of the year" }] : []),
-      ].slice(0, 6),
+      ].slice(0, 4),
     },
     body: [],
-    note: zh ? "npx claudex-wrapped · 生成你的年度报告" : "npx claudex-wrapped · get yours",
+    note: "",
   });
 
   return cards;
@@ -448,3 +457,88 @@ function localDayOf(ms: number): string {
   const pad = (v: number) => String(v).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+/** The year's three headline figures, for the share text and the terminal. */
+export function topStats(report: WrappedReport, lang: Lang): Array<{ emoji: string; short: string; sentence: string }> {
+  const zh = lang === "zh";
+  const n = (v: number) => fmtNum(v, lang);
+  const projects = report.projects.filter((p) => p.tokens > 0 || p.added > 0 || p.commits > 0).length;
+  const stats: Array<{ emoji: string; short: string; sentence: string } | null> = [
+    report.tokens.total > 0
+      ? { emoji: "🤖", short: `${n(report.tokens.total)} token${zh ? "" : "s"}`, sentence: zh ? `消耗了 ${n(report.tokens.total)} token` : `${n(report.tokens.total)} tokens` }
+      : null,
+    report.code.added > 0
+      ? { emoji: "💻", short: zh ? zhCount(n(report.code.added), "行代码") : `${n(report.code.added)} lines`, sentence: zh ? `写下了 ${zhCount(n(report.code.added), "行代码")}` : `${n(report.code.added)} lines of code` }
+      : null,
+    report.activeDays > 0
+      ? { emoji: "📅", short: zh ? `${report.activeDays} 个活跃日` : `${report.activeDays} active days`, sentence: zh ? `活跃了 ${report.activeDays} 天` : `${report.activeDays} active days` }
+      : null,
+    projects > 0
+      ? { emoji: "🚀", short: zh ? `${projects} 个项目` : `${projects} projects`, sentence: zh ? `参与了 ${projects} 个项目` : `${projects} projects` }
+      : null,
+  ];
+  return stats.filter((s) => s !== null).slice(0, 3);
+}
+
+/** Text to paste beside a shared card. No project names, paths or prompts. */
+export function shareText(report: WrappedReport, lang: Lang): string {
+  const zh = lang === "zh";
+  const title = personaText(report, lang).title;
+  const stats = topStats(report, lang).map((s) => `${s.emoji} ${s.sentence}`);
+  return [
+    zh ? `我的 ${report.year} AI 编程年度总结` : `My ${report.year} AI Coding Wrapped`,
+    "",
+    ...stats,
+    ...(stats.length ? [""] : []),
+    zh ? `我的年度称号是「${title}」。` : `My coding personality: ${title}`,
+    "",
+    zh ? "你也可以在本地生成自己的报告：" : "Get yours locally:",
+    WRAPPED_COMMAND,
+    REPO_TEXT,
+  ].join("\n");
+}
+
+export interface Promo {
+  kind: "multi-tool" | "single-tool" | "general";
+  title: string;
+  lines: string[];
+}
+
+/**
+ * Which part of Claudex Switch fits this person, from the report alone: no
+ * config, credential or account is read for it.
+ */
+export function promoOf(report: WrappedReport, lang: Lang): Promo {
+  const zh = lang === "zh";
+  const used = TOOLS.filter((t) => report.coverage[t].days > 0).sort((a, b) => report.coverage[b].days - report.coverage[a].days);
+  if (used.length >= 2) {
+    const names = used.map((t) => TOOL_NAMES[t]);
+    return {
+      kind: "multi-tool",
+      title: zh ? `今年，你使用了 ${used.length} 种 AI 编程工具。` : `This year you used ${used.length} AI coding tools.`,
+      lines: zh
+        ? [`${names.join("、")}，何必分别管理？`, "在一个终端里切换账号、查看剩余额度、管理多个 AI 编程工具。"]
+        : [`${names.join(", ")}: why manage them apart?`, "Switch accounts, check remaining quota and run all your AI coding tools from one terminal."],
+    };
+  }
+  const only = used[0];
+  if (only && report.coverage[only].days >= 20) {
+    const days = report.coverage[only].days;
+    const name = TOOL_NAMES[only];
+    const pitch = only === "opencode"
+      ? zh ? "Claudex Switch 可以在终端里切换 OpenCode 账号，查看 OpenCode Go 额度和使用趋势。" : "Claudex Switch switches OpenCode accounts and shows your OpenCode Go quota and usage trend in the terminal."
+      : zh ? "Claudex Switch 可以直接在终端中展示账号额度和使用趋势。" : "Claudex Switch shows each account's quota and your usage trend right in the terminal.";
+    return {
+      kind: "single-tool",
+      title: zh ? `今年，${name} 陪你写了 ${days} 天代码。` : `This year, ${name} coded with you on ${days} days.`,
+      lines: [zh ? "想知道当前额度还剩多少、什么时候重置？" : "Want to know how much quota is left, and when it resets?", pitch],
+    };
+  }
+  return {
+    kind: "general",
+    title: zh ? "想在明年看到更多自己的编程轨迹？" : "Want to see more of your coding year next time?",
+    lines: [zh ? "Claudex Switch 提供多账号管理、额度查询和近期 AI 编程活动趋势。" : "Claudex Switch manages multiple accounts, checks quotas and shows your recent AI coding activity."],
+  };
+}
+
+export const BRAND_LINE = (year: number) => `${BRAND} · ${year} Wrapped`;

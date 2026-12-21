@@ -30,6 +30,7 @@ import { syncCheck } from "./commands/sync-check";
 import { webconfig } from "./commands/webconfig";
 import { doctor } from "./commands/doctor";
 import { wrapped } from "./commands/wrapped";
+import { WRAPPED_COMMAND } from "./lib/wrapped/brand";
 import { blank, error, hint } from "./lib/ui";
 import { runAutoUpdateIfNeeded } from "./lib/update";
 
@@ -55,7 +56,7 @@ const HELP = `
     claudex-switch doctor <alias> [--live] [--restart] [--binary <path>]  Check or update this account's local provider proxy (Antigravity / WorkBuddy / Cursor)
     claudex-switch webconfig [--port <n>] [--no-open]  Open the local config UI
     claudex-switch current             Show active accounts
-    claudex-switch wrapped [--year <yyyy>] [--scan <dir>] [--lang zh|en] [--out <file>] [--no-open] [--json]  Your year in AI coding as shareable cards (also: npx claudex-wrapped)
+    claudex-switch wrapped [--year <yyyy>] [--scan <dir>] [--lang zh|en] [--out <file>] [--no-open] [--json]  Your year in AI coding as shareable cards (also: ${WRAPPED_COMMAND})
     claudex-switch import              Import existing accounts
     claudex-switch update              Upgrade to the latest release
     claudex-switch sync-check [--apply] [--json] [--health]  Compare agent CLIs and model aliases with what was published

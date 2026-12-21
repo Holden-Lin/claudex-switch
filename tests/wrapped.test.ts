@@ -8,7 +8,8 @@ import { dedupeCommits, repoNameFromUrl, scanCommittedLines } from "../src/lib/g
 import { analyzeWrapped, localDay, modelName, type WrappedReport } from "../src/lib/wrapped/analyze";
 import { collectWrappedData } from "../src/lib/wrapped/collect";
 import { renderCardSvg, renderHtml, renderTerminal, wrapText } from "../src/lib/wrapped/cards";
-import { buildStory, coverageNotes, fmtNum } from "../src/lib/wrapped/story";
+import { buildStory, coverageNotes, fmtNum, personaText, promoOf, shareText } from "../src/lib/wrapped/story";
+import { REPO_TEXT, REPO_URL, WRAPPED_COMMAND } from "../src/lib/wrapped/brand";
 import { autonomyOf, burstOf, languageOf, phraseOf } from "../src/lib/wrapped/insights";
 import { queryRows } from "../src/providers/opencode/native";
 import { existsSync, rmSync } from "fs";
@@ -284,30 +285,71 @@ describe("wrapped report", () => {
 
   test("tells the story only with cards its data supports", () => {
     const ids = buildStory(report, "zh").map((c) => c.id);
-    expect(ids).toEqual(["cover", "months", "tools", "models", "project", "phrases", "moments", "persona", "summary"]);
+    expect(ids).toEqual(["cover", "months", "tools", "models", "project", "phrases", "moments", "persona"]);
     const empty = analyzeWrapped({
       year: 2026, since: 0, until: 0, usage: [], prompts: [], turns: [], pings: [], commits: [], repos: [],
       repoBorn: {}, projectOf: {}, warnings: [], codexCache: { tokens: 0, cacheRead: 0 },
     }, at(12, 20));
-    expect(buildStory(empty, "en").map((c) => c.id)).toEqual(["cover", "persona", "summary"]);
+    expect(buildStory(empty, "en").map((c) => c.id)).toEqual(["cover", "persona"]);
+    expect(promoOf(empty, "en").kind).toBe("general");
+    // A machine with no history gets a starting line, not "0 active days".
+    expect(personaText(empty, "en").title).toBe("Just Getting Started");
   });
 
   test("renders standalone cards with escaped names that can be hidden", () => {
     const html = renderHtml(report, "zh");
-    expect(html).toContain("2026，你和 AI 一起写下了 17 行代码");
+    expect(html).toContain("你的 AI 编程年度报告");
     expect(html).toContain("&lt;b&gt;bold");
     expect(html).not.toContain("<b>bold");
     expect(html).not.toMatch(/<(script|link|img|image)[^>]+(src|href)=/);
     expect(html).toContain('data-anon="项目 A"');
-    expect(html).toContain("npx claudex-wrapped");
+    expect(html).toContain("Claudex-Switch-Wrapped-2026");
     // Every card is its own SVG with an explicit size, so it saves as a PNG on its own.
     const cards = buildStory(report, "en");
-    const svg = renderCardSvg(cards[0]!, 0, cards.length, "en");
-    expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" width="1080" height="1350"');
-    expect(svg).toContain("In 2026, you and your AI wrote 17 lines");
+    cards.forEach((card, index) => {
+      const svg = renderCardSvg(card, index, cards.length, "en", 2026);
+      expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" width="1080" height="1350"');
+      // Any one shared image names the brand and the command to get your own.
+      expect(svg).toContain(">Claudex Switch<");
+      expect(svg).toContain("2026 Wrapped");
+      expect(svg).toContain(WRAPPED_COMMAND);
+    });
+    expect(renderCardSvg(cards[0]!, 0, cards.length, "en", 2026)).toContain("Your year of coding with AI.");
     const terminal = renderTerminal(report, "en").join("\n");
     expect(terminal).toContain("Your phrase of the year: “继续”");
     expect(terminal).toContain("The Midnight Hacker");
+  });
+
+  test("share text has the year's figures and the command, never a project name", () => {
+    for (const lang of ["zh", "en"] as const) {
+      const text = shareText(report, lang);
+      expect(text).toContain(WRAPPED_COMMAND);
+      expect(text).toContain(REPO_TEXT);
+      for (const project of report.projects) expect(text).not.toContain(project.name);
+    }
+    expect(shareText(report, "en")).toContain("My coding personality: The Midnight Hacker");
+    expect(shareText(report, "zh")).toContain("我的年度称号是「深夜黑客」");
+  });
+
+  test("recommends the part of Claudex Switch that fits the tools used", () => {
+    const withDays = (days: Record<"claude" | "codex" | "opencode", number>): WrappedReport => ({
+      ...report,
+      coverage: {
+        ...report.coverage,
+        claude: { ...report.coverage.claude, days: days.claude },
+        codex: { ...report.coverage.codex, days: days.codex },
+        opencode: { ...report.coverage.opencode, days: days.opencode },
+      },
+    });
+    const multi = promoOf(withDays({ claude: 3, codex: 40, opencode: 0 }), "zh");
+    expect(multi.kind).toBe("multi-tool");
+    expect(multi.title).toBe("今年，你使用了 2 种 AI 编程工具。");
+    expect(multi.lines[0]).toBe("Codex、Claude Code，何必分别管理？");
+    const single = promoOf(withDays({ claude: 0, codex: 216, opencode: 0 }), "zh");
+    expect(single.kind).toBe("single-tool");
+    expect(single.title).toBe("今年，Codex 陪你写了 216 天代码。");
+    // A light single-tool year gets the general pitch, not a heavy-user one.
+    expect(promoOf(withDays({ claude: 5, codex: 0, opencode: 0 }), "en").kind).toBe("general");
   });
 });
 
@@ -387,15 +429,24 @@ describe("wrapped command", () => {
     const out = join(TEST_HOME, "report.html");
     const logs: string[] = [];
     const log = spyOn(console, "log").mockImplementation((...args) => void logs.push(args.join(" ")));
-    const err = spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stderr: string[] = [];
+    const err = spyOn(process.stderr, "write").mockImplementation((chunk) => (stderr.push(String(chunk)), true));
     try {
-      await wrapped(["--no-open", "--out", out, "--year", "2026"]);
+      await wrapped(["--no-open", "--out", out, "--year", "2026", "--lang", "en"], "npx");
+      await wrapped(["--no-open", "--out", out, "--year", "2026", "--lang", "en"], "installed");
     } finally {
       log.mockRestore();
       err.mockRestore();
     }
+    const banner = stderr.join("");
+    expect(banner).toContain("Claudex Switch · 2026 Wrapped");
+    expect(banner).toContain("Generated locally from your coding history.");
+    const [npx, installed] = logs.join("\n").split("Your 2026 Wrapped is ready!").slice(1);
+    // The npx run points to the main project; an installed user is only shown the share command.
+    expect(npx).toContain(REPO_URL);
+    expect(installed).not.toContain(REPO_URL);
+    expect(installed).toContain(WRAPPED_COMMAND);
     expect(await readFile(out, "utf-8")).toContain("<!DOCTYPE html>");
-    expect(logs.join("\n")).toContain("Claudex Wrapped 2026");
     expect(await readFile(out, "utf-8")).toContain('class="card active"');
   });
 });

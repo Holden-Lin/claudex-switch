@@ -7,6 +7,29 @@
 
 ---
 
+## 🎉 2026 AI 编程年度报告（Wrapped）
+
+这一年，你和 AI 一起写了多少代码？看看你的 token 消耗、编程习惯、年度项目和 AI 使用方式的变化，一张卡讲一个发现，每张都能存成图片分享。
+
+无需安装 Claudex Switch，直接运行：
+
+```bash
+npx @claudex-switch/wrapped
+```
+
+本地生成 · 无需注册 · 不上传编程历史
+
+<p>
+  <img src="docs/images/wrapped/wrapped-zh-cover.jpg" width="31%" alt="年度报告封面：代码行数、token、活跃天数">
+  <img src="docs/images/wrapped/wrapped-zh-autonomy.jpg" width="31%" alt="个人发现：你说一句话，AI 自己连干 12 步">
+  <img src="docs/images/wrapped/wrapped-zh-persona.jpg" width="31%" alt="年度名片：年度称号与关键数据">
+</p>
+<sub>图中为示例数据，不是真实用户的报告。详细说明见 <a href="#5-年度总结wrapped">年度总结</a>。</sub>
+
+**年度报告只是 Claudex Switch 的一个功能。** 它的主业是在一个终端里切换账号、查看额度、管理你的 AI 编程工具 👇
+
+---
+
 ## 💡 它解决什么痛点？
 
 在日常使用 Claude Code、Codex 或 OpenCode 进行 AI 编程时，经常需要在多个账号（个人号、公司号、小号、中转 API）之间周旋。原生 CLI 的单账号设计带来了四大核心痛点：
@@ -172,9 +195,9 @@ claudex-switch refresh <alias>
 Antigravity 的 `refresh agy` 打开与 `agy --run` 相同的原生账号目录。按提示完成登录后退出 agy，下次启动沿用该登录。Claude Code 代理使用独立凭据，需要刷新代理时运行 `claudex-switch refresh agy --cliproxy claudecode`。已登录的原生账号无需退出或清除登录。
 
 ### 5. 年度总结（Wrapped）
-一条命令生成你的 AI 编程年度报告：像 Spotify Wrapped 一样一张卡讲一个发现。比如「10 月，你的代码产量突然翻了 4 倍」「你说一句话，AI 自己连干 14 步」「你今年说得最多的是「继续」」，最后给出年度称号。每张卡 1080×1350，可单独存成图片发到朋友圈、小红书或 X，也能一键隐藏项目名。没装 claudex-switch 也能直接用 `npx claudex-wrapped`。
+一条命令生成你的 AI 编程年度报告：像 Spotify Wrapped 一样一张卡讲一个发现。比如「10 月，你的代码产量突然翻了 4 倍」「你说一句话，AI 自己连干 14 步」「你今年说得最多的是「继续」」，最后给出年度称号。每张卡 1080×1350，可单独存成图片发到朋友圈、小红书或 X，也能一键隐藏项目名，并一键复制分享文案。没装 claudex-switch 也能直接用 `npx @claudex-switch/wrapped`（需要 Node 18+）。
 ```bash
-claudex-switch wrapped              # 或：npx claudex-wrapped
+claudex-switch wrapped              # 或：npx @claudex-switch/wrapped
 claudex-switch wrapped --scan ~/code  # 把某个目录下所有 git 仓库都算进来
 claudex-switch wrapped --lang en      # 英文卡片（默认跟随系统语言）
 ```
@@ -203,7 +226,7 @@ claudex-switch wrapped --lang en      # 英文卡片（默认跟随系统语言�
 | `claudex-switch remove <alias>` | `rm` | 仅删除别名映射（保留底层登录凭证） |
 | `claudex-switch purge <alias>` | - | 彻底删除底层账号及其所有关联别名 |
 | `claudex-switch update` | - | 检查并升级到最新版本 |
-| `claudex-switch wrapped` | - | 年度总结：今年的代码量与 AI token 用量（未安装可用 `npx claudex-wrapped`） |
+| `claudex-switch wrapped` | - | 年度总结：今年的代码量与 AI token 用量（未安装可用 `npx @claudex-switch/wrapped`） |
 
 Codex 和 OpenCode 会话的 autoreview 默认关闭；需要时用 `claudex-switch <alias> --run --autoreview on` 为本次会话开启。
 
