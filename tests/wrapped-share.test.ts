@@ -6,7 +6,7 @@ import { wrapped } from "../src/commands/wrapped";
 import { analyzeWrapped, type WrappedReport } from "../src/lib/wrapped/analyze";
 import type { DeviceInfo, RepoCommit, UsageEvent, WrappedData } from "../src/lib/wrapped/collect";
 import { renderCardSvg, renderHtml } from "../src/lib/wrapped/cards";
-import { buildStory } from "../src/lib/wrapped/story";
+import { buildStory, withoutPhrases } from "../src/lib/wrapped/story";
 import { encodeExport, exportData, mergeData, parseExport, type ExportFile } from "../src/lib/wrapped/devices";
 import { collectRemote, HOST_PATTERN, remotePlan, remoteScript } from "../src/lib/wrapped/remote";
 import { buildShareSource, KIT_SCRIPT, loadKit, recommended, shareFor, type ShareData, type TemplateId } from "../src/lib/wrapped/share/share";
@@ -181,6 +181,10 @@ describe("story cards without project names", () => {
       expect(svg).not.toContain("secret-project");
       expect(svg).not.toContain("evil");
     }
+    // Catchphrases stay out of exported story cards unless asked for.
+    expect(story.map((c, i) => renderCardSvg(c, i, story.length, "zh", 2026)).join("")).toContain("继续");
+    const plain = buildStory(withoutPhrases(report), "zh");
+    for (const [i, card] of plain.entries()) expect(renderCardSvg(card, i, plain.length, "zh", 2026, { anon: true })).not.toContain("继续");
   });
 });
 
@@ -278,6 +282,32 @@ describe("several machines", () => {
     const share = shareFor(source, "cluster", { lang: "en" });
     expect(share.stats[0]).toEqual({ id: "devices", value: 3 });
     expect(JSON.stringify(share) + kit.render(share)).not.toContain("work-laptop");
+  });
+
+  test("same-named projects from two imported machines stay apart unless their roots meet", () => {
+    const a = machine((d) => { d.repoRoots = { app: ["aaaaaaa"] }; d.usage.push(usage("ua", at(5, 1), 100, "/w/app")); });
+    const b = machine((d) => { d.repoRoots = { app: ["bbbbbbb"] }; d.usage.push(usage("ub", at(5, 2), 300, "/w/app")); });
+    const c = machine((d) => { d.repoRoots = { app: ["aaaaaaa"] }; d.usage.push(usage("uc", at(5, 3), 50, "/w/app")); });
+    const empty = emptyData();
+    const { data } = mergeData(empty, mini, [a, b, c].map((d, i) => exportData(d, [laptop, server, { id: "dddddddddddd", label: "third", kind: "Linux" }][i]!)));
+    const projects = analyzeWrapped(data, at(12, 20)).projects;
+    expect(projects.map((p) => [p.name, p.tokens]).sort()).toEqual([["app (box)", 300], ["app", 150]]);
+  });
+
+  test("a Codex thread copied to two machines adds its cache split once", () => {
+    const withThread = (extra: number) => machine((d) => {
+      d.usage.push({ tool: "codex", at: at(6, 1), tokens: 2_000_000, model: "gpt", session: "thread-1", cwd: null });
+      d.codexCache = { tokens: 2_000_000 + extra, cacheRead: 2_000_000, bySession: { "thread-1": [2_000_000, 2_000_000], ...(extra ? { "thread-2": [extra, 0] as [number, number] } : {}) } };
+    });
+    const local = withThread(0);
+    local.usage.push({ ...usage("claude-1", at(6, 2), 2_000_000), cacheRead: 0 });
+    const before = analyzeWrapped(local, at(12, 20)).insights.cacheShare!.share;
+    const { data } = mergeData(local, mini, [exportData(withThread(1_000_000), laptop)]);
+    expect(data.codexCache.tokens).toBe(3_000_000);
+    expect(data.codexCache.cacheRead).toBe(2_000_000);
+    expect(before).toBeCloseTo(0.5);
+    // Thread 1 once, thread 2 (only on the laptop) added: 2M cached of 5M.
+    expect(analyzeWrapped(data, at(12, 20)).insights.cacheShare!.share).toBeCloseTo(0.4);
   });
 
   test("a commit from another time zone lands on this machine's day", () => {

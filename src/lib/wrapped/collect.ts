@@ -73,6 +73,13 @@ export interface RepoCommit extends CommittedChange {
   device?: string;
 }
 
+export interface CodexCache {
+  tokens: number;
+  cacheRead: number;
+  /** The same per thread id, so a thread copied to another machine counts once when merging. */
+  bySession?: Record<string, [number, number]>;
+}
+
 /** A machine whose history is in the data. */
 export interface DeviceInfo {
   /** Stable and anonymous: a hash, not the host name. */
@@ -100,7 +107,7 @@ export interface WrappedData {
    * Cache split of Codex threads counted from its database (whose rows carry
    * only a total), read from their rollouts where those still exist.
    */
-  codexCache: { tokens: number; cacheRead: number };
+  codexCache: CodexCache;
   /** Project name → day of the repo's first commit ever. */
   repoBorn: Record<string, string>;
   /** Project name → hashes of the repo's root commits: two machines' "app" are one project only if these meet. */
@@ -145,7 +152,7 @@ interface Sink {
   /** Codex records each thread's origin URL, which names the repo of a folder since deleted. */
   originOf: Map<string, string>;
   warnings: Warning[];
-  codexCache: { tokens: number; cacheRead: number };
+  codexCache: CodexCache;
 }
 
 /** Sources that exist but could not be read, so their figures are incomplete. */
@@ -165,7 +172,7 @@ export async function collectWrappedData(year: number, options: CollectOptions =
     dirs: new Set<string>([process.cwd(), ...(options.extraDirs ?? [])]),
     originOf: new Map(),
     warnings: [],
-    codexCache: { tokens: 0, cacheRead: 0 },
+    codexCache: { tokens: 0, cacheRead: 0, bySession: {} },
   };
 
   progress("Reading Claude Code logs");
@@ -457,6 +464,7 @@ async function collectCodex(sink: Sink): Promise<void> {
     if (!countTokens) {
       sink.codexCache.tokens += previous;
       sink.codexCache.cacheRead += previousCached;
+      sink.codexCache.bySession![fileId!] = [previous, previousCached];
     }
   }
 

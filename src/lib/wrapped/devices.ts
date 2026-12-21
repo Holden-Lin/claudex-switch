@@ -5,7 +5,7 @@ import { homedir, hostname } from "os";
 import { gunzipSync, gzipSync } from "zlib";
 import { dedupeCommits } from "../git-lines";
 import { localDay } from "./analyze";
-import { TOOLS, type DeviceInfo, type PromptEvent, type RepoCommit, type Tool, type Turn, type UsageEvent, type Ping, type WrappedData, type Warning } from "./collect";
+import { TOOLS, type CodexCache, type DeviceInfo, type PromptEvent, type RepoCommit, type Tool, type Turn, type UsageEvent, type Ping, type WrappedData, type Warning } from "./collect";
 
 // One year across several machines. Each machine exports its events (before
 // any totals are made), another machine imports them, and the merged events
@@ -65,7 +65,7 @@ export interface ExportFile {
   repoBorn: Record<string, string>;
   repoRoots: Record<string, string[]>;
   warnings: Warning[];
-  codexCache: { tokens: number; cacheRead: number };
+  codexCache: CodexCache;
 }
 
 export function exportData(data: WrappedData, device: DeviceInfo): ExportFile {
@@ -144,7 +144,13 @@ export function parseExport(bytes: Buffer): ExportFile {
     repoBorn: record(raw.repoBorn, (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null)),
     repoRoots: record(raw.repoRoots, (x) => (Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{7,64}$/.test(h)) : null)),
     warnings: (Array.isArray(raw.warnings) ? raw.warnings : []).filter((w: unknown) => WARNINGS.includes(w as Warning)),
-    codexCache: { tokens: num(raw.codexCache?.tokens) ?? 0, cacheRead: num(raw.codexCache?.cacheRead) ?? 0 },
+    codexCache: {
+      tokens: num(raw.codexCache?.tokens) ?? 0,
+      cacheRead: num(raw.codexCache?.cacheRead) ?? 0,
+      ...(raw.codexCache?.bySession
+        ? { bySession: record(raw.codexCache.bySession, (x) => (Array.isArray(x) && num(x[0]) !== null && num(x[1]) !== null ? [x[0], x[1]] as [number, number] : null)) }
+        : {}),
+    },
   };
 }
 
@@ -188,16 +194,19 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
   const projectOf: Record<string, string> = { ...local.projectOf };
   const repoBorn: Record<string, string> = { ...local.repoBorn };
   const localNames = new Set([...Object.values(local.projectOf), ...local.commits.map((c) => c.repo)]);
+  // Names already taken, by this machine or an import before: a later import is compared with all of them.
+  const taken = new Set(localNames);
   const renames = kept.map((file) => {
     const rename = new Map<string, string>();
     for (const name of new Set([...file.repos, ...Object.keys(file.repoRoots)])) {
       const mine = roots[name] ?? [];
       const theirs = file.repoRoots[name] ?? [];
-      const clash = localNames.has(name) && mine.length > 0 && theirs.length > 0 && !theirs.some((h) => mine.includes(h));
+      const clash = taken.has(name) && mine.length > 0 && theirs.length > 0 && !theirs.some((h) => mine.includes(h));
       const final = clash ? `${name} (${file.device.label})` : name;
       rename.set(name, final);
-      if (!roots[final]) roots[final] = theirs;
+      roots[final] = [...new Set([...(roots[final] ?? []), ...theirs])];
     }
+    for (const final of rename.values()) taken.add(final);
     return rename;
   });
   const nameIn = (i: number, name: string | null) => (name === null ? null : renames[i]!.get(name) ?? name);
@@ -209,7 +218,6 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
   const pings: Ping[] = local.pings.map((p) => ({ ...p, device: here.id }));
   const commitSets: RepoCommit[][] = [local.commits.map((c) => ({ ...c, contentKey: hash(c.contentKey), device: here.id }))];
   const warnings = new Set<Warning>(local.warnings);
-  const codexCache = { ...local.codexCache };
   kept.forEach((file, i) => {
     const id = file.device.id;
     const cwd = (name: string | null) => {
@@ -233,8 +241,6 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
       if (!repoBorn[final] || born < repoBorn[final]!) repoBorn[final] = born;
     }
     for (const w of file.warnings) warnings.add(w);
-    codexCache.tokens += file.codexCache.tokens;
-    codexCache.cacheRead += file.codexCache.cacheRead;
   });
 
   // A session seen on several machines: keep the machine with the most of it.
@@ -256,6 +262,30 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
       for (const [, tokens] of ranked.slice(1)) duplicates.tokens += tokens;
     }
   }
+  // Codex cache split, per thread: a thread on several machines counts once, from its owner.
+  const cacheSources: Array<[string, CodexCache]> = [[here.id, local.codexCache], ...kept.map((f) => [f.device.id, f.codexCache] as [string, CodexCache])];
+  const cacheOf = new Map<string, { device: string; value: [number, number] }>();
+  const codexCache: CodexCache = { tokens: 0, cacheRead: 0, bySession: {} };
+  for (const [device, cache] of cacheSources) {
+    const entries = Object.entries(cache.bySession ?? {});
+    if (!entries.length) {
+      // An export without per-thread figures: its totals as they are.
+      codexCache.tokens += cache.tokens;
+      codexCache.cacheRead += cache.cacheRead;
+      continue;
+    }
+    for (const [id, value] of entries) {
+      const seen = cacheOf.get(id);
+      const ownerDevice = owner.get(`codex\0${id}`);
+      if (!seen || (ownerDevice === device && seen.device !== device)) cacheOf.set(id, { device, value });
+    }
+  }
+  for (const [id, { value }] of cacheOf) {
+    codexCache.tokens += value[0];
+    codexCache.cacheRead += value[1];
+    codexCache.bySession![id] = value;
+  }
+
   // Other events: a copy is the same record found on a second machine. Two
   // equal records on one machine are left as that machine reported them.
   const acrossDevices = <T extends { device?: string }>(items: T[], key: (item: T) => string, dropped?: (item: T) => void): T[] => {

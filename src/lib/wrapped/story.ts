@@ -247,6 +247,11 @@ const PALETTE: Record<string, { colors: [string, string]; accent: string }> = {
   persona: { colors: ["#1f1200", "#8a5a00"], accent: "#fde68a" },
 };
 
+/** The report with no catchphrase in it, for cards written to files to share. */
+export function withoutPhrases(report: WrappedReport): WrappedReport {
+  return { ...report, insights: { ...report.insights, phrases: { ...report.insights.phrases, top: [] } } };
+}
+
 export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const zh = lang === "zh";
   const n = (v: number) => fmtNum(v, lang);
@@ -503,7 +508,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
         ...(code.added ? [{ value: `+${n(code.added)}`, label: zh ? "行代码" : "lines of code" }] : []),
         ...(tokens ? [{ value: n(tokens), label: "tokens" }] : []),
         { value: String(report.activeDays), label: zh ? "个活跃日" : "active days" },
-        ...(i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个 AI 同时在跑" : "AIs at once" }] : []),
+        ...(i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个会话同时在跑" : "sessions at once" }] : []),
         ...(i.autonomy ? [{ value: String(i.autonomy.stepsMedian), label: zh ? "步 / 每次提问" : "steps per prompt" }] : []),
         ...(p.top[0] ? [{ value: `「${p.top[0].text}」`, label: zh ? "年度口头禅" : "phrase of the year" }] : []),
       ].slice(0, 4),

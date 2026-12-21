@@ -10,7 +10,7 @@ import { collectWrappedData } from "../lib/wrapped/collect";
 import { analyzeWrapped, type WrappedReport } from "../lib/wrapped/analyze";
 import { renderCardSvg, renderHtml, renderTerminal } from "../lib/wrapped/cards";
 import { BRAND, fileStem, REPO_URL, WRAPPED_COMMAND } from "../lib/wrapped/brand";
-import { buildStory, detectLang, multiNote, topStats, type Lang } from "../lib/wrapped/story";
+import { buildStory, detectLang, multiNote, topStats, withoutPhrases, type Lang } from "../lib/wrapped/story";
 import { exportData, localDevice, mergeData, readExport, writeExport, type ExportFile } from "../lib/wrapped/devices";
 import { canReach, collectRemote, discoverHosts, HOST_PATTERN, remotePlan } from "../lib/wrapped/remote";
 import { buildShareSource, loadKit, recommended, shareFor, type Ratio, type ShareLang, type TemplateId, type Theme } from "../lib/wrapped/share/share";
@@ -294,7 +294,9 @@ async function exportPngs(report: WrappedReport, options: WrappedOptions): Promi
     return { svg: kit.render(card), width, height, out: join(dir, kit.fileName(card)) };
   });
   if (options.all) {
-    const story = buildStory(report, options.lang);
+    // Files meant for sharing: catchphrases only when asked for, like project names.
+    const shown = options.showPhrase ? report : withoutPhrases(report);
+    const story = buildStory(shown, options.lang);
     story.forEach((card, index) => jobs.push({
       svg: renderCardSvg(card, index, story.length, options.lang, report.year, { anon: !options.showProjects }),
       width: 1080, height: 1350, out: join(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`),

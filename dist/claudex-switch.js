@@ -4420,7 +4420,7 @@ async function collectWrappedData(year, options = {}) {
     dirs: new Set([process.cwd(), ...options.extraDirs ?? []]),
     originOf: new Map,
     warnings: [],
-    codexCache: { tokens: 0, cacheRead: 0 }
+    codexCache: { tokens: 0, cacheRead: 0, bySession: {} }
   };
   progress("Reading Claude Code logs");
   await collectClaude(sink).catch(() => {});
@@ -4735,6 +4735,7 @@ async function collectCodex(sink) {
     if (!countTokens) {
       sink.codexCache.tokens += previous;
       sink.codexCache.cacheRead += previousCached;
+      sink.codexCache.bySession[fileId] = [previous, previousCached];
     }
   }
   await forEachJsonLine(join31(codexHome(), "history.jsonl"), '"ts"', (record) => {
@@ -5422,7 +5423,11 @@ function parseExport(bytes) {
     repoBorn: record(raw.repoBorn, (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null),
     repoRoots: record(raw.repoRoots, (x) => Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{7,64}$/.test(h)) : null),
     warnings: (Array.isArray(raw.warnings) ? raw.warnings : []).filter((w) => WARNINGS.includes(w)),
-    codexCache: { tokens: num4(raw.codexCache?.tokens) ?? 0, cacheRead: num4(raw.codexCache?.cacheRead) ?? 0 }
+    codexCache: {
+      tokens: num4(raw.codexCache?.tokens) ?? 0,
+      cacheRead: num4(raw.codexCache?.cacheRead) ?? 0,
+      ...raw.codexCache?.bySession ? { bySession: record(raw.codexCache.bySession, (x) => Array.isArray(x) && num4(x[0]) !== null && num4(x[1]) !== null ? [x[0], x[1]] : null) } : {}
+    }
   };
 }
 async function readExport(path) {
@@ -5448,17 +5453,19 @@ function mergeData(local, here, imports) {
   const projectOf = { ...local.projectOf };
   const repoBorn = { ...local.repoBorn };
   const localNames = new Set([...Object.values(local.projectOf), ...local.commits.map((c) => c.repo)]);
+  const taken = new Set(localNames);
   const renames = kept.map((file) => {
     const rename = new Map;
     for (const name of new Set([...file.repos, ...Object.keys(file.repoRoots)])) {
       const mine = roots[name] ?? [];
       const theirs = file.repoRoots[name] ?? [];
-      const clash = localNames.has(name) && mine.length > 0 && theirs.length > 0 && !theirs.some((h) => mine.includes(h));
+      const clash = taken.has(name) && mine.length > 0 && theirs.length > 0 && !theirs.some((h) => mine.includes(h));
       const final = clash ? `${name} (${file.device.label})` : name;
       rename.set(name, final);
-      if (!roots[final])
-        roots[final] = theirs;
+      roots[final] = [...new Set([...roots[final] ?? [], ...theirs])];
     }
+    for (const final of rename.values())
+      taken.add(final);
     return rename;
   });
   const nameIn = (i, name) => name === null ? null : renames[i].get(name) ?? name;
@@ -5468,7 +5475,6 @@ function mergeData(local, here, imports) {
   const pings = local.pings.map((p) => ({ ...p, device: here.id }));
   const commitSets = [local.commits.map((c) => ({ ...c, contentKey: hash2(c.contentKey), device: here.id }))];
   const warnings = new Set(local.warnings);
-  const codexCache = { ...local.codexCache };
   kept.forEach((file, i) => {
     const id = file.device.id;
     const cwd = (name) => {
@@ -5498,8 +5504,6 @@ function mergeData(local, here, imports) {
     }
     for (const w of file.warnings)
       warnings.add(w);
-    codexCache.tokens += file.codexCache.tokens;
-    codexCache.cacheRead += file.codexCache.cacheRead;
   });
   const perSession = new Map;
   for (const u of usage) {
@@ -5520,6 +5524,28 @@ function mergeData(local, here, imports) {
       for (const [, tokens] of ranked.slice(1))
         duplicates.tokens += tokens;
     }
+  }
+  const cacheSources = [[here.id, local.codexCache], ...kept.map((f) => [f.device.id, f.codexCache])];
+  const cacheOf = new Map;
+  const codexCache = { tokens: 0, cacheRead: 0, bySession: {} };
+  for (const [device, cache] of cacheSources) {
+    const entries = Object.entries(cache.bySession ?? {});
+    if (!entries.length) {
+      codexCache.tokens += cache.tokens;
+      codexCache.cacheRead += cache.cacheRead;
+      continue;
+    }
+    for (const [id, value] of entries) {
+      const seen = cacheOf.get(id);
+      const ownerDevice = owner.get(`codex\x00${id}`);
+      if (!seen || ownerDevice === device && seen.device !== device)
+        cacheOf.set(id, { device, value });
+    }
+  }
+  for (const [id, { value }] of cacheOf) {
+    codexCache.tokens += value[0];
+    codexCache.cacheRead += value[1];
+    codexCache.bySession[id] = value;
   }
   const acrossDevices = (items, key, dropped) => {
     const firstOn = new Map;
@@ -26251,6 +26277,9 @@ var PALETTE = {
   moments: { colors: ["#0c0c0c", "#3a3a3a"], accent: "#fde68a" },
   persona: { colors: ["#1f1200", "#8a5a00"], accent: "#fde68a" }
 };
+function withoutPhrases(report) {
+  return { ...report, insights: { ...report.insights, phrases: { ...report.insights.phrases, top: [] } } };
+}
 function buildStory(report, lang) {
   const zh = lang === "zh";
   const n = (v) => fmtNum(v, lang);
@@ -26452,7 +26481,7 @@ function buildStory(report, lang) {
         ...code.added ? [{ value: `+${n(code.added)}`, label: zh ? "行代码" : "lines of code" }] : [],
         ...tokens ? [{ value: n(tokens), label: "tokens" }] : [],
         { value: String(report.activeDays), label: zh ? "个活跃日" : "active days" },
-        ...i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个 AI 同时在跑" : "AIs at once" }] : [],
+        ...i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个会话同时在跑" : "sessions at once" }] : [],
         ...i.autonomy ? [{ value: String(i.autonomy.stepsMedian), label: zh ? "步 / 每次提问" : "steps per prompt" }] : [],
         ...p.top[0] ? [{ value: `「${p.top[0].text}」`, label: zh ? "年度口头禅" : "phrase of the year" }] : []
       ].slice(0, 4)
@@ -30671,7 +30700,8 @@ async function exportPngs(report, options) {
     return { svg: kit.render(card), width, height, out: join34(dir, kit.fileName(card)) };
   });
   if (options.all) {
-    const story = buildStory(report, options.lang);
+    const shown = options.showPhrase ? report : withoutPhrases(report);
+    const story = buildStory(shown, options.lang);
     story.forEach((card, index) => jobs.push({
       svg: renderCardSvg(card, index, story.length, options.lang, report.year, { anon: !options.showProjects }),
       width: 1080,
