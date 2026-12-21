@@ -19,6 +19,8 @@ npx @claudex-switch/wrapped
 
 本地生成 · 无需注册 · 不上传编程历史
 
+在手机上？打开 [活动页](https://holden-lin.github.io/claudex-switch/wrapped/)，可以把一段指令发给能操作你电脑的 AI Agent，让它直接生成名片图片发给你。
+
 <p>
   <img src="docs/images/wrapped/wrapped-zh-cover.jpg" width="31%" alt="年度报告封面：代码行数、token、活跃天数">
   <img src="docs/images/wrapped/wrapped-zh-autonomy.jpg" width="31%" alt="个人发现：你说一句话，AI 自己连干 12 步">
@@ -199,7 +201,26 @@ Antigravity 的 `refresh agy` 打开与 `agy --run` 相同的原生账号目录�
 ```bash
 claudex-switch wrapped              # 或：npx @claudex-switch/wrapped
 claudex-switch wrapped --scan ~/code  # 把某个目录下所有 git 仓库都算进来
-claudex-switch wrapped --lang en      # 英文卡片（默认跟随系统语言）
+claudex-switch wrapped --lang en      # 英文卡片（默认跟随系统语言；ja 为日文名片）
+```
+
+**年度名片**：看完故事卡后点「制作我的年度名片」，从「算力富豪」「Agent 指挥家」「超级个体」「硬核工程师」等模板里挑一张（系统按你的数据推荐 2–3 个），选 3–5 个数字、填昵称、换主题（品牌 / 极简 / 庆典）和尺寸（1:1、4:5、9:16），再保存图片或复制文案。点「在手机上分享」会出一个二维码：手机扫码打开 [活动页](https://holden-lin.github.io/claudex-switch/wrapped/) 就能看到同一张卡，保存或用系统分享发出去。卡片数据只在链接的 `#` 之后，不经过服务器存储；项目名、口头禅默认不进入图片、文案和二维码。
+
+**直接出图（给 Agent 或远程终端用）**：
+```bash
+npx @claudex-switch/wrapped --png              # 推荐的 2–3 张名片 PNG + share.txt + summary.json
+npx @claudex-switch/wrapped --png ./out --all  # 指定目录，并导出全部故事卡（项目名自动隐藏）
+npx @claudex-switch/wrapped --png --template engineer --theme mono --ratio 9:16 --nick yourname
+```
+借用本机已装的 Chrome / Edge 在后台渲染（不会下载浏览器）；都没有时存成 SVG。
+
+**多台电脑合并**：在另一台电脑上导出，拷回来合并。导出文件只有数字、时间和项目名，没有对话、代码、路径和账号；同一份历史在多台机器上出现（同步过的 `~/.claude`、迁移过的 `~/.codex`、同一个仓库的多个克隆）只算一次。
+```bash
+npx @claudex-switch/wrapped --export macbook.wrapped     # 在 MacBook 上
+npx @claudex-switch/wrapped --import macbook.wrapped     # 在主力电脑上合并
+npx @claudex-switch/wrapped --host dev-server            # 或经已有的免密 SSH 直接读取（不在远端安装任何东西）
+npx @claudex-switch/wrapped --multi                      # 从 Tailscale 和 ~/.ssh/config 里勾选设备
+npx @claudex-switch/wrapped --serve                      # 通过 Tailscale 在手机上看私人报告（仅 tailnet 内、限时、不开 Funnel）
 ```
 
 只读本机已有的数据，不上传任何内容，也不需要提前配置：

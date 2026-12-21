@@ -34,14 +34,17 @@ export interface UsageEvent {
   /** null for helper runs (Codex auto-review / spawned agents) that are not a session of their own. */
   session: string | null;
   cwd: string | null;
+  /** Machine the event was recorded on; set when several machines' data are merged. */
+  device?: string;
 }
 
 export interface PromptEvent {
   tool: Tool;
   at: number;
   cwd: string | null;
-  /** What the user typed, as the tool recorded it ("" when it did not). */
+  /** What the user typed, as the tool recorded it ("" when it did not, or it came from another machine). */
   text: string;
+  device?: string;
 }
 
 /** One request from the user and what the agent did before the next one. */
@@ -52,6 +55,7 @@ export interface Turn {
   steps: number;
   /** From the request to the agent's last action. */
   durationMs: number;
+  device?: string;
 }
 
 /** A moment an agent session was working, for concurrency and the agents' clock. */
@@ -60,11 +64,23 @@ export interface Ping {
   at: number;
   session: string;
   cwd: string | null;
+  device?: string;
 }
 
 export interface RepoCommit extends CommittedChange {
   /** Project name of the repo (see repoName). */
   repo: string;
+  device?: string;
+}
+
+/** A machine whose history is in the data. */
+export interface DeviceInfo {
+  /** Stable and anonymous: a hash, not the host name. */
+  id: string;
+  /** What the person calls it; the host name unless they chose another. Stays in the private report. */
+  label: string;
+  /** Kind of machine ("Mac mini", "MacBook Pro", "Linux", "Windows PC"): the only part a public card names. */
+  kind: string;
 }
 
 export interface WrappedData {
@@ -87,6 +103,12 @@ export interface WrappedData {
   codexCache: { tokens: number; cacheRead: number };
   /** Project name → day of the repo's first commit ever. */
   repoBorn: Record<string, string>;
+  /** Project name → hashes of the repo's root commits: two machines' "app" are one project only if these meet. */
+  repoRoots?: Record<string, string[]>;
+  /** Machines merged into this data, this one first; absent for a single machine. */
+  devices?: DeviceInfo[];
+  /** What merging removed as copies seen on more than one machine. */
+  duplicates?: { tokens: number; sessions: number; commits: number; prompts: number };
   /**
    * Working directory → project name: its repo's name, else the folder's name.
    * Directories that are gone and match no repo are absent.
@@ -178,11 +200,14 @@ export async function collectWrappedData(year: number, options: CollectOptions =
   }
   const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
   const repoBorn: Record<string, string> = {};
+  const repoRoots: Record<string, string[]> = {};
   const scanned = await Promise.all(repos.map(async ([common, top]) => {
     const name = names.get(common)!;
-    const roots = await git(["-C", top, "log", "--max-parents=0", "--branches", "--remotes", "--format=%ad", "--date=short"]);
-    const born = roots?.trim().split("\n").filter(Boolean).sort()[0];
+    const roots = (await git(["-C", top, "log", "--max-parents=0", "--branches", "--remotes", "--format=%H %ad", "--date=short"]))
+      ?.trim().split("\n").filter(Boolean).map((line) => line.split(" ")) ?? [];
+    const born = roots.map(([, day]) => day!).filter(Boolean).sort()[0];
     if (born && (!repoBorn[name] || born < repoBorn[name]!)) repoBorn[name] = born;
+    repoRoots[name] = [...new Set([...(repoRoots[name] ?? []), ...roots.map(([hash]) => hash!)])].sort();
     const changes = await scanCommittedLines(top, since);
     return (changes ?? []).map((change) => ({ ...change, repo: name }));
   }));
@@ -191,7 +216,7 @@ export async function collectWrappedData(year: number, options: CollectOptions =
   return {
     year, since, until,
     usage: sink.usage, prompts: sink.prompts, turns: sink.turns, pings: sink.pings, warnings: sink.warnings, codexCache: sink.codexCache,
-    commits, repos: repos.map(([, top]) => top), repoBorn, projectOf,
+    commits, repos: repos.map(([, top]) => top), repoBorn, repoRoots, projectOf,
   };
 }
 

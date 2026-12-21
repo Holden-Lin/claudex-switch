@@ -44,6 +44,8 @@ export interface CommittedChange {
   day: string;
   /** Local hour, 0-23. */
   hour: number;
+  /** Author time, epoch ms: lets a machine in another time zone place the commit on its own day. */
+  at: number;
   added: number;
   deleted: number;
   /** Paths whose lines were counted. */
@@ -127,13 +129,13 @@ export async function scanCommittedLines(
     "-C", top, "log", ...(head ? ["HEAD"] : []), "--branches", "--remotes", "--no-merges",
     `--since=${new Date(since).toISOString()}`,
     "--author", `<${email}>`, "--fixed-strings", "--numstat",
-    "--date=format-local:%Y-%m-%d %H", "--format=@%H %ad %s", "--",
+    "--date=format-local:%Y-%m-%d %H", "--format=@%H %ad %at %s", "--",
     ...CODE_EXTENSIONS.map((ext) => `*.${ext}`),
   ]);
   if (out === null) return null;
 
   const changes: CommittedChange[] = [];
-  let current: { hash: string; day: string; hour: number; subject: string; files: string[]; counted: string[]; added: number; deleted: number } | null = null;
+  let current: { hash: string; day: string; hour: number; at: number; subject: string; files: string[]; counted: string[]; added: number; deleted: number } | null = null;
   const flush = () => {
     if (!current) return;
     if (current.added > MAX_LINES_PER_COMMIT) current.added = 0;
@@ -143,6 +145,7 @@ export async function scanCommittedLines(
       contentKey: `${current.subject}\0${current.files.sort().join("\0")}`,
       day: current.day,
       hour: current.hour,
+      at: current.at,
       added: current.added,
       deleted: current.deleted,
       files: current.added || current.deleted ? current.counted : [],
@@ -152,9 +155,9 @@ export async function scanCommittedLines(
   for (const line of out.split("\n")) {
     if (line.startsWith("@")) {
       flush();
-      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) ?(.*)$/.exec(line);
+      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) (\d+) ?(.*)$/.exec(line);
       if (match) {
-        current = { hash: match[1]!, day: match[2]!, hour: Number(match[3]), subject: match[4] ?? "", files: [], counted: [], added: 0, deleted: 0 };
+        current = { hash: match[1]!, day: match[2]!, hour: Number(match[3]), at: Number(match[4]) * 1000, subject: match[5] ?? "", files: [], counted: [], added: 0, deleted: 0 };
       }
       continue;
     }

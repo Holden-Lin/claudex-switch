@@ -19,6 +19,8 @@ npx @claudex-switch/wrapped
 
 Generated locally · no sign-up · your coding history never leaves your machine
 
+On your phone? The [Wrapped page](https://holden-lin.github.io/claudex-switch/wrapped/) gives you a message to send to an AI agent that can work on your computer, so it makes the card images and sends them back.
+
 <p>
   <img src="docs/images/wrapped/wrapped-en-cover.jpg" width="31%" alt="Wrapped cover: lines of code, tokens, active days">
   <img src="docs/images/wrapped/wrapped-en-autonomy.jpg" width="31%" alt="A finding: one prompt from you, 12 steps from your AI">
@@ -180,7 +182,26 @@ One command turns your year of AI coding into Spotify-Wrapped-style cards, one f
 ```bash
 claudex-switch wrapped                # or: npx @claudex-switch/wrapped
 claudex-switch wrapped --scan ~/code  # also count every git repo under a folder
-claudex-switch wrapped --lang zh      # Chinese cards (default follows your system language)
+claudex-switch wrapped --lang zh      # Chinese cards (default follows your system language; ja for Japanese share cards)
+```
+
+**Your card**: after the story, hit "Make my card". Pick a template (Compute Tycoon, Agent Conductor, One-Person Team, The Engineer and more; the two or three your data tells best are starred), choose 3–5 figures, add a nickname, switch theme (Brand, Minimal, Party) and size (1:1, 4:5, 9:16), then save the image or copy the text. "Share from my phone" shows a QR code: scan it and the [Wrapped page](https://holden-lin.github.io/claudex-switch/wrapped/) rebuilds the same card on your phone, ready to save or share. The card's figures live after the `#` in the link and are never stored on a server; project names and your catchphrase stay out of images, text and QR codes unless you turn them on.
+
+**Images straight from the terminal (for agents and remote shells)**:
+```bash
+npx @claudex-switch/wrapped --png              # the 2–3 recommended cards as PNG, plus share.txt and summary.json
+npx @claudex-switch/wrapped --png ./out --all  # into ./out, with every story card (project names hidden)
+npx @claudex-switch/wrapped --png --template engineer --theme mono --ratio 9:16 --nick yourname
+```
+Rendering borrows the Chrome or Edge you already have, headless (no browser download); without one, cards are saved as SVG.
+
+**Several computers**: export on one, merge on another. An export holds figures, times and project names only: no conversations, code, paths or accounts. History that exists on several machines (a synced `~/.claude`, a moved `~/.codex`, clones of one repo) counts once.
+```bash
+npx @claudex-switch/wrapped --export macbook.wrapped     # on the MacBook
+npx @claudex-switch/wrapped --import macbook.wrapped     # on your main machine
+npx @claudex-switch/wrapped --host dev-server            # or read it over SSH you already use (nothing installed there)
+npx @claudex-switch/wrapped --multi                      # pick machines from Tailscale and ~/.ssh/config
+npx @claudex-switch/wrapped --serve                      # read your private report on your phone via Tailscale (tailnet only, time-limited, no Funnel)
 ```
 
 It only reads what is already on your machine, uploads nothing, and needs no setup:

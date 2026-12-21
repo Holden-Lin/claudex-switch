@@ -432,6 +432,181 @@ var init_lock = __esm(() => {
   init_file_lock();
 });
 
+// node_modules/@inquirer/core/dist/esm/lib/key.js
+var isUpKey = (key, keybindings = []) => key.name === "up" || keybindings.includes("vim") && key.name === "k" || keybindings.includes("emacs") && key.ctrl && key.name === "p", isDownKey = (key, keybindings = []) => key.name === "down" || keybindings.includes("vim") && key.name === "j" || keybindings.includes("emacs") && key.ctrl && key.name === "n", isSpaceKey = (key) => key.name === "space", isBackspaceKey = (key) => key.name === "backspace", isTabKey = (key) => key.name === "tab", isNumberKey = (key) => "1234567890".includes(key.name), isEnterKey = (key) => key.name === "enter" || key.name === "return";
+
+// node_modules/@inquirer/core/dist/esm/lib/errors.js
+var AbortPromptError, CancelPromptError, ExitPromptError, HookError, ValidationError;
+var init_errors = __esm(() => {
+  AbortPromptError = class AbortPromptError extends Error {
+    name = "AbortPromptError";
+    message = "Prompt was aborted";
+    constructor(options) {
+      super();
+      this.cause = options?.cause;
+    }
+  };
+  CancelPromptError = class CancelPromptError extends Error {
+    name = "CancelPromptError";
+    message = "Prompt was canceled";
+  };
+  ExitPromptError = class ExitPromptError extends Error {
+    name = "ExitPromptError";
+  };
+  HookError = class HookError extends Error {
+    name = "HookError";
+  };
+  ValidationError = class ValidationError extends Error {
+    name = "ValidationError";
+  };
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/hook-engine.js
+import { AsyncLocalStorage, AsyncResource } from "node:async_hooks";
+function createStore(rl) {
+  const store = {
+    rl,
+    hooks: [],
+    hooksCleanup: [],
+    hooksEffect: [],
+    index: 0,
+    handleChange() {}
+  };
+  return store;
+}
+function withHooks(rl, cb) {
+  const store = createStore(rl);
+  return hookStorage.run(store, () => {
+    function cycle(render) {
+      store.handleChange = () => {
+        store.index = 0;
+        render();
+      };
+      store.handleChange();
+    }
+    return cb(cycle);
+  });
+}
+function getStore() {
+  const store = hookStorage.getStore();
+  if (!store) {
+    throw new HookError("[Inquirer] Hook functions can only be called from within a prompt");
+  }
+  return store;
+}
+function readline() {
+  return getStore().rl;
+}
+function withUpdates(fn) {
+  const wrapped = (...args) => {
+    const store = getStore();
+    let shouldUpdate = false;
+    const oldHandleChange = store.handleChange;
+    store.handleChange = () => {
+      shouldUpdate = true;
+    };
+    const returnValue = fn(...args);
+    if (shouldUpdate) {
+      oldHandleChange();
+    }
+    store.handleChange = oldHandleChange;
+    return returnValue;
+  };
+  return AsyncResource.bind(wrapped);
+}
+function withPointer(cb) {
+  const store = getStore();
+  const { index } = store;
+  const pointer = {
+    get() {
+      return store.hooks[index];
+    },
+    set(value) {
+      store.hooks[index] = value;
+    },
+    initialized: index in store.hooks
+  };
+  const returnValue = cb(pointer);
+  store.index++;
+  return returnValue;
+}
+function handleChange() {
+  getStore().handleChange();
+}
+var hookStorage, effectScheduler;
+var init_hook_engine = __esm(() => {
+  init_errors();
+  hookStorage = new AsyncLocalStorage;
+  effectScheduler = {
+    queue(cb) {
+      const store = getStore();
+      const { index } = store;
+      store.hooksEffect.push(() => {
+        store.hooksCleanup[index]?.();
+        const cleanFn = cb(readline());
+        if (cleanFn != null && typeof cleanFn !== "function") {
+          throw new ValidationError("useEffect return value must be a cleanup function or nothing.");
+        }
+        store.hooksCleanup[index] = cleanFn;
+      });
+    },
+    run() {
+      const store = getStore();
+      withUpdates(() => {
+        store.hooksEffect.forEach((effect) => {
+          effect();
+        });
+        store.hooksEffect.length = 0;
+      })();
+    },
+    clearAll() {
+      const store = getStore();
+      store.hooksCleanup.forEach((cleanFn) => {
+        cleanFn?.();
+      });
+      store.hooksEffect.length = 0;
+      store.hooksCleanup.length = 0;
+    }
+  };
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/use-state.js
+import { AsyncResource as AsyncResource2 } from "node:async_hooks";
+function useState(defaultValue) {
+  return withPointer((pointer) => {
+    const setState = AsyncResource2.bind(function setState(newValue) {
+      if (pointer.get() !== newValue) {
+        pointer.set(newValue);
+        handleChange();
+      }
+    });
+    if (pointer.initialized) {
+      return [pointer.get(), setState];
+    }
+    const value = typeof defaultValue === "function" ? defaultValue() : defaultValue;
+    pointer.set(value);
+    return [value, setState];
+  });
+}
+var init_use_state = __esm(() => {
+  init_hook_engine();
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/use-effect.js
+function useEffect(cb, depArray) {
+  withPointer((pointer) => {
+    const oldDeps = pointer.get();
+    const hasChanged = !Array.isArray(oldDeps) || depArray.some((dep, i) => !Object.is(dep, oldDeps[i]));
+    if (hasChanged) {
+      effectScheduler.queue(cb);
+    }
+    pointer.set(depArray);
+  });
+}
+var init_use_effect = __esm(() => {
+  init_hook_engine();
+});
+
 // node_modules/yoctocolors-cjs/index.js
 var require_yoctocolors_cjs = __commonJS(function(exports, module) {
   var tty = __require("node:tty");
@@ -504,6 +679,439 @@ var require_yoctocolors_cjs = __commonJS(function(exports, module) {
   colors.bgCyanBright = format(106, 49);
   colors.bgWhiteBright = format(107, 49);
   module.exports = colors;
+});
+
+// node_modules/@inquirer/figures/dist/esm/index.js
+import process2 from "node:process";
+function isUnicodeSupported() {
+  if (process2.platform !== "win32") {
+    return process2.env["TERM"] !== "linux";
+  }
+  return Boolean(process2.env["WT_SESSION"]) || Boolean(process2.env["TERMINUS_SUBLIME"]) || process2.env["ConEmuTask"] === "{cmd::Cmder}" || process2.env["TERM_PROGRAM"] === "Terminus-Sublime" || process2.env["TERM_PROGRAM"] === "vscode" || process2.env["TERM"] === "xterm-256color" || process2.env["TERM"] === "alacritty" || process2.env["TERMINAL_EMULATOR"] === "JetBrains-JediTerm";
+}
+var common, specialMainSymbols, specialFallbackSymbols, mainSymbols, fallbackSymbols, shouldUseMain, figures, esm_default, replacements;
+var init_esm = __esm(() => {
+  common = {
+    circleQuestionMark: "(?)",
+    questionMarkPrefix: "(?)",
+    square: "█",
+    squareDarkShade: "▓",
+    squareMediumShade: "▒",
+    squareLightShade: "░",
+    squareTop: "▀",
+    squareBottom: "▄",
+    squareLeft: "▌",
+    squareRight: "▐",
+    squareCenter: "■",
+    bullet: "●",
+    dot: "․",
+    ellipsis: "…",
+    pointerSmall: "›",
+    triangleUp: "▲",
+    triangleUpSmall: "▴",
+    triangleDown: "▼",
+    triangleDownSmall: "▾",
+    triangleLeftSmall: "◂",
+    triangleRightSmall: "▸",
+    home: "⌂",
+    heart: "♥",
+    musicNote: "♪",
+    musicNoteBeamed: "♫",
+    arrowUp: "↑",
+    arrowDown: "↓",
+    arrowLeft: "←",
+    arrowRight: "→",
+    arrowLeftRight: "↔",
+    arrowUpDown: "↕",
+    almostEqual: "≈",
+    notEqual: "≠",
+    lessOrEqual: "≤",
+    greaterOrEqual: "≥",
+    identical: "≡",
+    infinity: "∞",
+    subscriptZero: "₀",
+    subscriptOne: "₁",
+    subscriptTwo: "₂",
+    subscriptThree: "₃",
+    subscriptFour: "₄",
+    subscriptFive: "₅",
+    subscriptSix: "₆",
+    subscriptSeven: "₇",
+    subscriptEight: "₈",
+    subscriptNine: "₉",
+    oneHalf: "½",
+    oneThird: "⅓",
+    oneQuarter: "¼",
+    oneFifth: "⅕",
+    oneSixth: "⅙",
+    oneEighth: "⅛",
+    twoThirds: "⅔",
+    twoFifths: "⅖",
+    threeQuarters: "¾",
+    threeFifths: "⅗",
+    threeEighths: "⅜",
+    fourFifths: "⅘",
+    fiveSixths: "⅚",
+    fiveEighths: "⅝",
+    sevenEighths: "⅞",
+    line: "─",
+    lineBold: "━",
+    lineDouble: "═",
+    lineDashed0: "┄",
+    lineDashed1: "┅",
+    lineDashed2: "┈",
+    lineDashed3: "┉",
+    lineDashed4: "╌",
+    lineDashed5: "╍",
+    lineDashed6: "╴",
+    lineDashed7: "╶",
+    lineDashed8: "╸",
+    lineDashed9: "╺",
+    lineDashed10: "╼",
+    lineDashed11: "╾",
+    lineDashed12: "−",
+    lineDashed13: "–",
+    lineDashed14: "‐",
+    lineDashed15: "⁃",
+    lineVertical: "│",
+    lineVerticalBold: "┃",
+    lineVerticalDouble: "║",
+    lineVerticalDashed0: "┆",
+    lineVerticalDashed1: "┇",
+    lineVerticalDashed2: "┊",
+    lineVerticalDashed3: "┋",
+    lineVerticalDashed4: "╎",
+    lineVerticalDashed5: "╏",
+    lineVerticalDashed6: "╵",
+    lineVerticalDashed7: "╷",
+    lineVerticalDashed8: "╹",
+    lineVerticalDashed9: "╻",
+    lineVerticalDashed10: "╽",
+    lineVerticalDashed11: "╿",
+    lineDownLeft: "┐",
+    lineDownLeftArc: "╮",
+    lineDownBoldLeftBold: "┓",
+    lineDownBoldLeft: "┒",
+    lineDownLeftBold: "┑",
+    lineDownDoubleLeftDouble: "╗",
+    lineDownDoubleLeft: "╖",
+    lineDownLeftDouble: "╕",
+    lineDownRight: "┌",
+    lineDownRightArc: "╭",
+    lineDownBoldRightBold: "┏",
+    lineDownBoldRight: "┎",
+    lineDownRightBold: "┍",
+    lineDownDoubleRightDouble: "╔",
+    lineDownDoubleRight: "╓",
+    lineDownRightDouble: "╒",
+    lineUpLeft: "┘",
+    lineUpLeftArc: "╯",
+    lineUpBoldLeftBold: "┛",
+    lineUpBoldLeft: "┚",
+    lineUpLeftBold: "┙",
+    lineUpDoubleLeftDouble: "╝",
+    lineUpDoubleLeft: "╜",
+    lineUpLeftDouble: "╛",
+    lineUpRight: "└",
+    lineUpRightArc: "╰",
+    lineUpBoldRightBold: "┗",
+    lineUpBoldRight: "┖",
+    lineUpRightBold: "┕",
+    lineUpDoubleRightDouble: "╚",
+    lineUpDoubleRight: "╙",
+    lineUpRightDouble: "╘",
+    lineUpDownLeft: "┤",
+    lineUpBoldDownBoldLeftBold: "┫",
+    lineUpBoldDownBoldLeft: "┨",
+    lineUpDownLeftBold: "┥",
+    lineUpBoldDownLeftBold: "┩",
+    lineUpDownBoldLeftBold: "┪",
+    lineUpDownBoldLeft: "┧",
+    lineUpBoldDownLeft: "┦",
+    lineUpDoubleDownDoubleLeftDouble: "╣",
+    lineUpDoubleDownDoubleLeft: "╢",
+    lineUpDownLeftDouble: "╡",
+    lineUpDownRight: "├",
+    lineUpBoldDownBoldRightBold: "┣",
+    lineUpBoldDownBoldRight: "┠",
+    lineUpDownRightBold: "┝",
+    lineUpBoldDownRightBold: "┡",
+    lineUpDownBoldRightBold: "┢",
+    lineUpDownBoldRight: "┟",
+    lineUpBoldDownRight: "┞",
+    lineUpDoubleDownDoubleRightDouble: "╠",
+    lineUpDoubleDownDoubleRight: "╟",
+    lineUpDownRightDouble: "╞",
+    lineDownLeftRight: "┬",
+    lineDownBoldLeftBoldRightBold: "┳",
+    lineDownLeftBoldRightBold: "┯",
+    lineDownBoldLeftRight: "┰",
+    lineDownBoldLeftBoldRight: "┱",
+    lineDownBoldLeftRightBold: "┲",
+    lineDownLeftRightBold: "┮",
+    lineDownLeftBoldRight: "┭",
+    lineDownDoubleLeftDoubleRightDouble: "╦",
+    lineDownDoubleLeftRight: "╥",
+    lineDownLeftDoubleRightDouble: "╤",
+    lineUpLeftRight: "┴",
+    lineUpBoldLeftBoldRightBold: "┻",
+    lineUpLeftBoldRightBold: "┷",
+    lineUpBoldLeftRight: "┸",
+    lineUpBoldLeftBoldRight: "┹",
+    lineUpBoldLeftRightBold: "┺",
+    lineUpLeftRightBold: "┶",
+    lineUpLeftBoldRight: "┵",
+    lineUpDoubleLeftDoubleRightDouble: "╩",
+    lineUpDoubleLeftRight: "╨",
+    lineUpLeftDoubleRightDouble: "╧",
+    lineUpDownLeftRight: "┼",
+    lineUpBoldDownBoldLeftBoldRightBold: "╋",
+    lineUpDownBoldLeftBoldRightBold: "╈",
+    lineUpBoldDownLeftBoldRightBold: "╇",
+    lineUpBoldDownBoldLeftRightBold: "╊",
+    lineUpBoldDownBoldLeftBoldRight: "╉",
+    lineUpBoldDownLeftRight: "╀",
+    lineUpDownBoldLeftRight: "╁",
+    lineUpDownLeftBoldRight: "┽",
+    lineUpDownLeftRightBold: "┾",
+    lineUpBoldDownBoldLeftRight: "╂",
+    lineUpDownLeftBoldRightBold: "┿",
+    lineUpBoldDownLeftBoldRight: "╃",
+    lineUpBoldDownLeftRightBold: "╄",
+    lineUpDownBoldLeftBoldRight: "╅",
+    lineUpDownBoldLeftRightBold: "╆",
+    lineUpDoubleDownDoubleLeftDoubleRightDouble: "╬",
+    lineUpDoubleDownDoubleLeftRight: "╫",
+    lineUpDownLeftDoubleRightDouble: "╪",
+    lineCross: "╳",
+    lineBackslash: "╲",
+    lineSlash: "╱"
+  };
+  specialMainSymbols = {
+    tick: "✔",
+    info: "ℹ",
+    warning: "⚠",
+    cross: "✘",
+    squareSmall: "◻",
+    squareSmallFilled: "◼",
+    circle: "◯",
+    circleFilled: "◉",
+    circleDotted: "◌",
+    circleDouble: "◎",
+    circleCircle: "ⓞ",
+    circleCross: "ⓧ",
+    circlePipe: "Ⓘ",
+    radioOn: "◉",
+    radioOff: "◯",
+    checkboxOn: "☒",
+    checkboxOff: "☐",
+    checkboxCircleOn: "ⓧ",
+    checkboxCircleOff: "Ⓘ",
+    pointer: "❯",
+    triangleUpOutline: "△",
+    triangleLeft: "◀",
+    triangleRight: "▶",
+    lozenge: "◆",
+    lozengeOutline: "◇",
+    hamburger: "☰",
+    smiley: "㋡",
+    mustache: "෴",
+    star: "★",
+    play: "▶",
+    nodejs: "⬢",
+    oneSeventh: "⅐",
+    oneNinth: "⅑",
+    oneTenth: "⅒"
+  };
+  specialFallbackSymbols = {
+    tick: "√",
+    info: "i",
+    warning: "‼",
+    cross: "×",
+    squareSmall: "□",
+    squareSmallFilled: "■",
+    circle: "( )",
+    circleFilled: "(*)",
+    circleDotted: "( )",
+    circleDouble: "( )",
+    circleCircle: "(○)",
+    circleCross: "(×)",
+    circlePipe: "(│)",
+    radioOn: "(*)",
+    radioOff: "( )",
+    checkboxOn: "[×]",
+    checkboxOff: "[ ]",
+    checkboxCircleOn: "(×)",
+    checkboxCircleOff: "( )",
+    pointer: ">",
+    triangleUpOutline: "∆",
+    triangleLeft: "◄",
+    triangleRight: "►",
+    lozenge: "♦",
+    lozengeOutline: "◊",
+    hamburger: "≡",
+    smiley: "☺",
+    mustache: "┌─┐",
+    star: "✶",
+    play: "►",
+    nodejs: "♦",
+    oneSeventh: "1/7",
+    oneNinth: "1/9",
+    oneTenth: "1/10"
+  };
+  mainSymbols = {
+    ...common,
+    ...specialMainSymbols
+  };
+  fallbackSymbols = {
+    ...common,
+    ...specialFallbackSymbols
+  };
+  shouldUseMain = isUnicodeSupported();
+  figures = shouldUseMain ? mainSymbols : fallbackSymbols;
+  esm_default = figures;
+  replacements = Object.entries(specialMainSymbols);
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/theme.js
+var import_yoctocolors_cjs, defaultTheme;
+var init_theme = __esm(() => {
+  init_esm();
+  import_yoctocolors_cjs = __toESM(require_yoctocolors_cjs(), 1);
+  defaultTheme = {
+    prefix: {
+      idle: import_yoctocolors_cjs.default.blue("?"),
+      done: import_yoctocolors_cjs.default.green(esm_default.tick)
+    },
+    spinner: {
+      interval: 80,
+      frames: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"].map((frame) => import_yoctocolors_cjs.default.yellow(frame))
+    },
+    style: {
+      answer: import_yoctocolors_cjs.default.cyan,
+      message: import_yoctocolors_cjs.default.bold,
+      error: (text) => import_yoctocolors_cjs.default.red(`> ${text}`),
+      defaultAnswer: (text) => import_yoctocolors_cjs.default.dim(`(${text})`),
+      help: import_yoctocolors_cjs.default.dim,
+      highlight: import_yoctocolors_cjs.default.cyan,
+      key: (text) => import_yoctocolors_cjs.default.cyan(import_yoctocolors_cjs.default.bold(`<${text}>`))
+    }
+  };
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/make-theme.js
+function isPlainObject(value) {
+  if (typeof value !== "object" || value === null)
+    return false;
+  let proto = value;
+  while (Object.getPrototypeOf(proto) !== null) {
+    proto = Object.getPrototypeOf(proto);
+  }
+  return Object.getPrototypeOf(value) === proto;
+}
+function deepMerge(...objects) {
+  const output = {};
+  for (const obj of objects) {
+    for (const [key, value] of Object.entries(obj)) {
+      const prevValue = output[key];
+      output[key] = isPlainObject(prevValue) && isPlainObject(value) ? deepMerge(prevValue, value) : value;
+    }
+  }
+  return output;
+}
+function makeTheme(...themes) {
+  const themesToMerge = [
+    defaultTheme,
+    ...themes.filter((theme) => theme != null)
+  ];
+  return deepMerge(...themesToMerge);
+}
+var init_make_theme = __esm(() => {
+  init_theme();
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/use-prefix.js
+function usePrefix({ status = "idle", theme }) {
+  const [showLoader, setShowLoader] = useState(false);
+  const [tick, setTick] = useState(0);
+  const { prefix, spinner } = makeTheme(theme);
+  useEffect(() => {
+    if (status === "loading") {
+      let tickInterval;
+      let inc = -1;
+      const delayTimeout = setTimeout(() => {
+        setShowLoader(true);
+        tickInterval = setInterval(() => {
+          inc = inc + 1;
+          setTick(inc % spinner.frames.length);
+        }, spinner.interval);
+      }, 300);
+      return () => {
+        clearTimeout(delayTimeout);
+        clearInterval(tickInterval);
+      };
+    } else {
+      setShowLoader(false);
+    }
+  }, [status]);
+  if (showLoader) {
+    return spinner.frames[tick];
+  }
+  const iconName = status === "loading" ? "idle" : status;
+  return typeof prefix === "string" ? prefix : prefix[iconName] ?? prefix["idle"];
+}
+var init_use_prefix = __esm(() => {
+  init_use_state();
+  init_use_effect();
+  init_make_theme();
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/use-memo.js
+function useMemo(fn, dependencies) {
+  return withPointer((pointer) => {
+    const prev = pointer.get();
+    if (!prev || prev.dependencies.length !== dependencies.length || prev.dependencies.some((dep, i) => dep !== dependencies[i])) {
+      const value = fn();
+      pointer.set({ value, dependencies });
+      return value;
+    }
+    return prev.value;
+  });
+}
+var init_use_memo = __esm(() => {
+  init_hook_engine();
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/use-ref.js
+function useRef(val) {
+  return useState({ current: val })[0];
+}
+var init_use_ref = __esm(() => {
+  init_use_state();
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/use-keypress.js
+function useKeypress(userHandler) {
+  const signal = useRef(userHandler);
+  signal.current = userHandler;
+  useEffect((rl) => {
+    let ignore = false;
+    const handler = withUpdates((_input, event) => {
+      if (ignore)
+        return;
+      signal.current(event, rl);
+    });
+    rl.input.on("keypress", handler);
+    return () => {
+      ignore = true;
+      rl.input.removeListener("keypress", handler);
+    };
+  }, []);
+}
+var init_use_keypress = __esm(() => {
+  init_use_ref();
+  init_use_effect();
+  init_hook_engine();
 });
 
 // node_modules/cli-width/index.js
@@ -1839,6 +2447,94 @@ var require_wrap_ansi = __commonJS(function(exports, module) {
   };
 });
 
+// node_modules/@inquirer/core/dist/esm/lib/utils.js
+function breakLines(content, width) {
+  return content.split(`
+`).flatMap((line) => import_wrap_ansi.default(line, width, { trim: false, hard: true }).split(`
+`).map((str) => str.trimEnd())).join(`
+`);
+}
+function readlineWidth() {
+  return import_cli_width.default({ defaultWidth: 80, output: readline().output });
+}
+var import_cli_width, import_wrap_ansi;
+var init_utils = __esm(() => {
+  init_hook_engine();
+  import_cli_width = __toESM(require_cli_width(), 1);
+  import_wrap_ansi = __toESM(require_wrap_ansi(), 1);
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/pagination/use-pagination.js
+function usePointerPosition({ active, renderedItems, pageSize, loop }) {
+  const state = useRef({
+    lastPointer: active,
+    lastActive: undefined
+  });
+  const { lastPointer, lastActive } = state.current;
+  const middle = Math.floor(pageSize / 2);
+  const renderedLength = renderedItems.reduce((acc, item) => acc + item.length, 0);
+  const defaultPointerPosition = renderedItems.slice(0, active).reduce((acc, item) => acc + item.length, 0);
+  let pointer = defaultPointerPosition;
+  if (renderedLength > pageSize) {
+    if (loop) {
+      pointer = lastPointer;
+      if (lastActive != null && lastActive < active && active - lastActive < pageSize) {
+        pointer = Math.min(middle, Math.abs(active - lastActive) === 1 ? Math.min(lastPointer + (renderedItems[lastActive]?.length ?? 0), Math.max(defaultPointerPosition, lastPointer)) : lastPointer + active - lastActive);
+      }
+    } else {
+      const spaceUnderActive = renderedItems.slice(active).reduce((acc, item) => acc + item.length, 0);
+      pointer = spaceUnderActive < pageSize - middle ? pageSize - spaceUnderActive : Math.min(defaultPointerPosition, middle);
+    }
+  }
+  state.current.lastPointer = pointer;
+  state.current.lastActive = active;
+  return pointer;
+}
+function usePagination({ items, active, renderItem, pageSize, loop = true }) {
+  const width = readlineWidth();
+  const bound = (num) => (num % items.length + items.length) % items.length;
+  const renderedItems = items.map((item, index) => {
+    if (item == null)
+      return [];
+    return breakLines(renderItem({ item, index, isActive: index === active }), width).split(`
+`);
+  });
+  const renderedLength = renderedItems.reduce((acc, item) => acc + item.length, 0);
+  const renderItemAtIndex = (index) => renderedItems[index] ?? [];
+  const pointer = usePointerPosition({ active, renderedItems, pageSize, loop });
+  const activeItem = renderItemAtIndex(active).slice(0, pageSize);
+  const activeItemPosition = pointer + activeItem.length <= pageSize ? pointer : pageSize - activeItem.length;
+  const pageBuffer = Array.from({ length: pageSize });
+  pageBuffer.splice(activeItemPosition, activeItem.length, ...activeItem);
+  const itemVisited = new Set([active]);
+  let bufferPointer = activeItemPosition + activeItem.length;
+  let itemPointer = bound(active + 1);
+  while (bufferPointer < pageSize && !itemVisited.has(itemPointer) && (loop && renderedLength > pageSize ? itemPointer !== active : itemPointer > active)) {
+    const lines = renderItemAtIndex(itemPointer);
+    const linesToAdd = lines.slice(0, pageSize - bufferPointer);
+    pageBuffer.splice(bufferPointer, linesToAdd.length, ...linesToAdd);
+    itemVisited.add(itemPointer);
+    bufferPointer += linesToAdd.length;
+    itemPointer = bound(itemPointer + 1);
+  }
+  bufferPointer = activeItemPosition - 1;
+  itemPointer = bound(active - 1);
+  while (bufferPointer >= 0 && !itemVisited.has(itemPointer) && (loop && renderedLength > pageSize ? itemPointer !== active : itemPointer < active)) {
+    const lines = renderItemAtIndex(itemPointer);
+    const linesToAdd = lines.slice(Math.max(0, lines.length - bufferPointer - 1));
+    pageBuffer.splice(bufferPointer - linesToAdd.length + 1, linesToAdd.length, ...linesToAdd);
+    itemVisited.add(itemPointer);
+    bufferPointer -= linesToAdd.length;
+    itemPointer = bound(itemPointer - 1);
+  }
+  return pageBuffer.filter((line) => typeof line === "string").join(`
+`);
+}
+var init_use_pagination = __esm(() => {
+  init_use_ref();
+  init_utils();
+});
+
 // node_modules/mute-stream/lib/index.js
 var require_lib = __commonJS(function(exports, module) {
   var Stream = __require("stream");
@@ -1957,6 +2653,1014 @@ var require_lib = __commonJS(function(exports, module) {
     }
   }
   module.exports = MuteStream;
+});
+
+// node_modules/signal-exit/dist/mjs/signals.js
+var signals;
+var init_signals = __esm(() => {
+  signals = [];
+  signals.push("SIGHUP", "SIGINT", "SIGTERM");
+  if (process.platform !== "win32") {
+    signals.push("SIGALRM", "SIGABRT", "SIGVTALRM", "SIGXCPU", "SIGXFSZ", "SIGUSR2", "SIGTRAP", "SIGSYS", "SIGQUIT", "SIGIOT");
+  }
+  if (process.platform === "linux") {
+    signals.push("SIGIO", "SIGPOLL", "SIGPWR", "SIGSTKFLT");
+  }
+});
+
+// node_modules/signal-exit/dist/mjs/index.js
+class Emitter {
+  emitted = {
+    afterExit: false,
+    exit: false
+  };
+  listeners = {
+    afterExit: [],
+    exit: []
+  };
+  count = 0;
+  id = Math.random();
+  constructor() {
+    if (global[kExitEmitter]) {
+      return global[kExitEmitter];
+    }
+    ObjectDefineProperty(global, kExitEmitter, {
+      value: this,
+      writable: false,
+      enumerable: false,
+      configurable: false
+    });
+  }
+  on(ev, fn) {
+    this.listeners[ev].push(fn);
+  }
+  removeListener(ev, fn) {
+    const list = this.listeners[ev];
+    const i = list.indexOf(fn);
+    if (i === -1) {
+      return;
+    }
+    if (i === 0 && list.length === 1) {
+      list.length = 0;
+    } else {
+      list.splice(i, 1);
+    }
+  }
+  emit(ev, code, signal) {
+    if (this.emitted[ev]) {
+      return false;
+    }
+    this.emitted[ev] = true;
+    let ret = false;
+    for (const fn of this.listeners[ev]) {
+      ret = fn(code, signal) === true || ret;
+    }
+    if (ev === "exit") {
+      ret = this.emit("afterExit", code, signal) || ret;
+    }
+    return ret;
+  }
+}
+
+class SignalExitBase {
+}
+var processOk = (process2) => !!process2 && typeof process2 === "object" && typeof process2.removeListener === "function" && typeof process2.emit === "function" && typeof process2.reallyExit === "function" && typeof process2.listeners === "function" && typeof process2.kill === "function" && typeof process2.pid === "number" && typeof process2.on === "function", kExitEmitter, global, ObjectDefineProperty, signalExitWrap = (handler) => {
+  return {
+    onExit(cb, opts) {
+      return handler.onExit(cb, opts);
+    },
+    load() {
+      return handler.load();
+    },
+    unload() {
+      return handler.unload();
+    }
+  };
+}, SignalExitFallback, SignalExit, process3, onExit, load, unload;
+var init_mjs = __esm(() => {
+  init_signals();
+  kExitEmitter = Symbol.for("signal-exit emitter");
+  global = globalThis;
+  ObjectDefineProperty = Object.defineProperty.bind(Object);
+  SignalExitFallback = class SignalExitFallback extends SignalExitBase {
+    onExit() {
+      return () => {};
+    }
+    load() {}
+    unload() {}
+  };
+  SignalExit = class SignalExit extends SignalExitBase {
+    #hupSig = process3.platform === "win32" ? "SIGINT" : "SIGHUP";
+    #emitter = new Emitter;
+    #process;
+    #originalProcessEmit;
+    #originalProcessReallyExit;
+    #sigListeners = {};
+    #loaded = false;
+    constructor(process2) {
+      super();
+      this.#process = process2;
+      this.#sigListeners = {};
+      for (const sig of signals) {
+        this.#sigListeners[sig] = () => {
+          const listeners = this.#process.listeners(sig);
+          let { count } = this.#emitter;
+          const p = process2;
+          if (typeof p.__signal_exit_emitter__ === "object" && typeof p.__signal_exit_emitter__.count === "number") {
+            count += p.__signal_exit_emitter__.count;
+          }
+          if (listeners.length === count) {
+            this.unload();
+            const ret = this.#emitter.emit("exit", null, sig);
+            const s = sig === "SIGHUP" ? this.#hupSig : sig;
+            if (!ret)
+              process2.kill(process2.pid, s);
+          }
+        };
+      }
+      this.#originalProcessReallyExit = process2.reallyExit;
+      this.#originalProcessEmit = process2.emit;
+    }
+    onExit(cb, opts) {
+      if (!processOk(this.#process)) {
+        return () => {};
+      }
+      if (this.#loaded === false) {
+        this.load();
+      }
+      const ev = opts?.alwaysLast ? "afterExit" : "exit";
+      this.#emitter.on(ev, cb);
+      return () => {
+        this.#emitter.removeListener(ev, cb);
+        if (this.#emitter.listeners["exit"].length === 0 && this.#emitter.listeners["afterExit"].length === 0) {
+          this.unload();
+        }
+      };
+    }
+    load() {
+      if (this.#loaded) {
+        return;
+      }
+      this.#loaded = true;
+      this.#emitter.count += 1;
+      for (const sig of signals) {
+        try {
+          const fn = this.#sigListeners[sig];
+          if (fn)
+            this.#process.on(sig, fn);
+        } catch (_) {}
+      }
+      this.#process.emit = (ev, ...a) => {
+        return this.#processEmit(ev, ...a);
+      };
+      this.#process.reallyExit = (code) => {
+        return this.#processReallyExit(code);
+      };
+    }
+    unload() {
+      if (!this.#loaded) {
+        return;
+      }
+      this.#loaded = false;
+      signals.forEach((sig) => {
+        const listener = this.#sigListeners[sig];
+        if (!listener) {
+          throw new Error("Listener not defined for signal: " + sig);
+        }
+        try {
+          this.#process.removeListener(sig, listener);
+        } catch (_) {}
+      });
+      this.#process.emit = this.#originalProcessEmit;
+      this.#process.reallyExit = this.#originalProcessReallyExit;
+      this.#emitter.count -= 1;
+    }
+    #processReallyExit(code) {
+      if (!processOk(this.#process)) {
+        return 0;
+      }
+      this.#process.exitCode = code || 0;
+      this.#emitter.emit("exit", this.#process.exitCode, null);
+      return this.#originalProcessReallyExit.call(this.#process, this.#process.exitCode);
+    }
+    #processEmit(ev, ...args) {
+      const og = this.#originalProcessEmit;
+      if (ev === "exit" && processOk(this.#process)) {
+        if (typeof args[0] === "number") {
+          this.#process.exitCode = args[0];
+        }
+        const ret = og.call(this.#process, ev, ...args);
+        this.#emitter.emit("exit", this.#process.exitCode, null);
+        return ret;
+      } else {
+        return og.call(this.#process, ev, ...args);
+      }
+    }
+  };
+  process3 = globalThis.process;
+  ({
+    onExit,
+    load,
+    unload
+  } = signalExitWrap(processOk(process3) ? new SignalExit(process3) : new SignalExitFallback));
+});
+
+// node_modules/@inquirer/ansi/dist/esm/index.js
+var ESC = "\x1B[", cursorLeft, cursorHide, cursorShow, cursorUp = (rows = 1) => rows > 0 ? `${ESC}${rows}A` : "", cursorDown = (rows = 1) => rows > 0 ? `${ESC}${rows}B` : "", cursorTo = (x, y) => {
+  if (typeof y === "number" && !Number.isNaN(y)) {
+    return `${ESC}${y + 1};${x + 1}H`;
+  }
+  return `${ESC}${x + 1}G`;
+}, eraseLine, eraseLines = (lines) => lines > 0 ? (eraseLine + cursorUp(1)).repeat(lines - 1) + eraseLine + cursorLeft : "";
+var init_esm2 = __esm(() => {
+  cursorLeft = ESC + "G";
+  cursorHide = ESC + "?25l";
+  cursorShow = ESC + "?25h";
+  eraseLine = ESC + "2K";
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/screen-manager.js
+import { stripVTControlCharacters } from "node:util";
+
+class ScreenManager {
+  height = 0;
+  extraLinesUnderPrompt = 0;
+  cursorPos;
+  rl;
+  constructor(rl) {
+    this.rl = rl;
+    this.cursorPos = rl.getCursorPos();
+  }
+  write(content) {
+    this.rl.output.unmute();
+    this.rl.output.write(content);
+    this.rl.output.mute();
+  }
+  render(content, bottomContent = "") {
+    const promptLine = lastLine(content);
+    const rawPromptLine = stripVTControlCharacters(promptLine);
+    let prompt = rawPromptLine;
+    if (this.rl.line.length > 0) {
+      prompt = prompt.slice(0, -this.rl.line.length);
+    }
+    this.rl.setPrompt(prompt);
+    this.cursorPos = this.rl.getCursorPos();
+    const width = readlineWidth();
+    content = breakLines(content, width);
+    bottomContent = breakLines(bottomContent, width);
+    if (rawPromptLine.length % width === 0) {
+      content += `
+`;
+    }
+    let output = content + (bottomContent ? `
+` + bottomContent : "");
+    const promptLineUpDiff = Math.floor(rawPromptLine.length / width) - this.cursorPos.rows;
+    const bottomContentHeight = promptLineUpDiff + (bottomContent ? height(bottomContent) : 0);
+    if (bottomContentHeight > 0)
+      output += cursorUp(bottomContentHeight);
+    output += cursorTo(this.cursorPos.cols);
+    this.write(cursorDown(this.extraLinesUnderPrompt) + eraseLines(this.height) + output);
+    this.extraLinesUnderPrompt = bottomContentHeight;
+    this.height = height(output);
+  }
+  checkCursorPos() {
+    const cursorPos = this.rl.getCursorPos();
+    if (cursorPos.cols !== this.cursorPos.cols) {
+      this.write(cursorTo(cursorPos.cols));
+      this.cursorPos = cursorPos;
+    }
+  }
+  done({ clearContent }) {
+    this.rl.setPrompt("");
+    let output = cursorDown(this.extraLinesUnderPrompt);
+    output += clearContent ? eraseLines(this.height) : `
+`;
+    output += cursorShow;
+    this.write(output);
+    this.rl.close();
+  }
+}
+var height = (content) => content.split(`
+`).length, lastLine = (content) => content.split(`
+`).pop() ?? "";
+var init_screen_manager = __esm(() => {
+  init_utils();
+  init_esm2();
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/promise-polyfill.js
+var PromisePolyfill;
+var init_promise_polyfill = __esm(() => {
+  PromisePolyfill = class PromisePolyfill extends Promise {
+    static withResolver() {
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+  };
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/create-prompt.js
+import * as readline2 from "node:readline";
+import { AsyncResource as AsyncResource3 } from "node:async_hooks";
+function getCallSites() {
+  const _prepareStackTrace = Error.prepareStackTrace;
+  let result = [];
+  try {
+    Error.prepareStackTrace = (_, callSites) => {
+      const callSitesWithoutCurrent = callSites.slice(1);
+      result = callSitesWithoutCurrent;
+      return callSitesWithoutCurrent;
+    };
+    new Error().stack;
+  } catch {
+    return result;
+  }
+  Error.prepareStackTrace = _prepareStackTrace;
+  return result;
+}
+function createPrompt(view) {
+  const callSites = getCallSites();
+  const prompt = (config, context = {}) => {
+    const { input = process.stdin, signal } = context;
+    const cleanups = new Set;
+    const output = new import_mute_stream.default;
+    output.pipe(context.output ?? process.stdout);
+    const rl = readline2.createInterface({
+      terminal: true,
+      input,
+      output
+    });
+    const screen = new ScreenManager(rl);
+    const { promise, resolve, reject } = PromisePolyfill.withResolver();
+    const cancel = () => reject(new CancelPromptError);
+    if (signal) {
+      const abort = () => reject(new AbortPromptError({ cause: signal.reason }));
+      if (signal.aborted) {
+        abort();
+        return Object.assign(promise, { cancel });
+      }
+      signal.addEventListener("abort", abort);
+      cleanups.add(() => signal.removeEventListener("abort", abort));
+    }
+    cleanups.add(onExit((code, signal) => {
+      reject(new ExitPromptError(`User force closed the prompt with ${code} ${signal}`));
+    }));
+    const sigint = () => reject(new ExitPromptError(`User force closed the prompt with SIGINT`));
+    rl.on("SIGINT", sigint);
+    cleanups.add(() => rl.removeListener("SIGINT", sigint));
+    const checkCursorPos = () => screen.checkCursorPos();
+    rl.input.on("keypress", checkCursorPos);
+    cleanups.add(() => rl.input.removeListener("keypress", checkCursorPos));
+    return withHooks(rl, (cycle) => {
+      const hooksCleanup = AsyncResource3.bind(() => effectScheduler.clearAll());
+      rl.on("close", hooksCleanup);
+      cleanups.add(() => rl.removeListener("close", hooksCleanup));
+      cycle(() => {
+        try {
+          const nextView = view(config, (value) => {
+            setImmediate(() => resolve(value));
+          });
+          if (nextView === undefined) {
+            const callerFilename = callSites[1]?.getFileName();
+            throw new Error(`Prompt functions must return a string.
+    at ${callerFilename}`);
+          }
+          const [content, bottomContent] = typeof nextView === "string" ? [nextView] : nextView;
+          screen.render(content, bottomContent);
+          effectScheduler.run();
+        } catch (error) {
+          reject(error);
+        }
+      });
+      return Object.assign(promise.then((answer) => {
+        effectScheduler.clearAll();
+        return answer;
+      }, (error) => {
+        effectScheduler.clearAll();
+        throw error;
+      }).finally(() => {
+        cleanups.forEach((cleanup) => cleanup());
+        screen.done({ clearContent: Boolean(context.clearPromptOnDone) });
+        output.end();
+      }).then(() => promise), { cancel });
+    });
+  };
+  return prompt;
+}
+var import_mute_stream;
+var init_create_prompt = __esm(() => {
+  init_mjs();
+  init_screen_manager();
+  init_promise_polyfill();
+  init_hook_engine();
+  init_errors();
+  import_mute_stream = __toESM(require_lib(), 1);
+});
+
+// node_modules/@inquirer/core/dist/esm/lib/Separator.js
+class Separator {
+  separator = import_yoctocolors_cjs2.default.dim(Array.from({ length: 15 }).join(esm_default.line));
+  type = "separator";
+  constructor(separator) {
+    if (separator) {
+      this.separator = separator;
+    }
+  }
+  static isSeparator(choice) {
+    return Boolean(choice && typeof choice === "object" && "type" in choice && choice.type === "separator");
+  }
+}
+var import_yoctocolors_cjs2;
+var init_Separator = __esm(() => {
+  init_esm();
+  import_yoctocolors_cjs2 = __toESM(require_yoctocolors_cjs(), 1);
+});
+
+// node_modules/@inquirer/core/dist/esm/index.js
+var init_esm3 = __esm(() => {
+  init_use_prefix();
+  init_use_state();
+  init_use_effect();
+  init_use_memo();
+  init_use_ref();
+  init_use_keypress();
+  init_make_theme();
+  init_use_pagination();
+  init_create_prompt();
+  init_Separator();
+  init_errors();
+});
+
+// node_modules/@inquirer/checkbox/dist/esm/index.js
+function isSelectable(item) {
+  return !Separator.isSeparator(item) && !item.disabled;
+}
+function isChecked(item) {
+  return isSelectable(item) && item.checked;
+}
+function toggle(item) {
+  return isSelectable(item) ? { ...item, checked: !item.checked } : item;
+}
+function check(checked) {
+  return function(item) {
+    return isSelectable(item) ? { ...item, checked } : item;
+  };
+}
+function normalizeChoices(choices) {
+  return choices.map((choice) => {
+    if (Separator.isSeparator(choice))
+      return choice;
+    if (typeof choice === "string") {
+      return {
+        value: choice,
+        name: choice,
+        short: choice,
+        checkedName: choice,
+        disabled: false,
+        checked: false
+      };
+    }
+    const name = choice.name ?? String(choice.value);
+    const normalizedChoice = {
+      value: choice.value,
+      name,
+      short: choice.short ?? name,
+      checkedName: choice.checkedName ?? name,
+      disabled: choice.disabled ?? false,
+      checked: choice.checked ?? false
+    };
+    if (choice.description) {
+      normalizedChoice.description = choice.description;
+    }
+    return normalizedChoice;
+  });
+}
+var import_yoctocolors_cjs3, checkboxTheme, esm_default2;
+var init_esm4 = __esm(() => {
+  init_esm3();
+  init_esm2();
+  init_esm();
+  import_yoctocolors_cjs3 = __toESM(require_yoctocolors_cjs(), 1);
+  checkboxTheme = {
+    icon: {
+      checked: import_yoctocolors_cjs3.default.green(esm_default.circleFilled),
+      unchecked: esm_default.circle,
+      cursor: esm_default.pointer
+    },
+    style: {
+      disabledChoice: (text) => import_yoctocolors_cjs3.default.dim(`- ${text}`),
+      renderSelectedChoices: (selectedChoices) => selectedChoices.map((choice) => choice.short).join(", "),
+      description: (text) => import_yoctocolors_cjs3.default.cyan(text),
+      keysHelpTip: (keys) => keys.map(([key, action]) => `${import_yoctocolors_cjs3.default.bold(key)} ${import_yoctocolors_cjs3.default.dim(action)}`).join(import_yoctocolors_cjs3.default.dim(" • "))
+    },
+    helpMode: "always",
+    keybindings: []
+  };
+  esm_default2 = createPrompt((config, done) => {
+    const {
+      instructions,
+      pageSize = 7,
+      loop = true,
+      required,
+      validate = () => true
+    } = config;
+    const shortcuts = { all: "a", invert: "i", ...config.shortcuts };
+    const theme = makeTheme(checkboxTheme, config.theme);
+    const { keybindings } = theme;
+    const [status, setStatus] = useState("idle");
+    const prefix = usePrefix({ status, theme });
+    const [items, setItems] = useState(normalizeChoices(config.choices));
+    const bounds = useMemo(() => {
+      const first = items.findIndex(isSelectable);
+      const last = items.findLastIndex(isSelectable);
+      if (first === -1) {
+        throw new ValidationError("[checkbox prompt] No selectable choices. All choices are disabled.");
+      }
+      return { first, last };
+    }, [items]);
+    const [active, setActive] = useState(bounds.first);
+    const [errorMsg, setError] = useState();
+    useKeypress(async (key) => {
+      if (isEnterKey(key)) {
+        const selection = items.filter(isChecked);
+        const isValid = await validate([...selection]);
+        if (required && !items.some(isChecked)) {
+          setError("At least one choice must be selected");
+        } else if (isValid === true) {
+          setStatus("done");
+          done(selection.map((choice) => choice.value));
+        } else {
+          setError(isValid || "You must select a valid value");
+        }
+      } else if (isUpKey(key, keybindings) || isDownKey(key, keybindings)) {
+        if (loop || isUpKey(key, keybindings) && active !== bounds.first || isDownKey(key, keybindings) && active !== bounds.last) {
+          const offset = isUpKey(key, keybindings) ? -1 : 1;
+          let next = active;
+          do {
+            next = (next + offset + items.length) % items.length;
+          } while (!isSelectable(items[next]));
+          setActive(next);
+        }
+      } else if (isSpaceKey(key)) {
+        setError(undefined);
+        setItems(items.map((choice, i) => i === active ? toggle(choice) : choice));
+      } else if (key.name === shortcuts.all) {
+        const selectAll = items.some((choice) => isSelectable(choice) && !choice.checked);
+        setItems(items.map(check(selectAll)));
+      } else if (key.name === shortcuts.invert) {
+        setItems(items.map(toggle));
+      } else if (isNumberKey(key)) {
+        const selectedIndex = Number(key.name) - 1;
+        let selectableIndex = -1;
+        const position = items.findIndex((item) => {
+          if (Separator.isSeparator(item))
+            return false;
+          selectableIndex++;
+          return selectableIndex === selectedIndex;
+        });
+        const selectedItem = items[position];
+        if (selectedItem && isSelectable(selectedItem)) {
+          setActive(position);
+          setItems(items.map((choice, i) => i === position ? toggle(choice) : choice));
+        }
+      }
+    });
+    const message = theme.style.message(config.message, status);
+    let description;
+    const page = usePagination({
+      items,
+      active,
+      renderItem({ item, isActive }) {
+        if (Separator.isSeparator(item)) {
+          return ` ${item.separator}`;
+        }
+        if (item.disabled) {
+          const disabledLabel = typeof item.disabled === "string" ? item.disabled : "(disabled)";
+          return theme.style.disabledChoice(`${item.name} ${disabledLabel}`);
+        }
+        if (isActive) {
+          description = item.description;
+        }
+        const checkbox = item.checked ? theme.icon.checked : theme.icon.unchecked;
+        const name = item.checked ? item.checkedName : item.name;
+        const color = isActive ? theme.style.highlight : (x) => x;
+        const cursor = isActive ? theme.icon.cursor : " ";
+        return color(`${cursor}${checkbox} ${name}`);
+      },
+      pageSize,
+      loop
+    });
+    if (status === "done") {
+      const selection = items.filter(isChecked);
+      const answer = theme.style.answer(theme.style.renderSelectedChoices(selection, items));
+      return [prefix, message, answer].filter(Boolean).join(" ");
+    }
+    let helpLine;
+    if (theme.helpMode !== "never" && instructions !== false) {
+      if (typeof instructions === "string") {
+        helpLine = instructions;
+      } else {
+        const keys = [
+          ["↑↓", "navigate"],
+          ["space", "select"]
+        ];
+        if (shortcuts.all)
+          keys.push([shortcuts.all, "all"]);
+        if (shortcuts.invert)
+          keys.push([shortcuts.invert, "invert"]);
+        keys.push(["⏎", "submit"]);
+        helpLine = theme.style.keysHelpTip(keys);
+      }
+    }
+    const lines = [
+      [prefix, message].filter(Boolean).join(" "),
+      page,
+      " ",
+      description ? theme.style.description(description) : "",
+      errorMsg ? theme.style.error(errorMsg) : "",
+      helpLine
+    ].filter(Boolean).join(`
+`).trimEnd();
+    return `${lines}${cursorHide}`;
+  });
+});
+
+// node_modules/@inquirer/confirm/dist/esm/index.js
+function getBooleanValue(value, defaultValue) {
+  let answer = defaultValue !== false;
+  if (/^(y|yes)/i.test(value))
+    answer = true;
+  else if (/^(n|no)/i.test(value))
+    answer = false;
+  return answer;
+}
+function boolToString(value) {
+  return value ? "Yes" : "No";
+}
+var esm_default3;
+var init_esm5 = __esm(() => {
+  init_esm3();
+  esm_default3 = createPrompt((config, done) => {
+    const { transformer = boolToString } = config;
+    const [status, setStatus] = useState("idle");
+    const [value, setValue] = useState("");
+    const theme = makeTheme(config.theme);
+    const prefix = usePrefix({ status, theme });
+    useKeypress((key, rl) => {
+      if (status !== "idle")
+        return;
+      if (isEnterKey(key)) {
+        const answer = getBooleanValue(value, config.default);
+        setValue(transformer(answer));
+        setStatus("done");
+        done(answer);
+      } else if (isTabKey(key)) {
+        const answer = boolToString(!getBooleanValue(value, config.default));
+        rl.clearLine(0);
+        rl.write(answer);
+        setValue(answer);
+      } else {
+        setValue(rl.line);
+      }
+    });
+    let formattedValue = value;
+    let defaultValue = "";
+    if (status === "done") {
+      formattedValue = theme.style.answer(value);
+    } else {
+      defaultValue = ` ${theme.style.defaultAnswer(config.default === false ? "y/N" : "Y/n")}`;
+    }
+    const message = theme.style.message(config.message, status);
+    return `${prefix} ${message}${defaultValue} ${formattedValue}`;
+  });
+});
+
+// node_modules/@inquirer/input/dist/esm/index.js
+var inputTheme, esm_default4;
+var init_esm6 = __esm(() => {
+  init_esm3();
+  inputTheme = {
+    validationFailureMode: "keep"
+  };
+  esm_default4 = createPrompt((config, done) => {
+    const { prefill = "tab" } = config;
+    const theme = makeTheme(inputTheme, config.theme);
+    const [status, setStatus] = useState("idle");
+    const [defaultValue = "", setDefaultValue] = useState(config.default);
+    const [errorMsg, setError] = useState();
+    const [value, setValue] = useState("");
+    const prefix = usePrefix({ status, theme });
+    async function validate(value) {
+      const { required, pattern, patternError = "Invalid input" } = config;
+      if (required && !value) {
+        return "You must provide a value";
+      }
+      if (pattern && !pattern.test(value)) {
+        return patternError;
+      }
+      if (typeof config.validate === "function") {
+        return await config.validate(value) || "You must provide a valid value";
+      }
+      return true;
+    }
+    useKeypress(async (key, rl) => {
+      if (status !== "idle") {
+        return;
+      }
+      if (isEnterKey(key)) {
+        const answer = value || defaultValue;
+        setStatus("loading");
+        const isValid = await validate(answer);
+        if (isValid === true) {
+          setValue(answer);
+          setStatus("done");
+          done(answer);
+        } else {
+          if (theme.validationFailureMode === "clear") {
+            setValue("");
+          } else {
+            rl.write(value);
+          }
+          setError(isValid);
+          setStatus("idle");
+        }
+      } else if (isBackspaceKey(key) && !value) {
+        setDefaultValue(undefined);
+      } else if (isTabKey(key) && !value) {
+        setDefaultValue(undefined);
+        rl.clearLine(0);
+        rl.write(defaultValue);
+        setValue(defaultValue);
+      } else {
+        setValue(rl.line);
+        setError(undefined);
+      }
+    });
+    useEffect((rl) => {
+      if (prefill === "editable" && defaultValue) {
+        rl.write(defaultValue);
+        setValue(defaultValue);
+      }
+    }, []);
+    const message = theme.style.message(config.message, status);
+    let formattedValue = value;
+    if (typeof config.transformer === "function") {
+      formattedValue = config.transformer(value, { isFinal: status === "done" });
+    } else if (status === "done") {
+      formattedValue = theme.style.answer(value);
+    }
+    let defaultStr;
+    if (defaultValue && status !== "done" && !value) {
+      defaultStr = theme.style.defaultAnswer(defaultValue);
+    }
+    let error = "";
+    if (errorMsg) {
+      error = theme.style.error(errorMsg);
+    }
+    return [
+      [prefix, message, defaultStr, formattedValue].filter((v) => v !== undefined).join(" "),
+      error
+    ];
+  });
+});
+
+// node_modules/@inquirer/password/dist/esm/index.js
+var esm_default5;
+var init_esm7 = __esm(() => {
+  init_esm3();
+  init_esm2();
+  esm_default5 = createPrompt((config, done) => {
+    const { validate = () => true } = config;
+    const theme = makeTheme(config.theme);
+    const [status, setStatus] = useState("idle");
+    const [errorMsg, setError] = useState();
+    const [value, setValue] = useState("");
+    const prefix = usePrefix({ status, theme });
+    useKeypress(async (key, rl) => {
+      if (status !== "idle") {
+        return;
+      }
+      if (isEnterKey(key)) {
+        const answer = value;
+        setStatus("loading");
+        const isValid = await validate(answer);
+        if (isValid === true) {
+          setValue(answer);
+          setStatus("done");
+          done(answer);
+        } else {
+          rl.write(value);
+          setError(isValid || "You must provide a valid value");
+          setStatus("idle");
+        }
+      } else {
+        setValue(rl.line);
+        setError(undefined);
+      }
+    });
+    const message = theme.style.message(config.message, status);
+    let formattedValue = "";
+    let helpTip;
+    if (config.mask) {
+      const maskChar = typeof config.mask === "string" ? config.mask : "*";
+      formattedValue = maskChar.repeat(value.length);
+    } else if (status !== "done") {
+      helpTip = `${theme.style.help("[input is masked]")}${cursorHide}`;
+    }
+    if (status === "done") {
+      formattedValue = theme.style.answer(formattedValue);
+    }
+    let error = "";
+    if (errorMsg) {
+      error = theme.style.error(errorMsg);
+    }
+    return [[prefix, message, config.mask ? formattedValue : helpTip].join(" "), error];
+  });
+});
+
+// node_modules/@inquirer/select/dist/esm/index.js
+function isSelectable2(item) {
+  return !Separator.isSeparator(item) && !item.disabled;
+}
+function normalizeChoices2(choices) {
+  return choices.map((choice) => {
+    if (Separator.isSeparator(choice))
+      return choice;
+    if (typeof choice === "string") {
+      return {
+        value: choice,
+        name: choice,
+        short: choice,
+        disabled: false
+      };
+    }
+    const name = choice.name ?? String(choice.value);
+    const normalizedChoice = {
+      value: choice.value,
+      name,
+      short: choice.short ?? name,
+      disabled: choice.disabled ?? false
+    };
+    if (choice.description) {
+      normalizedChoice.description = choice.description;
+    }
+    return normalizedChoice;
+  });
+}
+var import_yoctocolors_cjs4, selectTheme, esm_default6;
+var init_esm8 = __esm(() => {
+  init_esm3();
+  init_esm2();
+  init_esm();
+  import_yoctocolors_cjs4 = __toESM(require_yoctocolors_cjs(), 1);
+  selectTheme = {
+    icon: { cursor: esm_default.pointer },
+    style: {
+      disabled: (text) => import_yoctocolors_cjs4.default.dim(`- ${text}`),
+      description: (text) => import_yoctocolors_cjs4.default.cyan(text),
+      keysHelpTip: (keys) => keys.map(([key, action]) => `${import_yoctocolors_cjs4.default.bold(key)} ${import_yoctocolors_cjs4.default.dim(action)}`).join(import_yoctocolors_cjs4.default.dim(" • "))
+    },
+    helpMode: "always",
+    indexMode: "hidden",
+    keybindings: []
+  };
+  esm_default6 = createPrompt((config, done) => {
+    const { loop = true, pageSize = 7 } = config;
+    const theme = makeTheme(selectTheme, config.theme);
+    const { keybindings } = theme;
+    const [status, setStatus] = useState("idle");
+    const prefix = usePrefix({ status, theme });
+    const searchTimeoutRef = useRef();
+    const searchEnabled = !keybindings.includes("vim");
+    const items = useMemo(() => normalizeChoices2(config.choices), [config.choices]);
+    const bounds = useMemo(() => {
+      const first = items.findIndex(isSelectable2);
+      const last = items.findLastIndex(isSelectable2);
+      if (first === -1) {
+        throw new ValidationError("[select prompt] No selectable choices. All choices are disabled.");
+      }
+      return { first, last };
+    }, [items]);
+    const defaultItemIndex = useMemo(() => {
+      if (!("default" in config))
+        return -1;
+      return items.findIndex((item) => isSelectable2(item) && item.value === config.default);
+    }, [config.default, items]);
+    const [active, setActive] = useState(defaultItemIndex === -1 ? bounds.first : defaultItemIndex);
+    const selectedChoice = items[active];
+    useKeypress((key, rl) => {
+      clearTimeout(searchTimeoutRef.current);
+      if (isEnterKey(key)) {
+        setStatus("done");
+        done(selectedChoice.value);
+      } else if (isUpKey(key, keybindings) || isDownKey(key, keybindings)) {
+        rl.clearLine(0);
+        if (loop || isUpKey(key, keybindings) && active !== bounds.first || isDownKey(key, keybindings) && active !== bounds.last) {
+          const offset = isUpKey(key, keybindings) ? -1 : 1;
+          let next = active;
+          do {
+            next = (next + offset + items.length) % items.length;
+          } while (!isSelectable2(items[next]));
+          setActive(next);
+        }
+      } else if (isNumberKey(key) && !Number.isNaN(Number(rl.line))) {
+        const selectedIndex = Number(rl.line) - 1;
+        let selectableIndex = -1;
+        const position = items.findIndex((item) => {
+          if (Separator.isSeparator(item))
+            return false;
+          selectableIndex++;
+          return selectableIndex === selectedIndex;
+        });
+        const item = items[position];
+        if (item != null && isSelectable2(item)) {
+          setActive(position);
+        }
+        searchTimeoutRef.current = setTimeout(() => {
+          rl.clearLine(0);
+        }, 700);
+      } else if (isBackspaceKey(key)) {
+        rl.clearLine(0);
+      } else if (searchEnabled) {
+        const searchTerm = rl.line.toLowerCase();
+        const matchIndex = items.findIndex((item) => {
+          if (Separator.isSeparator(item) || !isSelectable2(item))
+            return false;
+          return item.name.toLowerCase().startsWith(searchTerm);
+        });
+        if (matchIndex !== -1) {
+          setActive(matchIndex);
+        }
+        searchTimeoutRef.current = setTimeout(() => {
+          rl.clearLine(0);
+        }, 700);
+      }
+    });
+    useEffect(() => () => {
+      clearTimeout(searchTimeoutRef.current);
+    }, []);
+    const message = theme.style.message(config.message, status);
+    let helpLine;
+    if (theme.helpMode !== "never") {
+      if (config.instructions) {
+        const { pager, navigation } = config.instructions;
+        helpLine = theme.style.help(items.length > pageSize ? pager : navigation);
+      } else {
+        helpLine = theme.style.keysHelpTip([
+          ["↑↓", "navigate"],
+          ["⏎", "select"]
+        ]);
+      }
+    }
+    let separatorCount = 0;
+    const page = usePagination({
+      items,
+      active,
+      renderItem({ item, isActive, index }) {
+        if (Separator.isSeparator(item)) {
+          separatorCount++;
+          return ` ${item.separator}`;
+        }
+        const indexLabel = theme.indexMode === "number" ? `${index + 1 - separatorCount}. ` : "";
+        if (item.disabled) {
+          const disabledLabel = typeof item.disabled === "string" ? item.disabled : "(disabled)";
+          return theme.style.disabled(`${indexLabel}${item.name} ${disabledLabel}`);
+        }
+        const color = isActive ? theme.style.highlight : (x) => x;
+        const cursor = isActive ? theme.icon.cursor : ` `;
+        return color(`${cursor} ${indexLabel}${item.name}`);
+      },
+      pageSize,
+      loop
+    });
+    if (status === "done") {
+      return [prefix, message, theme.style.answer(selectedChoice.short)].filter(Boolean).join(" ");
+    }
+    const { description } = selectedChoice;
+    const lines = [
+      [prefix, message].filter(Boolean).join(" "),
+      page,
+      " ",
+      description ? theme.style.description(description) : "",
+      helpLine
+    ].filter(Boolean).join(`
+`).trimEnd();
+    return `${lines}${cursorHide}`;
+  });
+});
+
+// node_modules/@inquirer/prompts/dist/esm/index.js
+var init_esm9 = __esm(() => {
+  init_esm4();
+  init_esm5();
+  init_esm6();
+  init_esm7();
+  init_esm8();
 });
 
 // src/providers/opencode/native.ts
@@ -2442,6 +4146,1678 @@ var init_console_proxy = __esm(() => {
   init_lock();
   init_native();
   CONTROL_PATHS = new Set(["/api/v2/config", "/api/user", "/api/orgs"]);
+});
+
+// src/lib/jsonl-files.ts
+import { createReadStream as createReadStream2 } from "fs";
+import { readdir as readdir10, realpath as realpath4, stat as stat9 } from "fs/promises";
+import { join as join25 } from "path";
+import { createInterface as createInterface4 } from "readline";
+import * as zlib2 from "zlib";
+async function recentJsonlFiles(roots, since, compressed = false) {
+  const wanted = (name) => name.endsWith(".jsonl") || compressed && name.endsWith(".jsonl.zst");
+  const files = new Set;
+  const seenDirs = new Set;
+  const walk = async (dir) => {
+    let real;
+    try {
+      real = await realpath4(dir);
+    } catch {
+      return;
+    }
+    if (seenDirs.has(real))
+      return;
+    seenDirs.add(real);
+    const entries = await readdir10(real, { withFileTypes: true }).catch(() => []);
+    await Promise.all(entries.map(async (entry) => {
+      const path = join25(real, entry.name);
+      if (entry.isDirectory() || entry.isSymbolicLink()) {
+        const info = await stat9(path).catch(() => null);
+        if (info?.isDirectory())
+          return walk(path);
+        if (!info || !wanted(entry.name))
+          return;
+        if (info.mtimeMs >= since)
+          files.add(await realpath4(path));
+      } else if (wanted(entry.name)) {
+        const info = await stat9(path).catch(() => null);
+        if (info && info.mtimeMs >= since)
+          files.add(path);
+      }
+    }));
+  };
+  await Promise.all(roots.map(walk));
+  return [...files];
+}
+function canReadZstd() {
+  return typeof zlib2.createZstdDecompress === "function";
+}
+async function forEachJsonLine(file, marker, onLine, accept) {
+  const markers = Array.isArray(marker) ? marker : [marker];
+  const zst = file.endsWith(".zst");
+  if (zst && !canReadZstd())
+    return false;
+  const raw = createReadStream2(file);
+  const input = zst ? raw.pipe(zlib2.createZstdDecompress()) : raw;
+  input.setEncoding?.("utf-8");
+  raw.on("error", (err) => input.destroy?.(err));
+  const lines = createInterface4({ input, crlfDelay: Infinity });
+  try {
+    for await (const line of lines) {
+      if (!markers.some((m) => line.includes(m)))
+        continue;
+      if (accept && !accept(line))
+        continue;
+      let record;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      onLine(record);
+    }
+  } catch {} finally {
+    lines.close();
+    raw.destroy();
+    if (input !== raw)
+      input.destroy();
+  }
+  return true;
+}
+var init_jsonl_files = () => {};
+
+// src/lib/git-lines.ts
+import { execFile as execFile4 } from "child_process";
+import { stat as stat10 } from "fs/promises";
+import { basename as basename5, dirname as dirname11 } from "path";
+import { promisify as promisify3 } from "util";
+async function git(args) {
+  try {
+    const { stdout } = await execFileAsync3("git", args, {
+      maxBuffer: 512 * 1024 * 1024,
+      timeout: GIT_TIMEOUT_MS,
+      env: { ...process.env, TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone }
+    });
+    return stdout;
+  } catch {
+    return null;
+  }
+}
+async function repoName(top) {
+  const url = (await git(["-C", top, "config", "--get", "remote.origin.url"]))?.trim();
+  const fromUrl = url ? repoNameFromUrl(url) : null;
+  if (fromUrl)
+    return fromUrl;
+  const common = (await git(["-C", top, "rev-parse", "--path-format=absolute", "--git-common-dir"]))?.trim();
+  if (common && basename5(common) === ".git")
+    return basename5(dirname11(common));
+  return basename5(top);
+}
+function repoNameFromUrl(url) {
+  const name = url.trim().replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
+  return name || null;
+}
+async function resolveRepos(dirs) {
+  const repos = new Map;
+  await Promise.all([...new Set(dirs)].map(async (dir) => {
+    if (!(await stat10(dir).catch(() => null))?.isDirectory())
+      return;
+    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
+    const [common, top] = out?.trim().split(`
+`) ?? [];
+    if (common && top && !repos.has(common))
+      repos.set(common, top);
+  }));
+  return [...repos.values()].sort();
+}
+function dedupeCommits(perRepo) {
+  const hashes = new Set;
+  const contents = new Set;
+  const kept = [];
+  for (const changes of perRepo) {
+    for (const change of changes) {
+      if (hashes.has(change.hash))
+        continue;
+      hashes.add(change.hash);
+      if (contents.has(change.contentKey))
+        continue;
+      contents.add(change.contentKey);
+      kept.push(change);
+    }
+  }
+  return kept;
+}
+async function scanCommittedLines(top, since) {
+  const email = (await git(["-C", top, "config", "user.email"]))?.trim();
+  if (!email)
+    return null;
+  const head = await git(["-C", top, "rev-parse", "--verify", "-q", "HEAD"]);
+  const out = await git([
+    "-C",
+    top,
+    "log",
+    ...head ? ["HEAD"] : [],
+    "--branches",
+    "--remotes",
+    "--no-merges",
+    `--since=${new Date(since).toISOString()}`,
+    "--author",
+    `<${email}>`,
+    "--fixed-strings",
+    "--numstat",
+    "--date=format-local:%Y-%m-%d %H",
+    "--format=@%H %ad %at %s",
+    "--",
+    ...CODE_EXTENSIONS.map((ext) => `*.${ext}`)
+  ]);
+  if (out === null)
+    return null;
+  const changes = [];
+  let current = null;
+  const flush = () => {
+    if (!current)
+      return;
+    if (current.added > MAX_LINES_PER_COMMIT)
+      current.added = 0;
+    if (current.deleted > MAX_LINES_PER_COMMIT)
+      current.deleted = 0;
+    changes.push({
+      hash: current.hash,
+      contentKey: `${current.subject}\x00${current.files.sort().join("\x00")}`,
+      day: current.day,
+      hour: current.hour,
+      at: current.at,
+      added: current.added,
+      deleted: current.deleted,
+      files: current.added || current.deleted ? current.counted : []
+    });
+    current = null;
+  };
+  for (const line of out.split(`
+`)) {
+    if (line.startsWith("@")) {
+      flush();
+      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) (\d+) ?(.*)$/.exec(line);
+      if (match) {
+        current = { hash: match[1], day: match[2], hour: Number(match[3]), at: Number(match[4]) * 1000, subject: match[5] ?? "", files: [], counted: [], added: 0, deleted: 0 };
+      }
+      continue;
+    }
+    if (!current)
+      continue;
+    const [addedText, deletedText, path] = line.split("\t");
+    if (path === undefined || addedText === "-")
+      continue;
+    const added = Number(addedText);
+    const deleted = Number(deletedText);
+    current.files.push(`${path}	${addedText}	${deletedText}`);
+    if (GENERATED_PATH.test(path) || added > MAX_FILE_LINES_PER_COMMIT)
+      continue;
+    current.counted.push(path);
+    current.added += Number.isFinite(added) ? added : 0;
+    current.deleted += Number.isFinite(deleted) && deleted <= MAX_FILE_LINES_PER_COMMIT ? deleted : 0;
+  }
+  flush();
+  return changes;
+}
+var GIT_TIMEOUT_MS = 60000, execFileAsync3, CODE_EXTENSIONS, GENERATED_PATH, MAX_FILE_LINES_PER_COMMIT = 2000, MAX_LINES_PER_COMMIT = 1e4;
+var init_git_lines = __esm(() => {
+  execFileAsync3 = promisify3(execFile4);
+  CODE_EXTENSIONS = [
+    "py",
+    "ts",
+    "tsx",
+    "js",
+    "jsx",
+    "mjs",
+    "cjs",
+    "go",
+    "rs",
+    "sh",
+    "swift",
+    "java",
+    "kt",
+    "c",
+    "cc",
+    "cpp",
+    "h",
+    "hpp",
+    "cs",
+    "rb",
+    "php",
+    "lua",
+    "sql",
+    "css",
+    "scss",
+    "vue",
+    "svelte",
+    "dart",
+    "zig"
+  ];
+  GENERATED_PATH = /(\.min\.(js|css)$|(^|\/)(node_modules|dist|build|vendor|\.venv|output|outputs|data|state|journals|logs|fixtures|snapshots|generated)\/)/;
+});
+
+// src/lib/wrapped/collect.ts
+import { readdir as readdir14, readFile as readFile19, realpath as realpath5, stat as stat13 } from "fs/promises";
+import { basename as basename6, join as join31 } from "path";
+function yearRange(year) {
+  return {
+    since: new Date(year, 0, 1).getTime(),
+    until: new Date(year + 1, 0, 1).getTime()
+  };
+}
+async function collectWrappedData(year, options = {}) {
+  const progress = options.progress ?? (() => {});
+  const { since, until } = yearRange(year);
+  const sink = {
+    inYear: (at) => at >= since && at < until,
+    since,
+    until,
+    usage: [],
+    prompts: [],
+    turns: [],
+    pings: [],
+    dirs: new Set([process.cwd(), ...options.extraDirs ?? []]),
+    originOf: new Map,
+    warnings: [],
+    codexCache: { tokens: 0, cacheRead: 0 }
+  };
+  progress("Reading Claude Code logs");
+  await collectClaude(sink).catch(() => {});
+  progress("Reading Codex history");
+  await collectCodex(sink).catch(() => {});
+  progress("Reading OpenCode history");
+  await collectOpenCode(sink).catch(() => {});
+  progress("Reading git history");
+  if (await git(["--version"]) === null)
+    warn2(sink, "git-missing");
+  const projectOf = {};
+  const commonOf = {};
+  const tops = new Map;
+  await Promise.all([...sink.dirs].map(async (dir) => {
+    if (!(await stat13(dir).catch(() => null))?.isDirectory())
+      return;
+    projectOf[dir] = dir === homeDir() ? "~" : basename6(dir);
+    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
+    const [common, top] = out?.trim().split(`
+`) ?? [];
+    if (!common || !top)
+      return;
+    if (!tops.has(common))
+      tops.set(common, top);
+    commonOf[dir] = common;
+  }));
+  const names = new Map;
+  await Promise.all([...tops].map(async ([common, top]) => names.set(common, await repoName(top))));
+  for (const [dir, common] of Object.entries(commonOf))
+    projectOf[dir] = names.get(common);
+  for (const [dir, url] of sink.originOf) {
+    const name = repoNameFromUrl(url);
+    if (name && !projectOf[dir])
+      projectOf[dir] = name;
+  }
+  const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
+  const repoBorn = {};
+  const repoRoots = {};
+  const scanned = await Promise.all(repos.map(async ([common, top]) => {
+    const name = names.get(common);
+    const roots = (await git(["-C", top, "log", "--max-parents=0", "--branches", "--remotes", "--format=%H %ad", "--date=short"]))?.trim().split(`
+`).filter(Boolean).map((line) => line.split(" ")) ?? [];
+    const born = roots.map(([, day]) => day).filter(Boolean).sort()[0];
+    if (born && (!repoBorn[name] || born < repoBorn[name]))
+      repoBorn[name] = born;
+    repoRoots[name] = [...new Set([...repoRoots[name] ?? [], ...roots.map(([hash]) => hash)])].sort();
+    const changes = await scanCommittedLines(top, since);
+    return (changes ?? []).map((change) => ({ ...change, repo: name }));
+  }));
+  const commits = dedupeCommits(scanned).filter((commit) => commit.day < `${year + 1}`);
+  return {
+    year,
+    since,
+    until,
+    usage: sink.usage,
+    prompts: sink.prompts,
+    turns: sink.turns,
+    pings: sink.pings,
+    warnings: sink.warnings,
+    codexCache: sink.codexCache,
+    commits,
+    repos: repos.map(([, top]) => top),
+    repoBorn,
+    repoRoots,
+    projectOf
+  };
+}
+function warn2(sink, warning) {
+  if (!sink.warnings.includes(warning))
+    sink.warnings.push(warning);
+}
+function claudeConfigDirs() {
+  const dirs = [CLAUDE_DIR()];
+  const override = process.env.CLAUDE_CONFIG_DIR?.trim();
+  if (override)
+    dirs.push(override);
+  return readdir14(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join31(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
+}
+async function uniqueExisting(paths) {
+  const real = await Promise.all(paths.map((p) => realpath5(p).catch(() => null)));
+  return [...new Set(real.filter((p) => p !== null))];
+}
+function claudeHumanText(record) {
+  if (record?.type !== "user" || record.isMeta || record.isSidechain || record.userType !== "external")
+    return null;
+  if (typeof record.entrypoint === "string" && record.entrypoint.startsWith("sdk"))
+    return null;
+  const content = record.message?.content;
+  let text = null;
+  if (typeof content === "string")
+    text = content;
+  else if (Array.isArray(content)) {
+    if (content.some((block) => block?.type === "tool_result"))
+      return null;
+    text = content.filter((block) => block?.type === "text").map((block) => block.text).join(`
+`);
+  }
+  if (!text || !text.trim())
+    return null;
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("<") || trimmed.startsWith("Caveat:") || trimmed.startsWith("[Request interrupted"))
+    return null;
+  return text;
+}
+async function collectClaude(sink) {
+  const configDirs = await claudeConfigDirs();
+  const seen = new Set;
+  const files = await recentJsonlFiles(configDirs.map((d) => join31(d, "projects")), sink.since);
+  for (const file of files) {
+    let turn = null;
+    const closeTurn = () => {
+      if (turn && sink.inYear(turn.at))
+        sink.turns.push(turn);
+      turn = null;
+    };
+    await forEachJsonLine(file, ['"usage"', '"type":"user"'], (record) => {
+      const at = Date.parse(record?.timestamp);
+      if (record?.type === "user") {
+        if (claudeHumanText(record) === null)
+          return;
+        closeTurn();
+        turn = { tool: "claude", at, steps: 0, durationMs: 0 };
+        return;
+      }
+      const message = record?.message;
+      const u = message?.usage;
+      if (record?.type !== "assistant" || !u || !sink.inYear(at))
+        return;
+      if (turn && !record.isSidechain) {
+        const t = turn;
+        if (at - (t.at + t.durationMs) > TURN_IDLE_MS) {
+          closeTurn();
+        } else {
+          if (Array.isArray(message.content))
+            t.steps += message.content.filter((b) => b?.type === "tool_use").length;
+          t.durationMs = Math.max(t.durationMs, at - t.at);
+        }
+      }
+      const key = `${message.id}:${record.requestId}`;
+      if (seen.has(key))
+        return;
+      seen.add(key);
+      const cacheRead = num3(u.cache_read_input_tokens);
+      const tokens = num3(u.input_tokens) + num3(u.output_tokens) + num3(u.cache_creation_input_tokens) + cacheRead;
+      if (tokens <= 0)
+        return;
+      const cwd = typeof record.cwd === "string" ? record.cwd : null;
+      if (cwd)
+        sink.dirs.add(cwd);
+      sink.usage.push({
+        tool: "claude",
+        at,
+        tokens,
+        cacheRead,
+        model: typeof message.model === "string" && !message.model.startsWith("<") ? message.model : "unknown",
+        session: typeof record.sessionId === "string" ? record.sessionId : file,
+        cwd
+      });
+    }, (line) => !(line.includes('"type":"user"') && line.includes('"tool_use_id"')));
+    closeTurn();
+  }
+  for (const file of await uniqueExisting(configDirs.map((d) => join31(d, "history.jsonl")))) {
+    await forEachJsonLine(file, '"timestamp"', (record) => {
+      const at = num3(record?.timestamp);
+      if (!sink.inYear(at))
+        return;
+      const cwd = typeof record.project === "string" ? record.project : null;
+      if (cwd)
+        sink.dirs.add(cwd);
+      sink.prompts.push({ tool: "claude", at, cwd, text: typeof record.display === "string" ? record.display : "" });
+    });
+  }
+  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join31(d, ".claude.json"))])) {
+    try {
+      const projects = JSON.parse(await readFile19(file, "utf-8"))?.projects;
+      if (projects && typeof projects === "object")
+        for (const dir of Object.keys(projects))
+          sink.dirs.add(dir);
+    } catch {}
+  }
+}
+function codexHome() {
+  return process.env.CODEX_HOME?.trim() || CODEX_DIR();
+}
+async function codexStateDatabase() {
+  const names = await readdir14(codexHome()).catch(() => []);
+  const versions = names.map((name) => /^state_(\d+)\.sqlite$/.exec(name)).filter((m) => m !== null).sort((a, b) => Number(b[1]) - Number(a[1]));
+  return versions[0] ? join31(codexHome(), versions[0][0]) : null;
+}
+async function collectCodex(sink) {
+  const covered = new Set;
+  const helperThreads = new Set;
+  const threadCwd = new Map;
+  const db = await codexStateDatabase();
+  const rows = db ? await queryWithRetry(db, `SELECT id, created_at, cwd, model, tokens_used, source, git_origin_url FROM threads
+     WHERE created_at >= ${Math.floor(sink.since / 1000)}`) : null;
+  if (db && rows === null)
+    warn2(sink, "codex-db-unreadable");
+  for (const row of rows ?? []) {
+    if (typeof row.id !== "string")
+      continue;
+    covered.add(row.id);
+    const cwd = typeof row.cwd === "string" && row.cwd ? row.cwd : null;
+    if (cwd)
+      threadCwd.set(row.id, cwd);
+    if (cwd && typeof row.git_origin_url === "string" && row.git_origin_url)
+      sink.originOf.set(cwd, row.git_origin_url);
+    const helper = typeof row.source === "string" && row.source.startsWith("{");
+    if (helper)
+      helperThreads.add(row.id);
+    const at = num3(row.created_at) * 1000;
+    const tokens = num3(row.tokens_used);
+    if (!sink.inYear(at) || tokens <= 0)
+      continue;
+    if (cwd)
+      sink.dirs.add(cwd);
+    sink.usage.push({
+      tool: "codex",
+      at,
+      tokens,
+      model: typeof row.model === "string" && row.model ? row.model : "unknown",
+      session: helper ? null : row.id,
+      cwd
+    });
+  }
+  const files = await recentJsonlFiles([join31(codexHome(), "sessions"), join31(codexHome(), "archived_sessions")], sink.since, true);
+  const seenIds = new Set;
+  for (const file of files.sort()) {
+    const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/.exec(file)?.[1];
+    if (fileId && seenIds.has(fileId))
+      continue;
+    if (fileId)
+      seenIds.add(fileId);
+    const countTokens = !(fileId && covered.has(fileId));
+    let previous = 0;
+    let previousCached = 0;
+    let session = fileId ?? file;
+    let helper = fileId ? helperThreads.has(fileId) : false;
+    let cwd = fileId ? threadCwd.get(fileId) ?? null : null;
+    let model = "unknown";
+    let turn = null;
+    const closeTurn = () => {
+      if (turn && sink.inYear(turn.at))
+        sink.turns.push(turn);
+      turn = null;
+    };
+    const read = await forEachJsonLine(file, [
+      '"token_count"',
+      '"turn_context"',
+      '"session_meta"',
+      '"task_started"',
+      '"task_complete"',
+      '"function_call"',
+      '"custom_tool_call"'
+    ], (record) => {
+      const payload = record?.payload;
+      const at = Date.parse(record?.timestamp);
+      if (record?.type === "session_meta") {
+        if (typeof payload?.id === "string")
+          session = payload.id;
+        if (payload?.source && typeof payload.source === "object")
+          helper = true;
+        if (typeof payload?.cwd === "string") {
+          cwd = payload.cwd;
+          sink.dirs.add(payload.cwd);
+        }
+      } else if (record?.type === "turn_context") {
+        if (typeof payload?.model === "string")
+          model = payload.model;
+      } else if (payload?.type === "task_started") {
+        closeTurn();
+        const trigger = payload.turn_attribution?.turn_trigger;
+        if (!helper && (trigger === undefined || trigger === "user"))
+          turn = { tool: "codex", at, steps: 0, durationMs: 0 };
+      } else if (payload?.type === "task_complete") {
+        if (turn) {
+          const t = turn;
+          t.durationMs = num3(payload.duration_ms) || Math.max(0, at - t.at);
+        }
+        closeTurn();
+      } else if (record?.type === "response_item" && (payload?.type === "function_call" || payload?.type === "custom_tool_call")) {
+        if (turn)
+          turn.steps++;
+      } else if (payload?.type === "token_count") {
+        const usage = payload?.info?.total_token_usage;
+        const total = num3(usage?.total_tokens);
+        if (total <= previous)
+          return;
+        const cached = num3(usage?.cached_input_tokens);
+        if (sink.inYear(at)) {
+          if (!helper)
+            sink.pings.push({ tool: "codex", at, session, cwd });
+          if (countTokens) {
+            sink.usage.push({
+              tool: "codex",
+              at,
+              tokens: total - previous,
+              cacheRead: Math.max(0, cached - previousCached),
+              model,
+              session: helper ? null : session,
+              cwd
+            });
+          }
+        }
+        previous = total;
+        previousCached = cached;
+      }
+    });
+    closeTurn();
+    if (!read)
+      warn2(sink, "codex-compressed-unreadable");
+    if (!countTokens) {
+      sink.codexCache.tokens += previous;
+      sink.codexCache.cacheRead += previousCached;
+    }
+  }
+  await forEachJsonLine(join31(codexHome(), "history.jsonl"), '"ts"', (record) => {
+    const at = num3(record?.ts) * 1000;
+    if (!sink.inYear(at))
+      return;
+    sink.prompts.push({
+      tool: "codex",
+      at,
+      cwd: threadCwd.get(record.session_id) ?? null,
+      text: typeof record.text === "string" ? record.text : ""
+    });
+  });
+}
+async function collectOpenCode(sink) {
+  const dbs = [nativeOpenCodeDatabaseFile()];
+  for (const profileId of await readdir14(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+    dbs.push(openCodeProfileV2DatabaseFile(profileId));
+  }
+  const seen = new Set;
+  for (const db of await uniqueExisting(dbs)) {
+    const tables = await queryWithRetry(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_message'");
+    if (tables === null) {
+      warn2(sink, "opencode-db-unreadable");
+      continue;
+    }
+    if (!tables.length)
+      continue;
+    const range = `m.time_created >= ${Math.floor(sink.since)} AND m.time_created < ${Math.floor(sink.until)}`;
+    const messages = await queryWithRetry(db, `SELECT m.id, m.session_id, m.type, m.time_created AS at, s.directory,
+         coalesce(json_extract(m.data, '$.model.id'), json_extract(m.data, '$.modelID')) AS model,
+         CASE WHEN m.type = 'user' THEN json_extract(m.data, '$.text') END AS text,
+         coalesce(json_extract(m.data, '$.tokens.cache.read'), 0) AS cache_read,
+         coalesce(json_extract(m.data, '$.tokens.input'), 0) + coalesce(json_extract(m.data, '$.tokens.output'), 0) +
+         coalesce(json_extract(m.data, '$.tokens.reasoning'), 0) + coalesce(json_extract(m.data, '$.tokens.cache.read'), 0) +
+         coalesce(json_extract(m.data, '$.tokens.cache.write'), 0) AS tokens
+       FROM session_message m LEFT JOIN session_v2 s ON s.id = m.session_id
+       WHERE m.type IN ('assistant', 'user') AND ${range}`);
+    if (messages === null)
+      warn2(sink, "opencode-db-unreadable");
+    for (const row of messages ?? []) {
+      if (typeof row.id !== "string" || seen.has(row.id))
+        continue;
+      seen.add(row.id);
+      const cwd = typeof row.directory === "string" && row.directory ? row.directory : null;
+      if (cwd)
+        sink.dirs.add(cwd);
+      if (row.type === "user") {
+        sink.prompts.push({ tool: "opencode", at: num3(row.at), cwd, text: typeof row.text === "string" ? row.text : "" });
+      } else if (num3(row.tokens) > 0) {
+        sink.usage.push({
+          tool: "opencode",
+          at: num3(row.at),
+          tokens: num3(row.tokens),
+          cacheRead: num3(row.cache_read),
+          model: typeof row.model === "string" && row.model ? basename6(row.model) : "unknown",
+          session: typeof row.session_id === "string" ? row.session_id : null,
+          cwd
+        });
+      }
+    }
+  }
+}
+async function queryWithRetry(db, sql) {
+  for (let attempt = 0;attempt < 3; attempt++) {
+    const rows = await queryRows(db, sql);
+    if (rows !== null)
+      return rows;
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+  }
+  return null;
+}
+function num3(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+var TOOLS, TURN_IDLE_MS;
+var init_collect = __esm(() => {
+  init_jsonl_files();
+  init_git_lines();
+  init_paths();
+  init_native();
+  TOOLS = ["claude", "codex", "opencode"];
+  TURN_IDLE_MS = 30 * 60000;
+});
+
+// src/lib/wrapped/insights.ts
+function quantile(values, q) {
+  if (!values.length)
+    return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)))];
+}
+function localDay2(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function dayDiff(a, b) {
+  return Math.round((new Date(`${b}T12:00:00`).getTime() - new Date(`${a}T12:00:00`).getTime()) / 86400000);
+}
+function autonomyOf(data) {
+  const turns = data.turns.filter((t) => t.durationMs >= 0);
+  if (turns.length < 20)
+    return null;
+  const longest = turns.reduce((best, t) => t.durationMs > best.durationMs ? t : best);
+  return {
+    turns: turns.length,
+    stepsMedian: quantile(turns.map((t) => t.steps), 0.5),
+    stepsP90: quantile(turns.map((t) => t.steps), 0.9),
+    durationMedianMs: quantile(turns.map((t) => t.durationMs), 0.5),
+    durationP90Ms: quantile(turns.map((t) => t.durationMs), 0.9),
+    longestMs: longest.durationMs,
+    longestAt: longest.at
+  };
+}
+function agentSlots(data) {
+  const slots = new Map;
+  const add = (at, session, cwd) => {
+    const slot = Math.floor(at / SLOT_MS) * SLOT_MS;
+    let sessions = slots.get(slot);
+    if (!sessions)
+      slots.set(slot, sessions = new Map);
+    if (!sessions.has(session))
+      sessions.set(session, cwd ? data.projectOf[cwd] ?? null : null);
+  };
+  for (const u of data.usage)
+    if (u.session && u.tool !== "codex")
+      add(u.at, `${u.tool}:${u.session}`, u.cwd);
+  for (const p of data.pings)
+    add(p.at, `${p.tool}:${p.session}`, p.cwd);
+  return slots;
+}
+function concurrencyOf(data, slots = agentSlots(data)) {
+  if (slots.size < 12)
+    return null;
+  let peakSessions = 0;
+  let peakAt = 0;
+  let peakProjects = 0;
+  let peakProjectsAt = 0;
+  const counts = [];
+  for (const [slot, sessions] of slots) {
+    counts.push(sessions.size);
+    if (sessions.size > peakSessions)
+      [peakSessions, peakAt] = [sessions.size, slot];
+    const projects = new Set([...sessions.values()].filter((p) => p !== null)).size;
+    if (projects > peakProjects)
+      [peakProjects, peakProjectsAt] = [projects, slot];
+  }
+  return { peakSessions, peakAt, peakProjects, peakProjectsAt, typical: quantile(counts, 0.5) };
+}
+function clocksOf(data, slots = agentSlots(data)) {
+  const human = Array(24).fill(0);
+  const agent = Array(24).fill(0);
+  const commits = Array(24).fill(0);
+  for (const p of data.prompts)
+    human[new Date(p.at).getHours()]++;
+  for (const [slot, sessions] of slots)
+    agent[new Date(slot).getHours()] += sessions.size;
+  for (const c of data.commits)
+    commits[c.hour]++;
+  const night = (hours) => share(hours.slice(0, NIGHT_HOURS).reduce((a, b) => a + b, 0), hours.reduce((a, b) => a + b, 0));
+  return { human, agent, commits, humanNightShare: night(human), agentNightShare: night(agent) };
+}
+function cacheShareOf(data) {
+  let tokens = data.codexCache.tokens;
+  let cached = data.codexCache.cacheRead;
+  for (const u of data.usage) {
+    if (u.cacheRead === undefined)
+      continue;
+    tokens += u.tokens;
+    cached += u.cacheRead;
+  }
+  return tokens >= 1e6 ? { share: share(cached, tokens), tokens } : null;
+}
+function phraseOf(text) {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith("!") || trimmed.includes(`
+`) || /\[Pasted|\[Image/i.test(trimmed))
+    return null;
+  const phrase = trimmed.toLowerCase().replace(/[\s。．.!！?？，,~～…:：;；"'“”‘’]+$/u, "").replace(/\s+/g, " ");
+  if (!phrase || [...phrase].length > 12)
+    return null;
+  return phrase;
+}
+function languageOf(text) {
+  if (/[\u3040-\u30ff]/.test(text))
+    return "ja";
+  if (/[\u4e00-\u9fff]/.test(text))
+    return "zh";
+  if (/[a-z]/i.test(text))
+    return "en";
+  return "other";
+}
+function phrasesOf(data) {
+  const counts = new Map;
+  const languages = { zh: 0, en: 0, ja: 0, other: 0 };
+  const lengths = [];
+  let latestAt = null;
+  let latestKey = -1;
+  for (const prompt of data.prompts) {
+    const d = new Date(prompt.at);
+    const minute = d.getHours() * 60 + d.getMinutes();
+    const key = d.getHours() < LATE_HOURS ? minute + 1440 : minute;
+    if (key > latestKey)
+      [latestKey, latestAt] = [key, prompt.at];
+    if (!prompt.text)
+      continue;
+    languages[languageOf(prompt.text)]++;
+    lengths.push([...prompt.text.trim()].length);
+    const phrase = phraseOf(prompt.text);
+    if (phrase)
+      counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
+  }
+  const top = [...counts].filter(([, count]) => count >= 3).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([text, count]) => ({ text, count }));
+  return { top, languages, lengthMedian: quantile(lengths, 0.5), latestAt };
+}
+function burstOf(byMonth, lastMonth) {
+  let best = null;
+  for (let m = 1;m <= lastMonth; m++) {
+    const before = byMonth[m - 1].added;
+    const after = byMonth[m].added;
+    if (before < 1000 || after < 5000)
+      continue;
+    const ratio = after / before;
+    if (ratio >= 2 && (!best || ratio > best.ratio))
+      best = { month: m, ratio, before, after };
+  }
+  return best;
+}
+function momentsOf(data) {
+  const added = new Map;
+  const addedByRepo = new Map;
+  const deleted = new Map;
+  const fileCommits = new Map;
+  const projectsByDay = new Map;
+  const daysByRepo = new Map;
+  const touch = (day, project) => {
+    let set = projectsByDay.get(day);
+    if (!set)
+      projectsByDay.set(day, set = new Set);
+    set.add(project);
+  };
+  for (const c of data.commits) {
+    added.set(c.day, (added.get(c.day) ?? 0) + c.added);
+    deleted.set(c.day, (deleted.get(c.day) ?? 0) + c.deleted);
+    let perRepo = addedByRepo.get(c.day);
+    if (!perRepo)
+      addedByRepo.set(c.day, perRepo = new Map);
+    perRepo.set(c.repo, (perRepo.get(c.repo) ?? 0) + c.added);
+    touch(c.day, c.repo);
+    let days = daysByRepo.get(c.repo);
+    if (!days)
+      daysByRepo.set(c.repo, days = new Set);
+    days.add(c.day);
+    for (const path of c.files) {
+      const key = `${c.repo}\x00${path}`;
+      const entry = fileCommits.get(key) ?? { path, repo: c.repo, commits: 0 };
+      entry.commits++;
+      fileCommits.set(key, entry);
+    }
+  }
+  for (const u of data.usage) {
+    const project = u.cwd ? data.projectOf[u.cwd] : undefined;
+    if (project)
+      touch(localDay2(u.at), project);
+  }
+  const max = (entries) => {
+    let best = null;
+    for (const e of entries)
+      if (e[1] > 0 && (!best || e[1] > best[1]))
+        best = e;
+    return best;
+  };
+  const code = max(added);
+  const del = max(deleted);
+  const file = [...fileCommits.values()].sort((a, b) => b.commits - a.commits)[0];
+  const busy = max([...projectsByDay].map(([day, set]) => [day, set.size]));
+  let revived = null;
+  for (const [name, days] of daysByRepo) {
+    const sorted = [...days].sort();
+    for (let i = 1;i < sorted.length; i++) {
+      const gap = dayDiff(sorted[i - 1], sorted[i]);
+      if (gap >= 45 && (!revived || gap > revived.gapDays))
+        revived = { name, gapDays: gap, back: sorted[i] };
+    }
+  }
+  const newProjects = [...daysByRepo.keys()].filter((name) => (data.repoBorn[name] ?? "") >= `${data.year}-01-01`).sort();
+  const topRepo = code ? max(addedByRepo.get(code[0])) : null;
+  return {
+    biggestCodeDay: code ? { day: code[0], added: code[1], repo: topRepo?.[0] ?? null } : null,
+    biggestDeleteDay: del ? { day: del[0], deleted: del[1] } : null,
+    mostEditedFile: file && file.commits >= 5 ? file : null,
+    busiestProjectsDay: busy && busy[1] >= 2 ? { day: busy[0], projects: busy[1] } : null,
+    revived,
+    newProjects
+  };
+}
+function personaOf(insights, streakDays, peakHour) {
+  if ((insights.concurrency?.peakSessions ?? 0) >= 10)
+    return "conductor";
+  if (insights.clocks.agentNightShare >= 0.2 && insights.clocks.agentNightShare > insights.clocks.humanNightShare * 1.3) {
+    return "night-dispatcher";
+  }
+  if ((insights.autonomy?.stepsMedian ?? 0) >= 10)
+    return "hands-off";
+  if (insights.clocks.humanNightShare >= 0.2)
+    return "midnight-hacker";
+  if (streakDays >= 60)
+    return "marathoner";
+  if (peakHour !== null && peakHour < 9)
+    return "early-bird";
+  return "builder";
+}
+function insightsOf(data, code, streakDays, peakHour, now) {
+  const slots = agentSlots(data);
+  const lastMonth = new Date(now).getFullYear() === data.year ? new Date(now).getMonth() : 11;
+  const base = {
+    autonomy: autonomyOf(data),
+    concurrency: concurrencyOf(data, slots),
+    clocks: clocksOf(data, slots),
+    cacheShare: cacheShareOf(data),
+    phrases: phrasesOf(data),
+    burst: burstOf(code.byMonth, lastMonth),
+    moments: momentsOf(data)
+  };
+  return { ...base, persona: personaOf(base, streakDays, peakHour) };
+}
+var SLOT_MS, NIGHT_HOURS = 6, LATE_HOURS = 5, share = (part, total) => total > 0 ? part / total : 0;
+var init_insights = __esm(() => {
+  SLOT_MS = 5 * 60000;
+});
+
+// src/lib/wrapped/analyze.ts
+function devicesOf(data) {
+  if (!data.devices || data.devices.length < 2)
+    return null;
+  const stats = new Map(data.devices.map((d) => [d.id, { ...d, tokens: 0, share: 0, activeDays: 0, sessions: 0, from: null, to: null, days: new Set, sessionIds: new Set }]));
+  const add = (device, at) => {
+    const s = device ? stats.get(device) : undefined;
+    if (s)
+      s.days.add(localDay3(at));
+    return s;
+  };
+  let total = 0;
+  for (const u of data.usage) {
+    const s = add(u.device, u.at);
+    if (!s)
+      continue;
+    s.tokens += u.tokens;
+    total += u.tokens;
+    if (u.session)
+      s.sessionIds.add(`${u.tool}:${u.session}`);
+  }
+  for (const p of data.prompts)
+    add(p.device, p.at);
+  for (const c of data.commits)
+    if (c.device)
+      stats.get(c.device)?.days.add(c.day);
+  const slots = new Map;
+  const mark = (device, at) => {
+    if (!device)
+      return;
+    const slot = Math.floor(at / SLOT_MS2);
+    const set = slots.get(slot) ?? new Set;
+    set.add(device);
+    slots.set(slot, set);
+  };
+  for (const u of data.usage)
+    if (u.session)
+      mark(u.device, u.at);
+  for (const p of data.pings)
+    mark(p.device, p.at);
+  let peakDevices = 0;
+  let peakAt = null;
+  let firstParallelDay = null;
+  for (const slot of [...slots.keys()].sort((a, b) => a - b)) {
+    const n = slots.get(slot).size;
+    if (n >= 2 && !firstParallelDay)
+      firstParallelDay = localDay3(slot * SLOT_MS2);
+    if (n > peakDevices) {
+      peakDevices = n;
+      peakAt = slot * SLOT_MS2;
+    }
+  }
+  const devices = [...stats.values()].map(({ days, sessionIds, ...s }) => {
+    const sorted = [...days].sort();
+    return { ...s, share: total ? s.tokens / total : 0, activeDays: days.size, sessions: sessionIds.size, from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null };
+  }).sort((a, b) => b.tokens - a.tokens || b.activeDays - a.activeDays);
+  return { devices, multi: { peakDevices, peakAt, firstParallelDay, duplicates: data.duplicates ?? { tokens: 0, sessions: 0, commits: 0, prompts: 0 } } };
+}
+function localDay3(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function modelName(model) {
+  return model.replace(/-\d{8}$/, "");
+}
+function coverageOf(days) {
+  const sorted = [...new Set(days)].sort();
+  return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
+}
+function peak(entries) {
+  let best = null;
+  for (const entry of entries)
+    if (entry[1] > 0 && (!best || entry[1] > best[1]))
+      best = entry;
+  return best;
+}
+function nextDay(day) {
+  const [y, m, d] = day.split("-").map(Number);
+  return localDay3(new Date(y, m - 1, d + 1, 12).getTime());
+}
+function topLanguageOf(commits) {
+  const counts = new Map;
+  for (const commit of commits) {
+    for (const file of commit.files) {
+      const language = LANGUAGE_OF[file.slice(file.lastIndexOf(".") + 1).toLowerCase()];
+      if (language)
+        counts.set(language, (counts.get(language) ?? 0) + 1);
+    }
+  }
+  let best = null;
+  for (const [language, count] of counts)
+    if (!best || count > counts.get(best))
+      best = language;
+  return best;
+}
+function analyzeWrapped(data, now = Date.now()) {
+  const days = {};
+  const dayOf = (key) => days[key] ??= { tokens: 0, prompts: 0, commits: 0, added: 0 };
+  const projectOf = (cwd) => cwd ? data.projectOf[cwd] ?? null : null;
+  const projects = new Map;
+  const project = (name) => {
+    let entry = projects.get(name);
+    if (!entry)
+      projects.set(name, entry = { tokens: 0, commits: 0, added: 0 });
+    return entry;
+  };
+  const tokensByTool = byTool();
+  const tokensByMonth = Array(12).fill(0);
+  const models = new Map;
+  const sessions = { claude: new Set, codex: new Set, opencode: new Set };
+  const usageDays = { claude: [], codex: [], opencode: [] };
+  for (const event of data.usage) {
+    const day = localDay3(event.at);
+    tokensByTool[event.tool] += event.tokens;
+    tokensByMonth[new Date(event.at).getMonth()] += event.tokens;
+    dayOf(day).tokens += event.tokens;
+    usageDays[event.tool].push(day);
+    if (event.session)
+      sessions[event.tool].add(event.session);
+    const name = modelName(event.model);
+    const key = `${event.tool}\x00${name}`;
+    const model = models.get(key) ?? { model: name, tool: event.tool, tokens: 0 };
+    model.tokens += event.tokens;
+    models.set(key, model);
+    const projectName = projectOf(event.cwd);
+    if (projectName)
+      project(projectName).tokens += event.tokens;
+  }
+  const promptsByTool = byTool();
+  const promptsByHour = Array(24).fill(0);
+  const promptDays = { claude: [], codex: [], opencode: [] };
+  for (const prompt of data.prompts) {
+    const day = localDay3(prompt.at);
+    promptsByTool[prompt.tool]++;
+    promptsByHour[new Date(prompt.at).getHours()]++;
+    dayOf(day).prompts++;
+    promptDays[prompt.tool].push(day);
+  }
+  const codeByMonth = Array.from({ length: 12 }, () => ({ commits: 0, added: 0, deleted: 0 }));
+  const codeByHour = Array(24).fill(0);
+  let added = 0;
+  let deleted = 0;
+  const reposWithCommits = new Set;
+  for (const commit of data.commits) {
+    const month = codeByMonth[Number(commit.day.slice(5, 7)) - 1];
+    month.commits++;
+    month.added += commit.added;
+    month.deleted += commit.deleted;
+    codeByHour[commit.hour]++;
+    added += commit.added;
+    deleted += commit.deleted;
+    const day = dayOf(commit.day);
+    day.commits++;
+    day.added += commit.added;
+    reposWithCommits.add(commit.repo);
+    const entry = project(commit.repo);
+    entry.commits++;
+    entry.added += commit.added;
+  }
+  const active = Object.keys(days).sort();
+  let longestStreak = null;
+  let runStart = active[0];
+  for (let i = 0;i < active.length; i++) {
+    const day = active[i];
+    if (i > 0 && nextDay(active[i - 1]) !== day)
+      runStart = day;
+    const length = Math.round((new Date(`${day}T12:00:00`).getTime() - new Date(`${runStart}T12:00:00`).getTime()) / 86400000) + 1;
+    if (!longestStreak || length > longestStreak.days)
+      longestStreak = { days: length, from: runStart, to: day };
+  }
+  const tokenPeak = peak(Object.entries(days).map(([d, a]) => [d, a.tokens]));
+  const codePeak = peak(Object.entries(days).map(([d, a]) => [d, a.added]));
+  const hourPeak = peak(promptsByHour.map((n, h) => [String(h), n]));
+  const coverage = Object.fromEntries(TOOLS.map((tool) => [tool, coverageOf([...usageDays[tool], ...promptDays[tool]])]));
+  return {
+    year: data.year,
+    generatedAt: new Date(now).toISOString(),
+    coverage: { ...coverage, git: { ...coverageOf(data.commits.map((c) => c.day)), repos: data.repos.length } },
+    tokens: {
+      total: TOOLS.reduce((sum, tool) => sum + tokensByTool[tool], 0),
+      byTool: tokensByTool,
+      byMonth: tokensByMonth,
+      topModels: [...models.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 8),
+      modelCount: models.size,
+      peakDay: tokenPeak ? { day: tokenPeak[0], tokens: tokenPeak[1] } : null
+    },
+    sessions: {
+      total: TOOLS.reduce((sum, tool) => sum + sessions[tool].size, 0),
+      byTool: { claude: sessions.claude.size, codex: sessions.codex.size, opencode: sessions.opencode.size }
+    },
+    prompts: {
+      total: data.prompts.length,
+      byTool: promptsByTool,
+      byHour: promptsByHour,
+      lateNight: promptsByHour.slice(0, 5).reduce((a, b) => a + b, 0),
+      peakHour: hourPeak ? Number(hourPeak[0]) : null
+    },
+    code: {
+      commits: data.commits.length,
+      added,
+      deleted,
+      repos: reposWithCommits.size,
+      byMonth: codeByMonth,
+      byHour: codeByHour,
+      peakDay: codePeak ? { day: codePeak[0], added: codePeak[1] } : null,
+      topLanguage: topLanguageOf(data.commits)
+    },
+    projectCount: projects.size,
+    projects: [...projects.entries()].map(([name, entry]) => ({ name, ...entry })).sort((a, b) => b.tokens - a.tokens || b.added - a.added).slice(0, 10),
+    days,
+    activeDays: active.length,
+    longestStreak,
+    insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
+    warnings: data.warnings,
+    ...devicesOf(data) ?? {}
+  };
+}
+var SLOT_MS2, byTool = () => ({ claude: 0, codex: 0, opencode: 0 }), LANGUAGE_OF;
+var init_analyze = __esm(() => {
+  init_collect();
+  init_insights();
+  SLOT_MS2 = 5 * 60000;
+  LANGUAGE_OF = {
+    ts: "TypeScript",
+    tsx: "TypeScript",
+    js: "JavaScript",
+    jsx: "JavaScript",
+    mjs: "JavaScript",
+    cjs: "JavaScript",
+    py: "Python",
+    go: "Go",
+    rs: "Rust",
+    swift: "Swift",
+    java: "Java",
+    kt: "Kotlin",
+    c: "C",
+    h: "C",
+    cc: "C++",
+    cpp: "C++",
+    hpp: "C++",
+    cs: "C#",
+    rb: "Ruby",
+    php: "PHP",
+    lua: "Lua",
+    sql: "SQL",
+    css: "CSS",
+    scss: "CSS",
+    vue: "Vue",
+    svelte: "Svelte",
+    dart: "Dart",
+    zig: "Zig",
+    sh: "Shell"
+  };
+});
+
+// src/lib/wrapped/devices.ts
+import { execFileSync } from "child_process";
+import { createHash as createHash9 } from "crypto";
+import { readFile as readFile20, writeFile as writeFile13 } from "fs/promises";
+import { homedir as homedir6, hostname } from "os";
+import { gunzipSync as gunzipSync2, gzipSync } from "zlib";
+function machineKind() {
+  if (process.platform === "darwin") {
+    try {
+      const out = execFileSync("system_profiler", ["SPHardwareDataType", "-json"], { encoding: "utf-8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] });
+      const name = JSON.parse(out)?.SPHardwareDataType?.[0]?.machine_name;
+      if (typeof name === "string" && /^[A-Za-z0-9 ]{2,40}$/.test(name))
+        return name;
+    } catch {}
+    return "Mac";
+  }
+  if (process.platform === "win32")
+    return "Windows PC";
+  if (process.platform === "linux")
+    return "Linux";
+  return process.platform;
+}
+function localDevice(env = process.env) {
+  const host = hostname();
+  const label = env.CLAUDEX_WRAPPED_DEVICE_NAME?.trim() || host.replace(/\.local$/, "");
+  return { id: hash2(`${host}\x00${homedir6()}`).slice(0, 12), label: label.slice(0, 40), kind: machineKind() };
+}
+function exportData(data, device) {
+  const project = (cwd) => cwd ? data.projectOf[cwd] ?? null : null;
+  const session = (id) => id && /[\\/]/.test(id) ? hash2(id).slice(0, 32) : id;
+  return {
+    format: EXPORT_FORMAT,
+    v: 1,
+    year: data.year,
+    createdAt: new Date().toISOString(),
+    device,
+    usage: data.usage.map((u) => [u.tool, u.at, u.tokens, u.cacheRead ?? null, u.model, session(u.session), project(u.cwd)]),
+    prompts: data.prompts.map((p) => [p.tool, p.at, project(p.cwd)]),
+    turns: data.turns.map((t) => [t.tool, t.at, t.steps, t.durationMs]),
+    pings: data.pings.map((p) => [p.tool, p.at, session(p.session), project(p.cwd)]),
+    commits: data.commits.map((c) => [c.hash, hash2(c.contentKey), c.at, c.added, c.deleted, c.repo, c.files]),
+    repos: [...new Set(data.commits.map((c) => c.repo).concat(Object.keys(data.repoBorn)))].sort(),
+    repoBorn: data.repoBorn,
+    repoRoots: data.repoRoots ?? {},
+    warnings: data.warnings,
+    codexCache: data.codexCache
+  };
+}
+function encodeExport(file) {
+  return gzipSync(Buffer.from(JSON.stringify(file)));
+}
+async function writeExport(path, file) {
+  if (path === "-") {
+    await new Promise((resolve, reject) => process.stdout.write(encodeExport(file), (err) => err ? reject(err) : resolve()));
+  } else {
+    await writeFile13(path, encodeExport(file));
+  }
+}
+function parseExport(bytes) {
+  let raw;
+  try {
+    raw = JSON.parse((bytes[0] === 31 && bytes[1] === 139 ? gunzipSync2(bytes) : bytes).toString("utf-8"));
+  } catch {
+    throw new Error("not a Wrapped export file");
+  }
+  if (raw?.format !== EXPORT_FORMAT || raw.v !== 1)
+    throw new Error("not a Wrapped export file (format or version)");
+  const year = num4(raw.year);
+  const d = raw.device ?? {};
+  const device = { id: str2(d.id, 64), label: str2(d.label, 40), kind: str2(d.kind, 40) };
+  if (!year || !device.id || !/^[0-9a-f]{6,64}$/.test(device.id))
+    throw new Error("export file has no year or device");
+  const rows = (v) => Array.isArray(v) ? v.filter(Array.isArray) : [];
+  const names = (v) => Array.isArray(v) ? v.map((x) => str2(x, 120)).filter((x) => x !== null) : [];
+  const record = (v, map) => {
+    const out = {};
+    if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v)) {
+        const m = map(x);
+        if (k.length <= 120 && m !== null)
+          out[k] = m;
+      }
+    return out;
+  };
+  return {
+    format: EXPORT_FORMAT,
+    v: 1,
+    year,
+    createdAt: str2(raw.createdAt, 40) ?? "",
+    device: { id: device.id, label: device.label ?? "device", kind: device.kind ?? "device" },
+    usage: rows(raw.usage).filter((r) => tool(r[0]) && num4(r[1]) !== null && num4(r[2]) !== null).map((r) => [r[0], r[1], r[2], num4(r[3]), str2(r[4], 120) ?? "unknown", str2(r[5], 300), str2(r[6], 120)]),
+    prompts: rows(raw.prompts).filter((r) => tool(r[0]) && num4(r[1]) !== null).map((r) => [r[0], r[1], str2(r[2], 120)]),
+    turns: rows(raw.turns).filter((r) => tool(r[0]) && num4(r[1]) !== null).map((r) => [r[0], r[1], num4(r[2]) ?? 0, num4(r[3]) ?? 0]),
+    pings: rows(raw.pings).filter((r) => tool(r[0]) && num4(r[1]) !== null && str2(r[2], 300)).map((r) => [r[0], r[1], r[2], str2(r[3], 120)]),
+    commits: rows(raw.commits).filter((r) => str2(r[0], 64) && str2(r[1], 64) && num4(r[2]) !== null && str2(r[5], 120)).map((r) => [r[0], r[1], r[2], num4(r[3]) ?? 0, num4(r[4]) ?? 0, r[5], names(r[6]).slice(0, 500)]),
+    repos: names(raw.repos),
+    repoBorn: record(raw.repoBorn, (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null),
+    repoRoots: record(raw.repoRoots, (x) => Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{7,64}$/.test(h)) : null),
+    warnings: (Array.isArray(raw.warnings) ? raw.warnings : []).filter((w) => WARNINGS.includes(w)),
+    codexCache: { tokens: num4(raw.codexCache?.tokens) ?? 0, cacheRead: num4(raw.codexCache?.cacheRead) ?? 0 }
+  };
+}
+async function readExport(path) {
+  return parseExport(await readFile20(path));
+}
+function mergeData(local, here, imports) {
+  const skipped = [];
+  const devices = [here];
+  const kept = [];
+  for (const file of imports) {
+    if (file.year !== local.year)
+      skipped.push({ device: file.device, reason: "other-year" });
+    else if (file.device.id === here.id)
+      skipped.push({ device: file.device, reason: "this-machine" });
+    else if (devices.some((d) => d.id === file.device.id))
+      skipped.push({ device: file.device, reason: "same-device" });
+    else {
+      devices.push(file.device);
+      kept.push(file);
+    }
+  }
+  const roots = { ...local.repoRoots ?? {} };
+  const projectOf = { ...local.projectOf };
+  const repoBorn = { ...local.repoBorn };
+  const localNames = new Set([...Object.values(local.projectOf), ...local.commits.map((c) => c.repo)]);
+  const renames = kept.map((file) => {
+    const rename = new Map;
+    for (const name of new Set([...file.repos, ...Object.keys(file.repoRoots)])) {
+      const mine = roots[name] ?? [];
+      const theirs = file.repoRoots[name] ?? [];
+      const clash = localNames.has(name) && mine.length > 0 && theirs.length > 0 && !theirs.some((h) => mine.includes(h));
+      const final = clash ? `${name} (${file.device.label})` : name;
+      rename.set(name, final);
+      if (!roots[final])
+        roots[final] = theirs;
+    }
+    return rename;
+  });
+  const nameIn = (i, name) => name === null ? null : renames[i].get(name) ?? name;
+  const usage = local.usage.map((u) => ({ ...u, device: here.id }));
+  const prompts = local.prompts.map((p) => ({ ...p, device: here.id }));
+  const turns = local.turns.map((t) => ({ ...t, device: here.id }));
+  const pings = local.pings.map((p) => ({ ...p, device: here.id }));
+  const commitSets = [local.commits.map((c) => ({ ...c, contentKey: hash2(c.contentKey), device: here.id }))];
+  const warnings = new Set(local.warnings);
+  const codexCache = { ...local.codexCache };
+  kept.forEach((file, i) => {
+    const id = file.device.id;
+    const cwd = (name) => {
+      const final = nameIn(i, name);
+      if (final === null)
+        return null;
+      projectOf[PROJECT + final] = final;
+      return PROJECT + final;
+    };
+    for (const r of file.usage) {
+      usage.push({ tool: r[0], at: r[1], tokens: r[2], cacheRead: r[3] ?? undefined, model: r[4], session: r[5], cwd: cwd(r[6]), device: id });
+    }
+    for (const r of file.prompts)
+      prompts.push({ tool: r[0], at: r[1], cwd: cwd(r[2]), text: "", device: id });
+    for (const r of file.turns)
+      turns.push({ tool: r[0], at: r[1], steps: r[2], durationMs: r[3], device: id });
+    for (const r of file.pings)
+      pings.push({ tool: r[0], at: r[1], session: r[2], cwd: cwd(r[3]), device: id });
+    commitSets.push(file.commits.map((r) => {
+      const at = r[2];
+      return { hash: r[0], contentKey: r[1], at, day: localDay3(at), hour: new Date(at).getHours(), added: r[3], deleted: r[4], repo: nameIn(i, r[5]), files: r[6], device: id };
+    }));
+    for (const [name, born] of Object.entries(file.repoBorn)) {
+      const final = nameIn(i, name);
+      if (!repoBorn[final] || born < repoBorn[final])
+        repoBorn[final] = born;
+    }
+    for (const w of file.warnings)
+      warnings.add(w);
+    codexCache.tokens += file.codexCache.tokens;
+    codexCache.cacheRead += file.codexCache.cacheRead;
+  });
+  const perSession = new Map;
+  for (const u of usage) {
+    if (!u.session)
+      continue;
+    const key = `${u.tool}\x00${u.session}`;
+    const byDevice = perSession.get(key) ?? new Map;
+    byDevice.set(u.device, (byDevice.get(u.device) ?? 0) + u.tokens);
+    perSession.set(key, byDevice);
+  }
+  const owner = new Map;
+  const duplicates = { tokens: 0, sessions: 0, commits: 0, prompts: 0 };
+  for (const [key, byDevice] of perSession) {
+    const ranked = [...byDevice].sort((a, b) => b[1] - a[1] || devices.findIndex((d) => d.id === a[0]) - devices.findIndex((d) => d.id === b[0]));
+    owner.set(key, ranked[0][0]);
+    if (ranked.length > 1) {
+      duplicates.sessions++;
+      for (const [, tokens] of ranked.slice(1))
+        duplicates.tokens += tokens;
+    }
+  }
+  const acrossDevices = (items, key, dropped) => {
+    const firstOn = new Map;
+    return items.filter((item) => {
+      const k = key(item);
+      if (!firstOn.has(k)) {
+        firstOn.set(k, item.device);
+        return true;
+      }
+      if (firstOn.get(k) === item.device)
+        return true;
+      dropped?.(item);
+      return false;
+    });
+  };
+  const ownedBy = (tool, session, device) => !session || (owner.get(`${tool}\x00${session}`) ?? device) === device;
+  const mergedUsage = acrossDevices(usage.filter((u) => ownedBy(u.tool, u.session, u.device)), (u) => u.session ? `s\x00${u.device}\x00${u.tool}\x00${u.session}\x00${u.at}\x00${u.tokens}` : `h\x00${u.tool}\x00${u.at}\x00${u.tokens}\x00${u.model}`, (u) => {
+    duplicates.tokens += u.tokens;
+  });
+  const mergedPrompts = acrossDevices(prompts, (p) => `${p.tool}\x00${p.at}`, () => {
+    duplicates.prompts++;
+  });
+  const mergedTurns = acrossDevices(turns, (t) => `${t.tool}\x00${t.at}\x00${t.steps}\x00${t.durationMs}`);
+  const mergedPings = acrossDevices(pings.filter((p) => ownedBy(p.tool, p.session, p.device)), (p) => `${p.tool}\x00${p.session}\x00${p.at}`);
+  const totalCommits = commitSets.reduce((s, set) => s + set.length, 0);
+  const unique = dedupeCommits(commitSets);
+  duplicates.commits = totalCommits - unique.length;
+  const commits = unique.filter((c) => c.day >= `${local.year}` && c.day < `${local.year + 1}`);
+  return {
+    data: {
+      ...local,
+      usage: mergedUsage,
+      prompts: mergedPrompts,
+      turns: mergedTurns,
+      pings: mergedPings,
+      commits,
+      repos: [...local.repos, ...kept.flatMap((file, i) => file.repos.map((r) => nameIn(i, r))).filter((r) => !localNames.has(r))],
+      warnings: [...warnings],
+      codexCache,
+      repoBorn,
+      repoRoots: roots,
+      projectOf,
+      devices,
+      duplicates
+    },
+    skipped
+  };
+}
+var EXPORT_FORMAT = "claudex-wrapped-export", hash2 = (text) => createHash9("sha256").update(text).digest("hex"), str2 = (v, max = 200) => typeof v === "string" && v.length <= max ? v : null, num4 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null, tool = (v) => TOOLS.includes(v) ? v : null, WARNINGS, PROJECT = "@project:";
+var init_devices = __esm(() => {
+  init_git_lines();
+  init_analyze();
+  init_collect();
+  WARNINGS = ["codex-db-unreadable", "codex-compressed-unreadable", "opencode-db-unreadable", "git-missing"];
+});
+
+// src/lib/wrapped/remote.ts
+import { execFile as execFile5, spawn as spawn12 } from "child_process";
+import { existsSync as existsSync2 } from "fs";
+import { readFile as readFile21 } from "fs/promises";
+import { join as join32 } from "path";
+import { promisify as promisify4 } from "util";
+function remoteScript(run) {
+  return [
+    `PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.local/bin:$HOME/.bun/bin"`,
+    `for d in "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/share/fnm/aliases/default/bin "$HOME"/.asdf/shims; do [ -d "$d" ] && PATH="$PATH:$d"; done`,
+    "export PATH",
+    `command -v node >/dev/null 2>&1 || { echo "claudex-wrapped: Node.js 18+ is not installed on this machine" >&2; exit 127; }`,
+    `exec ${run}`
+  ].join("; ");
+}
+async function remotePlan(year, version, script = process.argv[1]) {
+  const args = `--export - --year ${Math.trunc(year)}`;
+  if (script && /(^|[\\/])cli\.js$/.test(script) && existsSync2(script)) {
+    return { command: remoteScript(`node - ${args}`), stdin: await readFile21(script) };
+  }
+  const bundled = script ? join32(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
+  if (bundled && existsSync2(bundled))
+    return { command: remoteScript(`node - ${args}`), stdin: await readFile21(bundled) };
+  if (!/^\d+\.\d+\.\d+$/.test(version))
+    throw new Error("unknown version");
+  return { command: remoteScript(`npx -y @claudex-switch/wrapped@${version} ${args}`), stdin: null };
+}
+function sshProgram(env) {
+  return env.CLAUDEX_WRAPPED_SSH?.trim() || "ssh";
+}
+async function collectRemote(host, plan, env = process.env, timeoutMs = 10 * 60000) {
+  if (!HOST_PATTERN.test(host))
+    throw new Error(`not a host name: ${host}`);
+  const args = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-T", host, `exec /bin/sh -c '${plan.command}'`];
+  return new Promise((resolve, reject) => {
+    const child = spawn12(sshProgram(env), args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const out = [];
+    let err = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.stdout.on("data", (chunk) => out.push(chunk));
+    child.stderr.on("data", (chunk) => {
+      err = (err + chunk.toString()).slice(-4000);
+    });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        const reason = err.split(`
+`).map((l) => l.trim()).filter((l) => l && !/…$/.test(l)).slice(-2).join(" ");
+        return reject(new Error(reason || `ssh exited with ${code}`));
+      }
+      try {
+        resolve(parseExport(Buffer.concat(out)));
+      } catch (e) {
+        reject(e);
+      }
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(plan.stdin ?? undefined);
+  });
+}
+function tailscaleCli() {
+  for (const path of ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/usr/bin/tailscale"]) {
+    if (existsSync2(path))
+      return path;
+  }
+  return null;
+}
+async function tailscaleStatus() {
+  const cli = tailscaleCli() ?? "tailscale";
+  try {
+    const { stdout } = await execFileAsync4(cli, ["status", "--json"], { timeout: 8000, maxBuffer: 8 * 1024 * 1024 });
+    return JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+}
+async function discoverHosts(home) {
+  const found = [];
+  const status = await tailscaleStatus();
+  for (const peer of Object.values(status?.Peer ?? {})) {
+    const host = typeof peer?.HostName === "string" ? peer.HostName : "";
+    const os = typeof peer?.OS === "string" ? peer.OS : "";
+    if (!HOST_PATTERN.test(host) || !["macOS", "linux", "windows"].includes(os))
+      continue;
+    found.push({ host, source: "tailscale", os, online: peer.Online === true });
+  }
+  const config = await readFile21(join32(home, ".ssh", "config"), "utf-8").catch(() => "");
+  for (const line of config.split(`
+`)) {
+    const m = /^\s*Host\s+(.+)$/i.exec(line);
+    if (!m)
+      continue;
+    for (const host of m[1].trim().split(/\s+/)) {
+      if (!HOST_PATTERN.test(host) || /[*?]/.test(host) || host === "github.com" || found.some((c) => c.host === host))
+        continue;
+      found.push({ host, source: "ssh-config" });
+    }
+  }
+  return found;
+}
+function canReach(host, env = process.env) {
+  if (!HOST_PATTERN.test(host))
+    return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const child = spawn12(sshProgram(env), ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-T", host, "true"], { stdio: "ignore", windowsHide: true });
+    const timer = setTimeout(() => child.kill("SIGKILL"), 8000);
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
+  });
+}
+var execFileAsync4, HOST_PATTERN;
+var init_remote = __esm(() => {
+  init_devices();
+  execFileAsync4 = promisify4(execFile5);
+  HOST_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._@-]{0,252}$/;
+});
+
+// src/lib/wrapped/serve.ts
+import { spawn as spawn14 } from "child_process";
+import { randomBytes as randomBytes8 } from "crypto";
+import { createServer as createServer6 } from "http";
+import { execFile as execFile6 } from "child_process";
+import { promisify as promisify5 } from "util";
+async function usedServePorts(cli) {
+  try {
+    const { stdout } = await execFileAsync5(cli, ["serve", "status", "--json"], { timeout: 8000 });
+    const status = JSON.parse(stdout || "{}");
+    const ports = Object.keys(status?.TCP ?? {});
+    for (const session of Object.values(status?.Foreground ?? {}))
+      ports.push(...Object.keys(session?.TCP ?? {}));
+    return new Set(ports.map(Number));
+  } catch {
+    return new Set;
+  }
+}
+function ownerLogin(status) {
+  const userId = status?.Self?.UserID;
+  const login = status?.User?.[String(userId)]?.LoginName;
+  return typeof login === "string" && login ? login : null;
+}
+function reportHandler(token, owner, page) {
+  return (req, res) => {
+    const login = req.headers["tailscale-user-login"];
+    const ok = (req.method === "GET" || req.method === "HEAD") && req.url === `/${token}/` && login === owner;
+    if (!ok) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end(`Not found
+`);
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    });
+    res.end(req.method === "HEAD" ? undefined : page);
+  };
+}
+async function serveReport(html, minutes) {
+  const cli = tailscaleCli();
+  const status = await tailscaleStatus();
+  if (!cli || !status)
+    throw new Error("Tailscale is not installed or not running on this machine.");
+  if (status.BackendState && status.BackendState !== "Running")
+    throw new Error(`Tailscale is ${status.BackendState}.`);
+  const dns = String(status?.Self?.DNSName ?? "").replace(/\.$/, "");
+  const owner = ownerLogin(status);
+  if (!dns || !owner)
+    throw new Error("Could not read this machine's Tailscale name or user.");
+  const used = await usedServePorts(cli);
+  const port = CANDIDATE_PORTS.find((p) => !used.has(p));
+  if (!port)
+    throw new Error("No spare Tailscale Serve port; existing serve settings were left alone.");
+  const token = randomBytes8(18).toString("base64url");
+  const page = Buffer.from(html);
+  const server = createServer6(reportHandler(token, owner, page));
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const local = server.address().port;
+  const proxy = spawn14(cli, ["serve", `--https=${port}`, `http://127.0.0.1:${local}`], { stdio: ["ignore", "pipe", "pipe"] });
+  let proxyLog = "";
+  proxy.stdout?.on("data", (c) => {
+    proxyLog = (proxyLog + c).slice(-2000);
+  });
+  proxy.stderr?.on("data", (c) => {
+    proxyLog = (proxyLog + c).slice(-2000);
+  });
+  let finish;
+  const done = new Promise((resolve) => {
+    finish = resolve;
+  });
+  let stopped = false;
+  const stop = async () => {
+    if (stopped)
+      return;
+    stopped = true;
+    clearTimeout(timer);
+    proxy.kill("SIGINT");
+    await new Promise((r) => setTimeout(r, 800));
+    if (proxy.exitCode === null)
+      proxy.kill("SIGKILL");
+    if ((await usedServePorts(cli)).has(port))
+      await execFileAsync5(cli, ["serve", `--https=${port}`, "off"], { timeout: 8000 }).catch(() => {});
+    await new Promise((r) => server.close(() => r()));
+    finish();
+  };
+  const timer = setTimeout(stop, minutes * 60000);
+  proxy.on("exit", () => {
+    if (!stopped)
+      stop();
+  });
+  for (let i = 0;i < 20 && !(await usedServePorts(cli)).has(port); i++) {
+    if (proxy.exitCode !== null)
+      break;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  if (!(await usedServePorts(cli)).has(port)) {
+    await stop();
+    throw new Error(`tailscale serve did not start${proxyLog.trim() ? `: ${proxyLog.trim().split(`
+`).slice(-2).join(" ")}` : ""}`);
+  }
+  return { url: `https://${dns}:${port}/${token}/`, stop, done };
+}
+var execFileAsync5, CANDIDATE_PORTS;
+var init_serve = __esm(() => {
+  init_remote();
+  execFileAsync5 = promisify5(execFile6);
+  CANDIDATE_PORTS = [8444, 8445, 9444, 10444, 11444];
 });
 
 // src/providers/claude/profiles.ts
@@ -9193,1412 +12569,10 @@ async function serveSubscriptionBridge(options) {
   });
   return server;
 }
-// node_modules/@inquirer/core/dist/esm/lib/key.js
-var isUpKey = (key, keybindings = []) => key.name === "up" || keybindings.includes("vim") && key.name === "k" || keybindings.includes("emacs") && key.ctrl && key.name === "p";
-var isDownKey = (key, keybindings = []) => key.name === "down" || keybindings.includes("vim") && key.name === "j" || keybindings.includes("emacs") && key.ctrl && key.name === "n";
-var isBackspaceKey = (key) => key.name === "backspace";
-var isTabKey = (key) => key.name === "tab";
-var isNumberKey = (key) => "1234567890".includes(key.name);
-var isEnterKey = (key) => key.name === "enter" || key.name === "return";
-// node_modules/@inquirer/core/dist/esm/lib/errors.js
-class AbortPromptError extends Error {
-  name = "AbortPromptError";
-  message = "Prompt was aborted";
-  constructor(options) {
-    super();
-    this.cause = options?.cause;
-  }
-}
 
-class CancelPromptError extends Error {
-  name = "CancelPromptError";
-  message = "Prompt was canceled";
-}
+// src/providers/cliproxyapi/managed.ts
+init_esm9();
 
-class ExitPromptError extends Error {
-  name = "ExitPromptError";
-}
-
-class HookError extends Error {
-  name = "HookError";
-}
-
-class ValidationError extends Error {
-  name = "ValidationError";
-}
-// node_modules/@inquirer/core/dist/esm/lib/use-state.js
-import { AsyncResource as AsyncResource2 } from "node:async_hooks";
-
-// node_modules/@inquirer/core/dist/esm/lib/hook-engine.js
-import { AsyncLocalStorage, AsyncResource } from "node:async_hooks";
-var hookStorage = new AsyncLocalStorage;
-function createStore(rl) {
-  const store = {
-    rl,
-    hooks: [],
-    hooksCleanup: [],
-    hooksEffect: [],
-    index: 0,
-    handleChange() {}
-  };
-  return store;
-}
-function withHooks(rl, cb) {
-  const store = createStore(rl);
-  return hookStorage.run(store, () => {
-    function cycle(render) {
-      store.handleChange = () => {
-        store.index = 0;
-        render();
-      };
-      store.handleChange();
-    }
-    return cb(cycle);
-  });
-}
-function getStore() {
-  const store = hookStorage.getStore();
-  if (!store) {
-    throw new HookError("[Inquirer] Hook functions can only be called from within a prompt");
-  }
-  return store;
-}
-function readline() {
-  return getStore().rl;
-}
-function withUpdates(fn) {
-  const wrapped = (...args) => {
-    const store = getStore();
-    let shouldUpdate = false;
-    const oldHandleChange = store.handleChange;
-    store.handleChange = () => {
-      shouldUpdate = true;
-    };
-    const returnValue = fn(...args);
-    if (shouldUpdate) {
-      oldHandleChange();
-    }
-    store.handleChange = oldHandleChange;
-    return returnValue;
-  };
-  return AsyncResource.bind(wrapped);
-}
-function withPointer(cb) {
-  const store = getStore();
-  const { index } = store;
-  const pointer = {
-    get() {
-      return store.hooks[index];
-    },
-    set(value) {
-      store.hooks[index] = value;
-    },
-    initialized: index in store.hooks
-  };
-  const returnValue = cb(pointer);
-  store.index++;
-  return returnValue;
-}
-function handleChange() {
-  getStore().handleChange();
-}
-var effectScheduler = {
-  queue(cb) {
-    const store = getStore();
-    const { index } = store;
-    store.hooksEffect.push(() => {
-      store.hooksCleanup[index]?.();
-      const cleanFn = cb(readline());
-      if (cleanFn != null && typeof cleanFn !== "function") {
-        throw new ValidationError("useEffect return value must be a cleanup function or nothing.");
-      }
-      store.hooksCleanup[index] = cleanFn;
-    });
-  },
-  run() {
-    const store = getStore();
-    withUpdates(() => {
-      store.hooksEffect.forEach((effect) => {
-        effect();
-      });
-      store.hooksEffect.length = 0;
-    })();
-  },
-  clearAll() {
-    const store = getStore();
-    store.hooksCleanup.forEach((cleanFn) => {
-      cleanFn?.();
-    });
-    store.hooksEffect.length = 0;
-    store.hooksCleanup.length = 0;
-  }
-};
-
-// node_modules/@inquirer/core/dist/esm/lib/use-state.js
-function useState(defaultValue) {
-  return withPointer((pointer) => {
-    const setState = AsyncResource2.bind(function setState(newValue) {
-      if (pointer.get() !== newValue) {
-        pointer.set(newValue);
-        handleChange();
-      }
-    });
-    if (pointer.initialized) {
-      return [pointer.get(), setState];
-    }
-    const value = typeof defaultValue === "function" ? defaultValue() : defaultValue;
-    pointer.set(value);
-    return [value, setState];
-  });
-}
-
-// node_modules/@inquirer/core/dist/esm/lib/use-effect.js
-function useEffect(cb, depArray) {
-  withPointer((pointer) => {
-    const oldDeps = pointer.get();
-    const hasChanged = !Array.isArray(oldDeps) || depArray.some((dep, i) => !Object.is(dep, oldDeps[i]));
-    if (hasChanged) {
-      effectScheduler.queue(cb);
-    }
-    pointer.set(depArray);
-  });
-}
-
-// node_modules/@inquirer/core/dist/esm/lib/theme.js
-var import_yoctocolors_cjs = __toESM(require_yoctocolors_cjs(), 1);
-
-// node_modules/@inquirer/figures/dist/esm/index.js
-import process2 from "node:process";
-function isUnicodeSupported() {
-  if (process2.platform !== "win32") {
-    return process2.env["TERM"] !== "linux";
-  }
-  return Boolean(process2.env["WT_SESSION"]) || Boolean(process2.env["TERMINUS_SUBLIME"]) || process2.env["ConEmuTask"] === "{cmd::Cmder}" || process2.env["TERM_PROGRAM"] === "Terminus-Sublime" || process2.env["TERM_PROGRAM"] === "vscode" || process2.env["TERM"] === "xterm-256color" || process2.env["TERM"] === "alacritty" || process2.env["TERMINAL_EMULATOR"] === "JetBrains-JediTerm";
-}
-var common = {
-  circleQuestionMark: "(?)",
-  questionMarkPrefix: "(?)",
-  square: "█",
-  squareDarkShade: "▓",
-  squareMediumShade: "▒",
-  squareLightShade: "░",
-  squareTop: "▀",
-  squareBottom: "▄",
-  squareLeft: "▌",
-  squareRight: "▐",
-  squareCenter: "■",
-  bullet: "●",
-  dot: "․",
-  ellipsis: "…",
-  pointerSmall: "›",
-  triangleUp: "▲",
-  triangleUpSmall: "▴",
-  triangleDown: "▼",
-  triangleDownSmall: "▾",
-  triangleLeftSmall: "◂",
-  triangleRightSmall: "▸",
-  home: "⌂",
-  heart: "♥",
-  musicNote: "♪",
-  musicNoteBeamed: "♫",
-  arrowUp: "↑",
-  arrowDown: "↓",
-  arrowLeft: "←",
-  arrowRight: "→",
-  arrowLeftRight: "↔",
-  arrowUpDown: "↕",
-  almostEqual: "≈",
-  notEqual: "≠",
-  lessOrEqual: "≤",
-  greaterOrEqual: "≥",
-  identical: "≡",
-  infinity: "∞",
-  subscriptZero: "₀",
-  subscriptOne: "₁",
-  subscriptTwo: "₂",
-  subscriptThree: "₃",
-  subscriptFour: "₄",
-  subscriptFive: "₅",
-  subscriptSix: "₆",
-  subscriptSeven: "₇",
-  subscriptEight: "₈",
-  subscriptNine: "₉",
-  oneHalf: "½",
-  oneThird: "⅓",
-  oneQuarter: "¼",
-  oneFifth: "⅕",
-  oneSixth: "⅙",
-  oneEighth: "⅛",
-  twoThirds: "⅔",
-  twoFifths: "⅖",
-  threeQuarters: "¾",
-  threeFifths: "⅗",
-  threeEighths: "⅜",
-  fourFifths: "⅘",
-  fiveSixths: "⅚",
-  fiveEighths: "⅝",
-  sevenEighths: "⅞",
-  line: "─",
-  lineBold: "━",
-  lineDouble: "═",
-  lineDashed0: "┄",
-  lineDashed1: "┅",
-  lineDashed2: "┈",
-  lineDashed3: "┉",
-  lineDashed4: "╌",
-  lineDashed5: "╍",
-  lineDashed6: "╴",
-  lineDashed7: "╶",
-  lineDashed8: "╸",
-  lineDashed9: "╺",
-  lineDashed10: "╼",
-  lineDashed11: "╾",
-  lineDashed12: "−",
-  lineDashed13: "–",
-  lineDashed14: "‐",
-  lineDashed15: "⁃",
-  lineVertical: "│",
-  lineVerticalBold: "┃",
-  lineVerticalDouble: "║",
-  lineVerticalDashed0: "┆",
-  lineVerticalDashed1: "┇",
-  lineVerticalDashed2: "┊",
-  lineVerticalDashed3: "┋",
-  lineVerticalDashed4: "╎",
-  lineVerticalDashed5: "╏",
-  lineVerticalDashed6: "╵",
-  lineVerticalDashed7: "╷",
-  lineVerticalDashed8: "╹",
-  lineVerticalDashed9: "╻",
-  lineVerticalDashed10: "╽",
-  lineVerticalDashed11: "╿",
-  lineDownLeft: "┐",
-  lineDownLeftArc: "╮",
-  lineDownBoldLeftBold: "┓",
-  lineDownBoldLeft: "┒",
-  lineDownLeftBold: "┑",
-  lineDownDoubleLeftDouble: "╗",
-  lineDownDoubleLeft: "╖",
-  lineDownLeftDouble: "╕",
-  lineDownRight: "┌",
-  lineDownRightArc: "╭",
-  lineDownBoldRightBold: "┏",
-  lineDownBoldRight: "┎",
-  lineDownRightBold: "┍",
-  lineDownDoubleRightDouble: "╔",
-  lineDownDoubleRight: "╓",
-  lineDownRightDouble: "╒",
-  lineUpLeft: "┘",
-  lineUpLeftArc: "╯",
-  lineUpBoldLeftBold: "┛",
-  lineUpBoldLeft: "┚",
-  lineUpLeftBold: "┙",
-  lineUpDoubleLeftDouble: "╝",
-  lineUpDoubleLeft: "╜",
-  lineUpLeftDouble: "╛",
-  lineUpRight: "└",
-  lineUpRightArc: "╰",
-  lineUpBoldRightBold: "┗",
-  lineUpBoldRight: "┖",
-  lineUpRightBold: "┕",
-  lineUpDoubleRightDouble: "╚",
-  lineUpDoubleRight: "╙",
-  lineUpRightDouble: "╘",
-  lineUpDownLeft: "┤",
-  lineUpBoldDownBoldLeftBold: "┫",
-  lineUpBoldDownBoldLeft: "┨",
-  lineUpDownLeftBold: "┥",
-  lineUpBoldDownLeftBold: "┩",
-  lineUpDownBoldLeftBold: "┪",
-  lineUpDownBoldLeft: "┧",
-  lineUpBoldDownLeft: "┦",
-  lineUpDoubleDownDoubleLeftDouble: "╣",
-  lineUpDoubleDownDoubleLeft: "╢",
-  lineUpDownLeftDouble: "╡",
-  lineUpDownRight: "├",
-  lineUpBoldDownBoldRightBold: "┣",
-  lineUpBoldDownBoldRight: "┠",
-  lineUpDownRightBold: "┝",
-  lineUpBoldDownRightBold: "┡",
-  lineUpDownBoldRightBold: "┢",
-  lineUpDownBoldRight: "┟",
-  lineUpBoldDownRight: "┞",
-  lineUpDoubleDownDoubleRightDouble: "╠",
-  lineUpDoubleDownDoubleRight: "╟",
-  lineUpDownRightDouble: "╞",
-  lineDownLeftRight: "┬",
-  lineDownBoldLeftBoldRightBold: "┳",
-  lineDownLeftBoldRightBold: "┯",
-  lineDownBoldLeftRight: "┰",
-  lineDownBoldLeftBoldRight: "┱",
-  lineDownBoldLeftRightBold: "┲",
-  lineDownLeftRightBold: "┮",
-  lineDownLeftBoldRight: "┭",
-  lineDownDoubleLeftDoubleRightDouble: "╦",
-  lineDownDoubleLeftRight: "╥",
-  lineDownLeftDoubleRightDouble: "╤",
-  lineUpLeftRight: "┴",
-  lineUpBoldLeftBoldRightBold: "┻",
-  lineUpLeftBoldRightBold: "┷",
-  lineUpBoldLeftRight: "┸",
-  lineUpBoldLeftBoldRight: "┹",
-  lineUpBoldLeftRightBold: "┺",
-  lineUpLeftRightBold: "┶",
-  lineUpLeftBoldRight: "┵",
-  lineUpDoubleLeftDoubleRightDouble: "╩",
-  lineUpDoubleLeftRight: "╨",
-  lineUpLeftDoubleRightDouble: "╧",
-  lineUpDownLeftRight: "┼",
-  lineUpBoldDownBoldLeftBoldRightBold: "╋",
-  lineUpDownBoldLeftBoldRightBold: "╈",
-  lineUpBoldDownLeftBoldRightBold: "╇",
-  lineUpBoldDownBoldLeftRightBold: "╊",
-  lineUpBoldDownBoldLeftBoldRight: "╉",
-  lineUpBoldDownLeftRight: "╀",
-  lineUpDownBoldLeftRight: "╁",
-  lineUpDownLeftBoldRight: "┽",
-  lineUpDownLeftRightBold: "┾",
-  lineUpBoldDownBoldLeftRight: "╂",
-  lineUpDownLeftBoldRightBold: "┿",
-  lineUpBoldDownLeftBoldRight: "╃",
-  lineUpBoldDownLeftRightBold: "╄",
-  lineUpDownBoldLeftBoldRight: "╅",
-  lineUpDownBoldLeftRightBold: "╆",
-  lineUpDoubleDownDoubleLeftDoubleRightDouble: "╬",
-  lineUpDoubleDownDoubleLeftRight: "╫",
-  lineUpDownLeftDoubleRightDouble: "╪",
-  lineCross: "╳",
-  lineBackslash: "╲",
-  lineSlash: "╱"
-};
-var specialMainSymbols = {
-  tick: "✔",
-  info: "ℹ",
-  warning: "⚠",
-  cross: "✘",
-  squareSmall: "◻",
-  squareSmallFilled: "◼",
-  circle: "◯",
-  circleFilled: "◉",
-  circleDotted: "◌",
-  circleDouble: "◎",
-  circleCircle: "ⓞ",
-  circleCross: "ⓧ",
-  circlePipe: "Ⓘ",
-  radioOn: "◉",
-  radioOff: "◯",
-  checkboxOn: "☒",
-  checkboxOff: "☐",
-  checkboxCircleOn: "ⓧ",
-  checkboxCircleOff: "Ⓘ",
-  pointer: "❯",
-  triangleUpOutline: "△",
-  triangleLeft: "◀",
-  triangleRight: "▶",
-  lozenge: "◆",
-  lozengeOutline: "◇",
-  hamburger: "☰",
-  smiley: "㋡",
-  mustache: "෴",
-  star: "★",
-  play: "▶",
-  nodejs: "⬢",
-  oneSeventh: "⅐",
-  oneNinth: "⅑",
-  oneTenth: "⅒"
-};
-var specialFallbackSymbols = {
-  tick: "√",
-  info: "i",
-  warning: "‼",
-  cross: "×",
-  squareSmall: "□",
-  squareSmallFilled: "■",
-  circle: "( )",
-  circleFilled: "(*)",
-  circleDotted: "( )",
-  circleDouble: "( )",
-  circleCircle: "(○)",
-  circleCross: "(×)",
-  circlePipe: "(│)",
-  radioOn: "(*)",
-  radioOff: "( )",
-  checkboxOn: "[×]",
-  checkboxOff: "[ ]",
-  checkboxCircleOn: "(×)",
-  checkboxCircleOff: "( )",
-  pointer: ">",
-  triangleUpOutline: "∆",
-  triangleLeft: "◄",
-  triangleRight: "►",
-  lozenge: "♦",
-  lozengeOutline: "◊",
-  hamburger: "≡",
-  smiley: "☺",
-  mustache: "┌─┐",
-  star: "✶",
-  play: "►",
-  nodejs: "♦",
-  oneSeventh: "1/7",
-  oneNinth: "1/9",
-  oneTenth: "1/10"
-};
-var mainSymbols = {
-  ...common,
-  ...specialMainSymbols
-};
-var fallbackSymbols = {
-  ...common,
-  ...specialFallbackSymbols
-};
-var shouldUseMain = isUnicodeSupported();
-var figures = shouldUseMain ? mainSymbols : fallbackSymbols;
-var esm_default = figures;
-var replacements = Object.entries(specialMainSymbols);
-
-// node_modules/@inquirer/core/dist/esm/lib/theme.js
-var defaultTheme = {
-  prefix: {
-    idle: import_yoctocolors_cjs.default.blue("?"),
-    done: import_yoctocolors_cjs.default.green(esm_default.tick)
-  },
-  spinner: {
-    interval: 80,
-    frames: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"].map((frame) => import_yoctocolors_cjs.default.yellow(frame))
-  },
-  style: {
-    answer: import_yoctocolors_cjs.default.cyan,
-    message: import_yoctocolors_cjs.default.bold,
-    error: (text) => import_yoctocolors_cjs.default.red(`> ${text}`),
-    defaultAnswer: (text) => import_yoctocolors_cjs.default.dim(`(${text})`),
-    help: import_yoctocolors_cjs.default.dim,
-    highlight: import_yoctocolors_cjs.default.cyan,
-    key: (text) => import_yoctocolors_cjs.default.cyan(import_yoctocolors_cjs.default.bold(`<${text}>`))
-  }
-};
-
-// node_modules/@inquirer/core/dist/esm/lib/make-theme.js
-function isPlainObject(value) {
-  if (typeof value !== "object" || value === null)
-    return false;
-  let proto = value;
-  while (Object.getPrototypeOf(proto) !== null) {
-    proto = Object.getPrototypeOf(proto);
-  }
-  return Object.getPrototypeOf(value) === proto;
-}
-function deepMerge(...objects) {
-  const output = {};
-  for (const obj of objects) {
-    for (const [key, value] of Object.entries(obj)) {
-      const prevValue = output[key];
-      output[key] = isPlainObject(prevValue) && isPlainObject(value) ? deepMerge(prevValue, value) : value;
-    }
-  }
-  return output;
-}
-function makeTheme(...themes) {
-  const themesToMerge = [
-    defaultTheme,
-    ...themes.filter((theme) => theme != null)
-  ];
-  return deepMerge(...themesToMerge);
-}
-
-// node_modules/@inquirer/core/dist/esm/lib/use-prefix.js
-function usePrefix({ status = "idle", theme }) {
-  const [showLoader, setShowLoader] = useState(false);
-  const [tick, setTick] = useState(0);
-  const { prefix, spinner } = makeTheme(theme);
-  useEffect(() => {
-    if (status === "loading") {
-      let tickInterval;
-      let inc = -1;
-      const delayTimeout = setTimeout(() => {
-        setShowLoader(true);
-        tickInterval = setInterval(() => {
-          inc = inc + 1;
-          setTick(inc % spinner.frames.length);
-        }, spinner.interval);
-      }, 300);
-      return () => {
-        clearTimeout(delayTimeout);
-        clearInterval(tickInterval);
-      };
-    } else {
-      setShowLoader(false);
-    }
-  }, [status]);
-  if (showLoader) {
-    return spinner.frames[tick];
-  }
-  const iconName = status === "loading" ? "idle" : status;
-  return typeof prefix === "string" ? prefix : prefix[iconName] ?? prefix["idle"];
-}
-// node_modules/@inquirer/core/dist/esm/lib/use-memo.js
-function useMemo(fn, dependencies) {
-  return withPointer((pointer) => {
-    const prev = pointer.get();
-    if (!prev || prev.dependencies.length !== dependencies.length || prev.dependencies.some((dep, i) => dep !== dependencies[i])) {
-      const value = fn();
-      pointer.set({ value, dependencies });
-      return value;
-    }
-    return prev.value;
-  });
-}
-// node_modules/@inquirer/core/dist/esm/lib/use-ref.js
-function useRef(val) {
-  return useState({ current: val })[0];
-}
-// node_modules/@inquirer/core/dist/esm/lib/use-keypress.js
-function useKeypress(userHandler) {
-  const signal = useRef(userHandler);
-  signal.current = userHandler;
-  useEffect((rl) => {
-    let ignore = false;
-    const handler = withUpdates((_input, event) => {
-      if (ignore)
-        return;
-      signal.current(event, rl);
-    });
-    rl.input.on("keypress", handler);
-    return () => {
-      ignore = true;
-      rl.input.removeListener("keypress", handler);
-    };
-  }, []);
-}
-// node_modules/@inquirer/core/dist/esm/lib/utils.js
-var import_cli_width = __toESM(require_cli_width(), 1);
-var import_wrap_ansi = __toESM(require_wrap_ansi(), 1);
-function breakLines(content, width) {
-  return content.split(`
-`).flatMap((line) => import_wrap_ansi.default(line, width, { trim: false, hard: true }).split(`
-`).map((str) => str.trimEnd())).join(`
-`);
-}
-function readlineWidth() {
-  return import_cli_width.default({ defaultWidth: 80, output: readline().output });
-}
-
-// node_modules/@inquirer/core/dist/esm/lib/pagination/use-pagination.js
-function usePointerPosition({ active, renderedItems, pageSize, loop }) {
-  const state = useRef({
-    lastPointer: active,
-    lastActive: undefined
-  });
-  const { lastPointer, lastActive } = state.current;
-  const middle = Math.floor(pageSize / 2);
-  const renderedLength = renderedItems.reduce((acc, item) => acc + item.length, 0);
-  const defaultPointerPosition = renderedItems.slice(0, active).reduce((acc, item) => acc + item.length, 0);
-  let pointer = defaultPointerPosition;
-  if (renderedLength > pageSize) {
-    if (loop) {
-      pointer = lastPointer;
-      if (lastActive != null && lastActive < active && active - lastActive < pageSize) {
-        pointer = Math.min(middle, Math.abs(active - lastActive) === 1 ? Math.min(lastPointer + (renderedItems[lastActive]?.length ?? 0), Math.max(defaultPointerPosition, lastPointer)) : lastPointer + active - lastActive);
-      }
-    } else {
-      const spaceUnderActive = renderedItems.slice(active).reduce((acc, item) => acc + item.length, 0);
-      pointer = spaceUnderActive < pageSize - middle ? pageSize - spaceUnderActive : Math.min(defaultPointerPosition, middle);
-    }
-  }
-  state.current.lastPointer = pointer;
-  state.current.lastActive = active;
-  return pointer;
-}
-function usePagination({ items, active, renderItem, pageSize, loop = true }) {
-  const width = readlineWidth();
-  const bound = (num) => (num % items.length + items.length) % items.length;
-  const renderedItems = items.map((item, index) => {
-    if (item == null)
-      return [];
-    return breakLines(renderItem({ item, index, isActive: index === active }), width).split(`
-`);
-  });
-  const renderedLength = renderedItems.reduce((acc, item) => acc + item.length, 0);
-  const renderItemAtIndex = (index) => renderedItems[index] ?? [];
-  const pointer = usePointerPosition({ active, renderedItems, pageSize, loop });
-  const activeItem = renderItemAtIndex(active).slice(0, pageSize);
-  const activeItemPosition = pointer + activeItem.length <= pageSize ? pointer : pageSize - activeItem.length;
-  const pageBuffer = Array.from({ length: pageSize });
-  pageBuffer.splice(activeItemPosition, activeItem.length, ...activeItem);
-  const itemVisited = new Set([active]);
-  let bufferPointer = activeItemPosition + activeItem.length;
-  let itemPointer = bound(active + 1);
-  while (bufferPointer < pageSize && !itemVisited.has(itemPointer) && (loop && renderedLength > pageSize ? itemPointer !== active : itemPointer > active)) {
-    const lines = renderItemAtIndex(itemPointer);
-    const linesToAdd = lines.slice(0, pageSize - bufferPointer);
-    pageBuffer.splice(bufferPointer, linesToAdd.length, ...linesToAdd);
-    itemVisited.add(itemPointer);
-    bufferPointer += linesToAdd.length;
-    itemPointer = bound(itemPointer + 1);
-  }
-  bufferPointer = activeItemPosition - 1;
-  itemPointer = bound(active - 1);
-  while (bufferPointer >= 0 && !itemVisited.has(itemPointer) && (loop && renderedLength > pageSize ? itemPointer !== active : itemPointer < active)) {
-    const lines = renderItemAtIndex(itemPointer);
-    const linesToAdd = lines.slice(Math.max(0, lines.length - bufferPointer - 1));
-    pageBuffer.splice(bufferPointer - linesToAdd.length + 1, linesToAdd.length, ...linesToAdd);
-    itemVisited.add(itemPointer);
-    bufferPointer -= linesToAdd.length;
-    itemPointer = bound(itemPointer - 1);
-  }
-  return pageBuffer.filter((line) => typeof line === "string").join(`
-`);
-}
-// node_modules/@inquirer/core/dist/esm/lib/create-prompt.js
-var import_mute_stream = __toESM(require_lib(), 1);
-import * as readline2 from "node:readline";
-import { AsyncResource as AsyncResource3 } from "node:async_hooks";
-
-// node_modules/signal-exit/dist/mjs/signals.js
-var signals = [];
-signals.push("SIGHUP", "SIGINT", "SIGTERM");
-if (process.platform !== "win32") {
-  signals.push("SIGALRM", "SIGABRT", "SIGVTALRM", "SIGXCPU", "SIGXFSZ", "SIGUSR2", "SIGTRAP", "SIGSYS", "SIGQUIT", "SIGIOT");
-}
-if (process.platform === "linux") {
-  signals.push("SIGIO", "SIGPOLL", "SIGPWR", "SIGSTKFLT");
-}
-
-// node_modules/signal-exit/dist/mjs/index.js
-var processOk = (process2) => !!process2 && typeof process2 === "object" && typeof process2.removeListener === "function" && typeof process2.emit === "function" && typeof process2.reallyExit === "function" && typeof process2.listeners === "function" && typeof process2.kill === "function" && typeof process2.pid === "number" && typeof process2.on === "function";
-var kExitEmitter = Symbol.for("signal-exit emitter");
-var global = globalThis;
-var ObjectDefineProperty = Object.defineProperty.bind(Object);
-
-class Emitter {
-  emitted = {
-    afterExit: false,
-    exit: false
-  };
-  listeners = {
-    afterExit: [],
-    exit: []
-  };
-  count = 0;
-  id = Math.random();
-  constructor() {
-    if (global[kExitEmitter]) {
-      return global[kExitEmitter];
-    }
-    ObjectDefineProperty(global, kExitEmitter, {
-      value: this,
-      writable: false,
-      enumerable: false,
-      configurable: false
-    });
-  }
-  on(ev, fn) {
-    this.listeners[ev].push(fn);
-  }
-  removeListener(ev, fn) {
-    const list = this.listeners[ev];
-    const i = list.indexOf(fn);
-    if (i === -1) {
-      return;
-    }
-    if (i === 0 && list.length === 1) {
-      list.length = 0;
-    } else {
-      list.splice(i, 1);
-    }
-  }
-  emit(ev, code, signal) {
-    if (this.emitted[ev]) {
-      return false;
-    }
-    this.emitted[ev] = true;
-    let ret = false;
-    for (const fn of this.listeners[ev]) {
-      ret = fn(code, signal) === true || ret;
-    }
-    if (ev === "exit") {
-      ret = this.emit("afterExit", code, signal) || ret;
-    }
-    return ret;
-  }
-}
-
-class SignalExitBase {
-}
-var signalExitWrap = (handler) => {
-  return {
-    onExit(cb, opts) {
-      return handler.onExit(cb, opts);
-    },
-    load() {
-      return handler.load();
-    },
-    unload() {
-      return handler.unload();
-    }
-  };
-};
-
-class SignalExitFallback extends SignalExitBase {
-  onExit() {
-    return () => {};
-  }
-  load() {}
-  unload() {}
-}
-
-class SignalExit extends SignalExitBase {
-  #hupSig = process3.platform === "win32" ? "SIGINT" : "SIGHUP";
-  #emitter = new Emitter;
-  #process;
-  #originalProcessEmit;
-  #originalProcessReallyExit;
-  #sigListeners = {};
-  #loaded = false;
-  constructor(process2) {
-    super();
-    this.#process = process2;
-    this.#sigListeners = {};
-    for (const sig of signals) {
-      this.#sigListeners[sig] = () => {
-        const listeners = this.#process.listeners(sig);
-        let { count } = this.#emitter;
-        const p = process2;
-        if (typeof p.__signal_exit_emitter__ === "object" && typeof p.__signal_exit_emitter__.count === "number") {
-          count += p.__signal_exit_emitter__.count;
-        }
-        if (listeners.length === count) {
-          this.unload();
-          const ret = this.#emitter.emit("exit", null, sig);
-          const s = sig === "SIGHUP" ? this.#hupSig : sig;
-          if (!ret)
-            process2.kill(process2.pid, s);
-        }
-      };
-    }
-    this.#originalProcessReallyExit = process2.reallyExit;
-    this.#originalProcessEmit = process2.emit;
-  }
-  onExit(cb, opts) {
-    if (!processOk(this.#process)) {
-      return () => {};
-    }
-    if (this.#loaded === false) {
-      this.load();
-    }
-    const ev = opts?.alwaysLast ? "afterExit" : "exit";
-    this.#emitter.on(ev, cb);
-    return () => {
-      this.#emitter.removeListener(ev, cb);
-      if (this.#emitter.listeners["exit"].length === 0 && this.#emitter.listeners["afterExit"].length === 0) {
-        this.unload();
-      }
-    };
-  }
-  load() {
-    if (this.#loaded) {
-      return;
-    }
-    this.#loaded = true;
-    this.#emitter.count += 1;
-    for (const sig of signals) {
-      try {
-        const fn = this.#sigListeners[sig];
-        if (fn)
-          this.#process.on(sig, fn);
-      } catch (_) {}
-    }
-    this.#process.emit = (ev, ...a) => {
-      return this.#processEmit(ev, ...a);
-    };
-    this.#process.reallyExit = (code) => {
-      return this.#processReallyExit(code);
-    };
-  }
-  unload() {
-    if (!this.#loaded) {
-      return;
-    }
-    this.#loaded = false;
-    signals.forEach((sig) => {
-      const listener = this.#sigListeners[sig];
-      if (!listener) {
-        throw new Error("Listener not defined for signal: " + sig);
-      }
-      try {
-        this.#process.removeListener(sig, listener);
-      } catch (_) {}
-    });
-    this.#process.emit = this.#originalProcessEmit;
-    this.#process.reallyExit = this.#originalProcessReallyExit;
-    this.#emitter.count -= 1;
-  }
-  #processReallyExit(code) {
-    if (!processOk(this.#process)) {
-      return 0;
-    }
-    this.#process.exitCode = code || 0;
-    this.#emitter.emit("exit", this.#process.exitCode, null);
-    return this.#originalProcessReallyExit.call(this.#process, this.#process.exitCode);
-  }
-  #processEmit(ev, ...args) {
-    const og = this.#originalProcessEmit;
-    if (ev === "exit" && processOk(this.#process)) {
-      if (typeof args[0] === "number") {
-        this.#process.exitCode = args[0];
-      }
-      const ret = og.call(this.#process, ev, ...args);
-      this.#emitter.emit("exit", this.#process.exitCode, null);
-      return ret;
-    } else {
-      return og.call(this.#process, ev, ...args);
-    }
-  }
-}
-var process3 = globalThis.process;
-var {
-  onExit,
-  load,
-  unload
-} = signalExitWrap(processOk(process3) ? new SignalExit(process3) : new SignalExitFallback);
-
-// node_modules/@inquirer/core/dist/esm/lib/screen-manager.js
-import { stripVTControlCharacters } from "node:util";
-
-// node_modules/@inquirer/ansi/dist/esm/index.js
-var ESC = "\x1B[";
-var cursorLeft = ESC + "G";
-var cursorHide = ESC + "?25l";
-var cursorShow = ESC + "?25h";
-var cursorUp = (rows = 1) => rows > 0 ? `${ESC}${rows}A` : "";
-var cursorDown = (rows = 1) => rows > 0 ? `${ESC}${rows}B` : "";
-var cursorTo = (x, y) => {
-  if (typeof y === "number" && !Number.isNaN(y)) {
-    return `${ESC}${y + 1};${x + 1}H`;
-  }
-  return `${ESC}${x + 1}G`;
-};
-var eraseLine = ESC + "2K";
-var eraseLines = (lines) => lines > 0 ? (eraseLine + cursorUp(1)).repeat(lines - 1) + eraseLine + cursorLeft : "";
-
-// node_modules/@inquirer/core/dist/esm/lib/screen-manager.js
-var height = (content) => content.split(`
-`).length;
-var lastLine = (content) => content.split(`
-`).pop() ?? "";
-
-class ScreenManager {
-  height = 0;
-  extraLinesUnderPrompt = 0;
-  cursorPos;
-  rl;
-  constructor(rl) {
-    this.rl = rl;
-    this.cursorPos = rl.getCursorPos();
-  }
-  write(content) {
-    this.rl.output.unmute();
-    this.rl.output.write(content);
-    this.rl.output.mute();
-  }
-  render(content, bottomContent = "") {
-    const promptLine = lastLine(content);
-    const rawPromptLine = stripVTControlCharacters(promptLine);
-    let prompt = rawPromptLine;
-    if (this.rl.line.length > 0) {
-      prompt = prompt.slice(0, -this.rl.line.length);
-    }
-    this.rl.setPrompt(prompt);
-    this.cursorPos = this.rl.getCursorPos();
-    const width = readlineWidth();
-    content = breakLines(content, width);
-    bottomContent = breakLines(bottomContent, width);
-    if (rawPromptLine.length % width === 0) {
-      content += `
-`;
-    }
-    let output = content + (bottomContent ? `
-` + bottomContent : "");
-    const promptLineUpDiff = Math.floor(rawPromptLine.length / width) - this.cursorPos.rows;
-    const bottomContentHeight = promptLineUpDiff + (bottomContent ? height(bottomContent) : 0);
-    if (bottomContentHeight > 0)
-      output += cursorUp(bottomContentHeight);
-    output += cursorTo(this.cursorPos.cols);
-    this.write(cursorDown(this.extraLinesUnderPrompt) + eraseLines(this.height) + output);
-    this.extraLinesUnderPrompt = bottomContentHeight;
-    this.height = height(output);
-  }
-  checkCursorPos() {
-    const cursorPos = this.rl.getCursorPos();
-    if (cursorPos.cols !== this.cursorPos.cols) {
-      this.write(cursorTo(cursorPos.cols));
-      this.cursorPos = cursorPos;
-    }
-  }
-  done({ clearContent }) {
-    this.rl.setPrompt("");
-    let output = cursorDown(this.extraLinesUnderPrompt);
-    output += clearContent ? eraseLines(this.height) : `
-`;
-    output += cursorShow;
-    this.write(output);
-    this.rl.close();
-  }
-}
-
-// node_modules/@inquirer/core/dist/esm/lib/promise-polyfill.js
-class PromisePolyfill extends Promise {
-  static withResolver() {
-    let resolve;
-    let reject;
-    const promise = new Promise((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    return { promise, resolve, reject };
-  }
-}
-
-// node_modules/@inquirer/core/dist/esm/lib/create-prompt.js
-function getCallSites() {
-  const _prepareStackTrace = Error.prepareStackTrace;
-  let result = [];
-  try {
-    Error.prepareStackTrace = (_, callSites) => {
-      const callSitesWithoutCurrent = callSites.slice(1);
-      result = callSitesWithoutCurrent;
-      return callSitesWithoutCurrent;
-    };
-    new Error().stack;
-  } catch {
-    return result;
-  }
-  Error.prepareStackTrace = _prepareStackTrace;
-  return result;
-}
-function createPrompt(view) {
-  const callSites = getCallSites();
-  const prompt = (config, context = {}) => {
-    const { input = process.stdin, signal } = context;
-    const cleanups = new Set;
-    const output = new import_mute_stream.default;
-    output.pipe(context.output ?? process.stdout);
-    const rl = readline2.createInterface({
-      terminal: true,
-      input,
-      output
-    });
-    const screen = new ScreenManager(rl);
-    const { promise, resolve, reject } = PromisePolyfill.withResolver();
-    const cancel = () => reject(new CancelPromptError);
-    if (signal) {
-      const abort = () => reject(new AbortPromptError({ cause: signal.reason }));
-      if (signal.aborted) {
-        abort();
-        return Object.assign(promise, { cancel });
-      }
-      signal.addEventListener("abort", abort);
-      cleanups.add(() => signal.removeEventListener("abort", abort));
-    }
-    cleanups.add(onExit((code, signal) => {
-      reject(new ExitPromptError(`User force closed the prompt with ${code} ${signal}`));
-    }));
-    const sigint = () => reject(new ExitPromptError(`User force closed the prompt with SIGINT`));
-    rl.on("SIGINT", sigint);
-    cleanups.add(() => rl.removeListener("SIGINT", sigint));
-    const checkCursorPos = () => screen.checkCursorPos();
-    rl.input.on("keypress", checkCursorPos);
-    cleanups.add(() => rl.input.removeListener("keypress", checkCursorPos));
-    return withHooks(rl, (cycle) => {
-      const hooksCleanup = AsyncResource3.bind(() => effectScheduler.clearAll());
-      rl.on("close", hooksCleanup);
-      cleanups.add(() => rl.removeListener("close", hooksCleanup));
-      cycle(() => {
-        try {
-          const nextView = view(config, (value) => {
-            setImmediate(() => resolve(value));
-          });
-          if (nextView === undefined) {
-            const callerFilename = callSites[1]?.getFileName();
-            throw new Error(`Prompt functions must return a string.
-    at ${callerFilename}`);
-          }
-          const [content, bottomContent] = typeof nextView === "string" ? [nextView] : nextView;
-          screen.render(content, bottomContent);
-          effectScheduler.run();
-        } catch (error) {
-          reject(error);
-        }
-      });
-      return Object.assign(promise.then((answer) => {
-        effectScheduler.clearAll();
-        return answer;
-      }, (error) => {
-        effectScheduler.clearAll();
-        throw error;
-      }).finally(() => {
-        cleanups.forEach((cleanup) => cleanup());
-        screen.done({ clearContent: Boolean(context.clearPromptOnDone) });
-        output.end();
-      }).then(() => promise), { cancel });
-    });
-  };
-  return prompt;
-}
-// node_modules/@inquirer/core/dist/esm/lib/Separator.js
-var import_yoctocolors_cjs2 = __toESM(require_yoctocolors_cjs(), 1);
-class Separator {
-  separator = import_yoctocolors_cjs2.default.dim(Array.from({ length: 15 }).join(esm_default.line));
-  type = "separator";
-  constructor(separator) {
-    if (separator) {
-      this.separator = separator;
-    }
-  }
-  static isSeparator(choice) {
-    return Boolean(choice && typeof choice === "object" && "type" in choice && choice.type === "separator");
-  }
-}
-// node_modules/@inquirer/confirm/dist/esm/index.js
-function getBooleanValue(value, defaultValue) {
-  let answer = defaultValue !== false;
-  if (/^(y|yes)/i.test(value))
-    answer = true;
-  else if (/^(n|no)/i.test(value))
-    answer = false;
-  return answer;
-}
-function boolToString(value) {
-  return value ? "Yes" : "No";
-}
-var esm_default2 = createPrompt((config, done) => {
-  const { transformer = boolToString } = config;
-  const [status, setStatus] = useState("idle");
-  const [value, setValue] = useState("");
-  const theme = makeTheme(config.theme);
-  const prefix = usePrefix({ status, theme });
-  useKeypress((key, rl) => {
-    if (status !== "idle")
-      return;
-    if (isEnterKey(key)) {
-      const answer = getBooleanValue(value, config.default);
-      setValue(transformer(answer));
-      setStatus("done");
-      done(answer);
-    } else if (isTabKey(key)) {
-      const answer = boolToString(!getBooleanValue(value, config.default));
-      rl.clearLine(0);
-      rl.write(answer);
-      setValue(answer);
-    } else {
-      setValue(rl.line);
-    }
-  });
-  let formattedValue = value;
-  let defaultValue = "";
-  if (status === "done") {
-    formattedValue = theme.style.answer(value);
-  } else {
-    defaultValue = ` ${theme.style.defaultAnswer(config.default === false ? "y/N" : "Y/n")}`;
-  }
-  const message = theme.style.message(config.message, status);
-  return `${prefix} ${message}${defaultValue} ${formattedValue}`;
-});
-// node_modules/@inquirer/input/dist/esm/index.js
-var inputTheme = {
-  validationFailureMode: "keep"
-};
-var esm_default3 = createPrompt((config, done) => {
-  const { prefill = "tab" } = config;
-  const theme = makeTheme(inputTheme, config.theme);
-  const [status, setStatus] = useState("idle");
-  const [defaultValue = "", setDefaultValue] = useState(config.default);
-  const [errorMsg, setError] = useState();
-  const [value, setValue] = useState("");
-  const prefix = usePrefix({ status, theme });
-  async function validate(value) {
-    const { required, pattern, patternError = "Invalid input" } = config;
-    if (required && !value) {
-      return "You must provide a value";
-    }
-    if (pattern && !pattern.test(value)) {
-      return patternError;
-    }
-    if (typeof config.validate === "function") {
-      return await config.validate(value) || "You must provide a valid value";
-    }
-    return true;
-  }
-  useKeypress(async (key, rl) => {
-    if (status !== "idle") {
-      return;
-    }
-    if (isEnterKey(key)) {
-      const answer = value || defaultValue;
-      setStatus("loading");
-      const isValid = await validate(answer);
-      if (isValid === true) {
-        setValue(answer);
-        setStatus("done");
-        done(answer);
-      } else {
-        if (theme.validationFailureMode === "clear") {
-          setValue("");
-        } else {
-          rl.write(value);
-        }
-        setError(isValid);
-        setStatus("idle");
-      }
-    } else if (isBackspaceKey(key) && !value) {
-      setDefaultValue(undefined);
-    } else if (isTabKey(key) && !value) {
-      setDefaultValue(undefined);
-      rl.clearLine(0);
-      rl.write(defaultValue);
-      setValue(defaultValue);
-    } else {
-      setValue(rl.line);
-      setError(undefined);
-    }
-  });
-  useEffect((rl) => {
-    if (prefill === "editable" && defaultValue) {
-      rl.write(defaultValue);
-      setValue(defaultValue);
-    }
-  }, []);
-  const message = theme.style.message(config.message, status);
-  let formattedValue = value;
-  if (typeof config.transformer === "function") {
-    formattedValue = config.transformer(value, { isFinal: status === "done" });
-  } else if (status === "done") {
-    formattedValue = theme.style.answer(value);
-  }
-  let defaultStr;
-  if (defaultValue && status !== "done" && !value) {
-    defaultStr = theme.style.defaultAnswer(defaultValue);
-  }
-  let error = "";
-  if (errorMsg) {
-    error = theme.style.error(errorMsg);
-  }
-  return [
-    [prefix, message, defaultStr, formattedValue].filter((v) => v !== undefined).join(" "),
-    error
-  ];
-});
-// node_modules/@inquirer/password/dist/esm/index.js
-var esm_default4 = createPrompt((config, done) => {
-  const { validate = () => true } = config;
-  const theme = makeTheme(config.theme);
-  const [status, setStatus] = useState("idle");
-  const [errorMsg, setError] = useState();
-  const [value, setValue] = useState("");
-  const prefix = usePrefix({ status, theme });
-  useKeypress(async (key, rl) => {
-    if (status !== "idle") {
-      return;
-    }
-    if (isEnterKey(key)) {
-      const answer = value;
-      setStatus("loading");
-      const isValid = await validate(answer);
-      if (isValid === true) {
-        setValue(answer);
-        setStatus("done");
-        done(answer);
-      } else {
-        rl.write(value);
-        setError(isValid || "You must provide a valid value");
-        setStatus("idle");
-      }
-    } else {
-      setValue(rl.line);
-      setError(undefined);
-    }
-  });
-  const message = theme.style.message(config.message, status);
-  let formattedValue = "";
-  let helpTip;
-  if (config.mask) {
-    const maskChar = typeof config.mask === "string" ? config.mask : "*";
-    formattedValue = maskChar.repeat(value.length);
-  } else if (status !== "done") {
-    helpTip = `${theme.style.help("[input is masked]")}${cursorHide}`;
-  }
-  if (status === "done") {
-    formattedValue = theme.style.answer(formattedValue);
-  }
-  let error = "";
-  if (errorMsg) {
-    error = theme.style.error(errorMsg);
-  }
-  return [[prefix, message, config.mask ? formattedValue : helpTip].join(" "), error];
-});
-// node_modules/@inquirer/select/dist/esm/index.js
-var import_yoctocolors_cjs3 = __toESM(require_yoctocolors_cjs(), 1);
-var selectTheme = {
-  icon: { cursor: esm_default.pointer },
-  style: {
-    disabled: (text) => import_yoctocolors_cjs3.default.dim(`- ${text}`),
-    description: (text) => import_yoctocolors_cjs3.default.cyan(text),
-    keysHelpTip: (keys) => keys.map(([key, action]) => `${import_yoctocolors_cjs3.default.bold(key)} ${import_yoctocolors_cjs3.default.dim(action)}`).join(import_yoctocolors_cjs3.default.dim(" • "))
-  },
-  helpMode: "always",
-  indexMode: "hidden",
-  keybindings: []
-};
-function isSelectable(item) {
-  return !Separator.isSeparator(item) && !item.disabled;
-}
-function normalizeChoices(choices) {
-  return choices.map((choice) => {
-    if (Separator.isSeparator(choice))
-      return choice;
-    if (typeof choice === "string") {
-      return {
-        value: choice,
-        name: choice,
-        short: choice,
-        disabled: false
-      };
-    }
-    const name = choice.name ?? String(choice.value);
-    const normalizedChoice = {
-      value: choice.value,
-      name,
-      short: choice.short ?? name,
-      disabled: choice.disabled ?? false
-    };
-    if (choice.description) {
-      normalizedChoice.description = choice.description;
-    }
-    return normalizedChoice;
-  });
-}
-var esm_default5 = createPrompt((config, done) => {
-  const { loop = true, pageSize = 7 } = config;
-  const theme = makeTheme(selectTheme, config.theme);
-  const { keybindings } = theme;
-  const [status, setStatus] = useState("idle");
-  const prefix = usePrefix({ status, theme });
-  const searchTimeoutRef = useRef();
-  const searchEnabled = !keybindings.includes("vim");
-  const items = useMemo(() => normalizeChoices(config.choices), [config.choices]);
-  const bounds = useMemo(() => {
-    const first = items.findIndex(isSelectable);
-    const last = items.findLastIndex(isSelectable);
-    if (first === -1) {
-      throw new ValidationError("[select prompt] No selectable choices. All choices are disabled.");
-    }
-    return { first, last };
-  }, [items]);
-  const defaultItemIndex = useMemo(() => {
-    if (!("default" in config))
-      return -1;
-    return items.findIndex((item) => isSelectable(item) && item.value === config.default);
-  }, [config.default, items]);
-  const [active, setActive] = useState(defaultItemIndex === -1 ? bounds.first : defaultItemIndex);
-  const selectedChoice = items[active];
-  useKeypress((key, rl) => {
-    clearTimeout(searchTimeoutRef.current);
-    if (isEnterKey(key)) {
-      setStatus("done");
-      done(selectedChoice.value);
-    } else if (isUpKey(key, keybindings) || isDownKey(key, keybindings)) {
-      rl.clearLine(0);
-      if (loop || isUpKey(key, keybindings) && active !== bounds.first || isDownKey(key, keybindings) && active !== bounds.last) {
-        const offset = isUpKey(key, keybindings) ? -1 : 1;
-        let next = active;
-        do {
-          next = (next + offset + items.length) % items.length;
-        } while (!isSelectable(items[next]));
-        setActive(next);
-      }
-    } else if (isNumberKey(key) && !Number.isNaN(Number(rl.line))) {
-      const selectedIndex = Number(rl.line) - 1;
-      let selectableIndex = -1;
-      const position = items.findIndex((item) => {
-        if (Separator.isSeparator(item))
-          return false;
-        selectableIndex++;
-        return selectableIndex === selectedIndex;
-      });
-      const item = items[position];
-      if (item != null && isSelectable(item)) {
-        setActive(position);
-      }
-      searchTimeoutRef.current = setTimeout(() => {
-        rl.clearLine(0);
-      }, 700);
-    } else if (isBackspaceKey(key)) {
-      rl.clearLine(0);
-    } else if (searchEnabled) {
-      const searchTerm = rl.line.toLowerCase();
-      const matchIndex = items.findIndex((item) => {
-        if (Separator.isSeparator(item) || !isSelectable(item))
-          return false;
-        return item.name.toLowerCase().startsWith(searchTerm);
-      });
-      if (matchIndex !== -1) {
-        setActive(matchIndex);
-      }
-      searchTimeoutRef.current = setTimeout(() => {
-        rl.clearLine(0);
-      }, 700);
-    }
-  });
-  useEffect(() => () => {
-    clearTimeout(searchTimeoutRef.current);
-  }, []);
-  const message = theme.style.message(config.message, status);
-  let helpLine;
-  if (theme.helpMode !== "never") {
-    if (config.instructions) {
-      const { pager, navigation } = config.instructions;
-      helpLine = theme.style.help(items.length > pageSize ? pager : navigation);
-    } else {
-      helpLine = theme.style.keysHelpTip([
-        ["↑↓", "navigate"],
-        ["⏎", "select"]
-      ]);
-    }
-  }
-  let separatorCount = 0;
-  const page = usePagination({
-    items,
-    active,
-    renderItem({ item, isActive, index }) {
-      if (Separator.isSeparator(item)) {
-        separatorCount++;
-        return ` ${item.separator}`;
-      }
-      const indexLabel = theme.indexMode === "number" ? `${index + 1 - separatorCount}. ` : "";
-      if (item.disabled) {
-        const disabledLabel = typeof item.disabled === "string" ? item.disabled : "(disabled)";
-        return theme.style.disabled(`${indexLabel}${item.name} ${disabledLabel}`);
-      }
-      const color = isActive ? theme.style.highlight : (x) => x;
-      const cursor = isActive ? theme.icon.cursor : ` `;
-      return color(`${cursor} ${indexLabel}${item.name}`);
-    },
-    pageSize,
-    loop
-  });
-  if (status === "done") {
-    return [prefix, message, theme.style.answer(selectedChoice.short)].filter(Boolean).join(" ");
-  }
-  const { description } = selectedChoice;
-  const lines = [
-    [prefix, message].filter(Boolean).join(" "),
-    page,
-    " ",
-    description ? theme.style.description(description) : "",
-    helpLine
-  ].filter(Boolean).join(`
-`).trimEnd();
-  return `${lines}${cursorHide}`;
-});
 // node_modules/chalk/source/vendor/ansi-styles/index.js
 var ANSI_BACKGROUND_OFFSET = 10;
 var wrapAnsi16 = (offset = 0) => (code) => `\x1B[${code + offset}m`;
@@ -12440,7 +14414,7 @@ async function runManagedCLIProxyAPILogin(profile, spawnCommand = spawn, expecte
         const methods = (await subscriptionLoginMethods(staging, upstream)).map(({ label }, value) => ({ name: label, value })).filter(({ name }) => !options.browserOnly || /browser/i.test(name));
         if (!methods.length)
           throw new Error(`${spec.label} has no supported login methods.`);
-        const method = options.browserOnly && methods.length === 1 ? methods[0].value : await esm_default5({ message: `${spec.label} login`, choices: methods });
+        const method = options.browserOnly && methods.length === 1 ? methods[0].value : await esm_default6({ message: `${spec.label} login`, choices: methods });
         const identity = await loginSubscriptionPlugin(staging, upstream, method, info);
         if (expectedIdentity && identity !== expectedIdentity) {
           return { success: false, identity: null, identityMismatch: true };
@@ -13350,8 +15324,9 @@ async function aliasSection(entry) {
 }
 
 // src/index.ts
-import { existsSync as existsSync2, readFileSync as readFileSync4 } from "fs";
-import { basename as basename7, dirname as dirname13, join as join33, resolve as resolve5 } from "path";
+init_esm9();
+import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
+import { basename as basename7, dirname as dirname13, join as join35, resolve as resolve5 } from "path";
 
 // src/alias/store.ts
 init_paths();
@@ -14337,6 +16312,7 @@ function vercelTokenPassConfig(token, model) {
 // src/commands/add.ts
 import { spawnSync as spawnSync8 } from "child_process";
 import { platform as platform5 } from "os";
+init_esm9();
 
 // src/accounts/create.ts
 import { createHash as createHash7, randomUUID as randomUUID10 } from "crypto";
@@ -15173,6 +17149,7 @@ ${result.stderr ?? ""}`);
 }
 
 // src/commands/opencode-key.ts
+init_esm9();
 init_native();
 
 // src/providers/opencode/console.ts
@@ -16505,7 +18482,7 @@ async function resolveOpenCodeV2Key(options) {
     let key;
     let sourceLabel;
     if (importable.length > 0) {
-      const choice = await esm_default5({
+      const choice = await esm_default6({
         message: "OpenCode Go credential source",
         choices: [
           ...importable.map((credential) => ({
@@ -16561,12 +18538,15 @@ async function resolveOpenCodeV2Key(options) {
   return "";
 }
 async function promptForKey(message) {
-  const key = await esm_default4({
+  const key = await esm_default5({
     message,
     validate: (value) => value.trim().length > 0 || "Enter a non-empty OpenCode Go API key."
   });
   return key.trim();
 }
+
+// src/commands/cliproxy.ts
+init_esm9();
 
 // src/providers/cliproxyapi/links.ts
 init_paths();
@@ -16817,7 +18797,7 @@ async function createAntigravityAlias(alias, options) {
   blank();
   warn("Google has suspended Antigravity access for accounts used through third-party proxies (Feb 2026), and its terms still forbid it.");
   hint("Consider logging in with a Google account you can afford to lose Antigravity access on.");
-  const accepted = await (options.confirmRisk ?? (() => esm_default2({ message: "Continue with Antigravity subscription?", default: false })))();
+  const accepted = await (options.confirmRisk ?? (() => esm_default3({ message: "Continue with Antigravity subscription?", default: false })))();
   if (!accepted)
     throw new UserFacingError("Cancelled; nothing was created.");
   const binaryPath = await requireBinary(options);
@@ -16841,7 +18821,7 @@ async function createSubscriptionAlias(alias, upstream, options) {
   }
   const binaryPath = await requireBinary(options);
   if (upstream === "workbuddy") {
-    upstream = await (options.chooseWorkBuddyRegion ?? (() => esm_default5({
+    upstream = await (options.chooseWorkBuddyRegion ?? (() => esm_default6({
       message: "WorkBuddy region",
       choices: [
         { name: "International (workbuddy.ai)", value: "workbuddy-ai" },
@@ -16893,7 +18873,7 @@ async function add(alias) {
     blank();
     process.exit(1);
   }
-  const accountType = await esm_default5({
+  const accountType = await esm_default6({
     message: "What type of account?",
     choices: [
       {
@@ -17022,7 +19002,7 @@ async function addOpenCodeGo(alias) {
       const currentCredential = await readGlobalOpenCodeGoCredential();
       if (currentCredential) {
         info("Found an existing OpenCode Go credential.");
-        const importCurrent = await esm_default2({
+        const importCurrent = await esm_default3({
           message: "Save a private copy as the new account?",
           default: true
         });
@@ -17070,7 +19050,7 @@ async function addClaudeOAuth(alias) {
   if (creds?.claudeAiOauth && (liveAccount?.accountUuid || liveAccount?.emailAddress) && !await findOAuthProfileForLiveSession()) {
     const sub = creds.claudeAiOauth?.subscriptionType ?? readClaudeAuthStatus()?.subscriptionType ?? null;
     info(`Found active Claude session${sub ? ` (${formatPlan(sub)})` : ""}`);
-    const importCurrent = await esm_default2({
+    const importCurrent = await esm_default3({
       message: "Save this session as the new account?",
       default: true
     });
@@ -17124,7 +19104,7 @@ async function resolveCLIProxyAPIBinaryForAdd() {
   if (existing)
     return existing;
   if (platform5() === "darwin" && hasHomebrew()) {
-    const install = await esm_default2({
+    const install = await esm_default3({
       message: "CLIProxyAPI is not installed. Install it with Homebrew now?",
       default: true
     });
@@ -17139,7 +19119,7 @@ async function resolveCLIProxyAPIBinaryForAdd() {
       error("Homebrew did not provide a usable CLIProxyAPI executable.");
     }
   }
-  const explicitPath = (await esm_default3({
+  const explicitPath = (await esm_default4({
     message: "Path to an existing CLIProxyAPI executable (Enter to cancel)"
   })).trim();
   return explicitPath ? findCLIProxyAPIBinary(explicitPath) : null;
@@ -17170,13 +19150,13 @@ async function maybeSetupRelayBalance(baseUrl) {
   hint("With a console access token, `list` also shows the account wallet balance.");
   hint("Find both fields on the relay console's personal settings page (系统访问令牌 + 用户ID).");
   for (;; ) {
-    const token = (await esm_default4({
+    const token = (await esm_default5({
       message: "System access token (not an sk- key; Enter to skip)",
       mask: "*"
     })).trim();
     if (!token)
       return;
-    const userIdRaw = (await esm_default3({
+    const userIdRaw = (await esm_default4({
       message: "Numeric user ID (Enter if the site doesn't need one)",
       validate: (value) => /^\d*$/.test(value.trim()) || "User ID must be a number"
     })).trim();
@@ -17192,7 +19172,7 @@ async function maybeSetupRelayBalance(baseUrl) {
   }
 }
 async function promptClaudeApiConfig() {
-  const preset = await esm_default5({
+  const preset = await esm_default6({
     message: "API provider",
     choices: [
       { name: "Anthropic / custom endpoint", value: "custom" },
@@ -17201,11 +19181,11 @@ async function promptClaudeApiConfig() {
   });
   if (preset === "vercel-token-pass") {
     hint("Use a Token Pass-scoped key to stop when credit runs out. Standard keys fall back to paid Gateway credits. Keep /fast off; choose a featured Token Pass model.");
-    const token = await esm_default4({ message: "AI Gateway Key", mask: "*", validate: (v) => !!v.trim() || "Gateway Key cannot be empty" });
-    const model = await esm_default3({ message: "Token Pass model ID", default: "zai/glm-5.3", validate: (v) => !!v.trim() || "Model cannot be empty" });
+    const token = await esm_default5({ message: "AI Gateway Key", mask: "*", validate: (v) => !!v.trim() || "Gateway Key cannot be empty" });
+    const model = await esm_default4({ message: "Token Pass model ID", default: "zai/glm-5.3", validate: (v) => !!v.trim() || "Model cannot be empty" });
     return vercelTokenPassConfig(token, model);
   }
-  const apiKey = await esm_default4({
+  const apiKey = await esm_default5({
     message: "Paste your Anthropic API key",
     mask: "*",
     validate: (v) => {
@@ -17214,7 +19194,7 @@ async function promptClaudeApiConfig() {
       return true;
     }
   });
-  const baseUrl = await esm_default3({
+  const baseUrl = await esm_default4({
     message: "Base URL (optional, for proxy/custom endpoint)",
     validate: (value) => {
       const trimmed = value.trim();
@@ -17228,20 +19208,20 @@ async function promptClaudeApiConfig() {
       }
     }
   });
-  const authToken = await esm_default4({
+  const authToken = await esm_default5({
     message: "Auth token (optional, only if your provider requires it)",
     mask: "*"
   });
-  const model = await esm_default3({
+  const model = await esm_default4({
     message: "Default model (optional)"
   });
-  const defaultSonnetModel = await esm_default3({
+  const defaultSonnetModel = await esm_default4({
     message: "Sonnet model mapping (optional)"
   });
-  const defaultOpusModel = await esm_default3({
+  const defaultOpusModel = await esm_default4({
     message: "Opus model mapping (optional)"
   });
-  const defaultHaikuModel = await esm_default3({
+  const defaultHaikuModel = await esm_default4({
     message: "Haiku model mapping (optional)"
   });
   return {
@@ -17255,7 +19235,7 @@ async function promptClaudeApiConfig() {
   };
 }
 async function promptClaudeDefaultModel() {
-  const defaultModel = await esm_default3({
+  const defaultModel = await esm_default4({
     message: "Default model (optional)"
   });
   const normalized = defaultModel.trim();
@@ -17351,7 +19331,7 @@ function hintUseOrRun(alias) {
 }
 async function addCodexApiKey(alias) {
   const { provider: apiProvider, defaultModel } = await promptCodexApiProvider();
-  const key = (await esm_default4({
+  const key = (await esm_default5({
     message: "Paste your OpenAI API key",
     mask: "*",
     validate: (v) => {
@@ -17379,7 +19359,7 @@ async function addCodexApiKey(alias) {
   blank();
 }
 async function promptCodexDefaultModel() {
-  const model = await esm_default3({
+  const model = await esm_default4({
     message: "Default model",
     default: DEFAULT_CODEX_MODEL,
     validate: (value) => {
@@ -17391,7 +19371,7 @@ async function promptCodexDefaultModel() {
   return model.trim();
 }
 async function promptCodexApiProvider() {
-  const providerType = await esm_default5({
+  const providerType = await esm_default6({
     message: "Codex API provider?",
     choices: [
       {
@@ -17416,7 +19396,7 @@ async function promptCodexApiProvider() {
       defaultModel: await promptCodexDefaultModel()
     };
   }
-  const name = await esm_default3({
+  const name = await esm_default4({
     message: "Provider name",
     default: "admin",
     validate: (value) => {
@@ -17429,7 +19409,7 @@ async function promptCodexApiProvider() {
       return true;
     }
   });
-  const baseUrl = await esm_default3({
+  const baseUrl = await esm_default4({
     message: "Base URL",
     default: "https://newapi.hybaliez.com/v1",
     validate: (value) => {
@@ -17444,7 +19424,7 @@ async function promptCodexApiProvider() {
     }
   });
   const model = await promptCodexDefaultModel();
-  const envKey = await esm_default3({
+  const envKey = await esm_default4({
     message: "Env key",
     default: "OPENAI_API_KEY",
     validate: (value) => {
@@ -19734,255 +21714,8 @@ function spawnBackgroundRefresh() {
 init_paths();
 import { mkdir as mkdir24, readdir as readdir11, readFile as readFile17, rename as rename12, stat as stat11, writeFile as writeFile12 } from "fs/promises";
 import { join as join26 } from "path";
-
-// src/lib/jsonl-files.ts
-import { createReadStream as createReadStream2 } from "fs";
-import { readdir as readdir10, realpath as realpath4, stat as stat9 } from "fs/promises";
-import { join as join25 } from "path";
-import { createInterface as createInterface4 } from "readline";
-import * as zlib2 from "zlib";
-async function recentJsonlFiles(roots, since, compressed = false) {
-  const wanted = (name) => name.endsWith(".jsonl") || compressed && name.endsWith(".jsonl.zst");
-  const files = new Set;
-  const seenDirs = new Set;
-  const walk = async (dir) => {
-    let real;
-    try {
-      real = await realpath4(dir);
-    } catch {
-      return;
-    }
-    if (seenDirs.has(real))
-      return;
-    seenDirs.add(real);
-    const entries = await readdir10(real, { withFileTypes: true }).catch(() => []);
-    await Promise.all(entries.map(async (entry) => {
-      const path = join25(real, entry.name);
-      if (entry.isDirectory() || entry.isSymbolicLink()) {
-        const info = await stat9(path).catch(() => null);
-        if (info?.isDirectory())
-          return walk(path);
-        if (!info || !wanted(entry.name))
-          return;
-        if (info.mtimeMs >= since)
-          files.add(await realpath4(path));
-      } else if (wanted(entry.name)) {
-        const info = await stat9(path).catch(() => null);
-        if (info && info.mtimeMs >= since)
-          files.add(path);
-      }
-    }));
-  };
-  await Promise.all(roots.map(walk));
-  return [...files];
-}
-function canReadZstd() {
-  return typeof zlib2.createZstdDecompress === "function";
-}
-async function forEachJsonLine(file, marker, onLine, accept) {
-  const markers = Array.isArray(marker) ? marker : [marker];
-  const zst = file.endsWith(".zst");
-  if (zst && !canReadZstd())
-    return false;
-  const raw = createReadStream2(file);
-  const input = zst ? raw.pipe(zlib2.createZstdDecompress()) : raw;
-  input.setEncoding?.("utf-8");
-  raw.on("error", (err) => input.destroy?.(err));
-  const lines = createInterface4({ input, crlfDelay: Infinity });
-  try {
-    for await (const line of lines) {
-      if (!markers.some((m) => line.includes(m)))
-        continue;
-      if (accept && !accept(line))
-        continue;
-      let record;
-      try {
-        record = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      onLine(record);
-    }
-  } catch {} finally {
-    lines.close();
-    raw.destroy();
-    if (input !== raw)
-      input.destroy();
-  }
-  return true;
-}
-
-// src/lib/git-lines.ts
-import { execFile as execFile4 } from "child_process";
-import { stat as stat10 } from "fs/promises";
-import { basename as basename5, dirname as dirname11 } from "path";
-import { promisify as promisify3 } from "util";
-var GIT_TIMEOUT_MS = 60000;
-var execFileAsync3 = promisify3(execFile4);
-var CODE_EXTENSIONS = [
-  "py",
-  "ts",
-  "tsx",
-  "js",
-  "jsx",
-  "mjs",
-  "cjs",
-  "go",
-  "rs",
-  "sh",
-  "swift",
-  "java",
-  "kt",
-  "c",
-  "cc",
-  "cpp",
-  "h",
-  "hpp",
-  "cs",
-  "rb",
-  "php",
-  "lua",
-  "sql",
-  "css",
-  "scss",
-  "vue",
-  "svelte",
-  "dart",
-  "zig"
-];
-var GENERATED_PATH = /(\.min\.(js|css)$|(^|\/)(node_modules|dist|build|vendor|\.venv|output|outputs|data|state|journals|logs|fixtures|snapshots|generated)\/)/;
-var MAX_FILE_LINES_PER_COMMIT = 2000;
-var MAX_LINES_PER_COMMIT = 1e4;
-async function git(args) {
-  try {
-    const { stdout } = await execFileAsync3("git", args, {
-      maxBuffer: 512 * 1024 * 1024,
-      timeout: GIT_TIMEOUT_MS,
-      env: { ...process.env, TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone }
-    });
-    return stdout;
-  } catch {
-    return null;
-  }
-}
-async function repoName(top) {
-  const url = (await git(["-C", top, "config", "--get", "remote.origin.url"]))?.trim();
-  const fromUrl = url ? repoNameFromUrl(url) : null;
-  if (fromUrl)
-    return fromUrl;
-  const common = (await git(["-C", top, "rev-parse", "--path-format=absolute", "--git-common-dir"]))?.trim();
-  if (common && basename5(common) === ".git")
-    return basename5(dirname11(common));
-  return basename5(top);
-}
-function repoNameFromUrl(url) {
-  const name = url.trim().replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
-  return name || null;
-}
-async function resolveRepos(dirs) {
-  const repos = new Map;
-  await Promise.all([...new Set(dirs)].map(async (dir) => {
-    if (!(await stat10(dir).catch(() => null))?.isDirectory())
-      return;
-    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
-    const [common, top] = out?.trim().split(`
-`) ?? [];
-    if (common && top && !repos.has(common))
-      repos.set(common, top);
-  }));
-  return [...repos.values()].sort();
-}
-function dedupeCommits(perRepo) {
-  const hashes = new Set;
-  const contents = new Set;
-  const kept = [];
-  for (const changes of perRepo) {
-    for (const change of changes) {
-      if (hashes.has(change.hash))
-        continue;
-      hashes.add(change.hash);
-      if (contents.has(change.contentKey))
-        continue;
-      contents.add(change.contentKey);
-      kept.push(change);
-    }
-  }
-  return kept;
-}
-async function scanCommittedLines(top, since) {
-  const email = (await git(["-C", top, "config", "user.email"]))?.trim();
-  if (!email)
-    return null;
-  const head = await git(["-C", top, "rev-parse", "--verify", "-q", "HEAD"]);
-  const out = await git([
-    "-C",
-    top,
-    "log",
-    ...head ? ["HEAD"] : [],
-    "--branches",
-    "--remotes",
-    "--no-merges",
-    `--since=${new Date(since).toISOString()}`,
-    "--author",
-    `<${email}>`,
-    "--fixed-strings",
-    "--numstat",
-    "--date=format-local:%Y-%m-%d %H",
-    "--format=@%H %ad %s",
-    "--",
-    ...CODE_EXTENSIONS.map((ext) => `*.${ext}`)
-  ]);
-  if (out === null)
-    return null;
-  const changes = [];
-  let current = null;
-  const flush = () => {
-    if (!current)
-      return;
-    if (current.added > MAX_LINES_PER_COMMIT)
-      current.added = 0;
-    if (current.deleted > MAX_LINES_PER_COMMIT)
-      current.deleted = 0;
-    changes.push({
-      hash: current.hash,
-      contentKey: `${current.subject}\x00${current.files.sort().join("\x00")}`,
-      day: current.day,
-      hour: current.hour,
-      added: current.added,
-      deleted: current.deleted,
-      files: current.added || current.deleted ? current.counted : []
-    });
-    current = null;
-  };
-  for (const line of out.split(`
-`)) {
-    if (line.startsWith("@")) {
-      flush();
-      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) ?(.*)$/.exec(line);
-      if (match) {
-        current = { hash: match[1], day: match[2], hour: Number(match[3]), subject: match[4] ?? "", files: [], counted: [], added: 0, deleted: 0 };
-      }
-      continue;
-    }
-    if (!current)
-      continue;
-    const [addedText, deletedText, path] = line.split("\t");
-    if (path === undefined || addedText === "-")
-      continue;
-    const added = Number(addedText);
-    const deleted = Number(deletedText);
-    current.files.push(`${path}	${addedText}	${deletedText}`);
-    if (GENERATED_PATH.test(path) || added > MAX_FILE_LINES_PER_COMMIT)
-      continue;
-    current.counted.push(path);
-    current.added += Number.isFinite(added) ? added : 0;
-    current.deleted += Number.isFinite(deleted) && deleted <= MAX_FILE_LINES_PER_COMMIT ? deleted : 0;
-  }
-  flush();
-  return changes;
-}
-
-// src/lib/activity.ts
+init_jsonl_files();
+init_git_lines();
 init_native();
 var ACTIVITY_DAYS = 30;
 var REFRESH_INTERVAL_MS = 10 * 60000;
@@ -20966,6 +22699,7 @@ async function persistDisplayedCodexPlans(entries, infos, registry) {
 }
 
 // src/commands/remove.ts
+init_esm9();
 async function remove(aliasName) {
   blank();
   const reg = await loadAliases();
@@ -20976,7 +22710,7 @@ async function remove(aliasName) {
     process.exit(1);
   }
   const provider = entry.target.provider;
-  const ok = await esm_default2({
+  const ok = await esm_default3({
     message: `Remove alias "${aliasName}"? The ${formatProvider(provider)} account will be kept.`,
     default: false
   });
@@ -20992,6 +22726,7 @@ async function remove(aliasName) {
 }
 
 // src/commands/rename.ts
+init_esm9();
 async function rename13(currentAlias, nextAlias) {
   blank();
   const reg = await loadAliases();
@@ -21007,7 +22742,7 @@ async function rename13(currentAlias, nextAlias) {
     blank();
     process.exit(1);
   }
-  const ok = await esm_default2({
+  const ok = await esm_default3({
     message: `Rename alias "${currentAlias}" to "${nextAlias}"?`,
     default: true
   });
@@ -21021,6 +22756,9 @@ async function rename13(currentAlias, nextAlias) {
   success2(`${source_default.bold(currentAlias)} renamed to ${source_default.bold(nextAlias)}`);
   blank();
 }
+
+// src/commands/purge.ts
+init_esm9();
 
 // src/accounts/purge.ts
 import { rm as rm14, unlink as unlink8 } from "fs/promises";
@@ -21082,7 +22820,7 @@ async function purge(aliasName) {
   }
   const { linkedAliases } = plan;
   const aliasLabel = linkedAliases.length === 1 ? `This will also remove alias "${aliasName}".` : `This will also remove ${linkedAliases.length} aliases: ${linkedAliases.join(", ")}.`;
-  const ok = await esm_default2({
+  const ok = await esm_default3({
     message: `Purge ${formatProvider(plan.entry.target.provider)} account "${aliasName}"? ${aliasLabel}`,
     default: false
   });
@@ -21268,6 +23006,7 @@ import { spawn as spawn11 } from "child_process";
 import { randomUUID as randomUUID14 } from "node:crypto";
 import { rm as rm15, stat as stat12 } from "node:fs/promises";
 import { join as join28 } from "node:path";
+init_esm9();
 init_fs();
 init_paths();
 async function refresh(aliasOrName, options = {}) {
@@ -21447,7 +23186,7 @@ async function refreshClaude(alias, profileName, cliproxy = false) {
     process.exit(1);
   }
   if (match === "unknown") {
-    const confirmed = await esm_default2({
+    const confirmed = await esm_default3({
       message: `${alias} has no recorded account. Save this login (${formatClaudeIdentity(result.login.account)}) as ${alias}?`,
       default: false
     });
@@ -21505,7 +23244,7 @@ async function stagedNativeAntigravityLogin(alias, profileName) {
         return { failed: `Antigravity login completed for a different Google account (${account}).`, expected };
       }
       if (!expected || !account) {
-        const confirmed = await esm_default2({
+        const confirmed = await esm_default3({
           message: `The Google account of this login cannot be compared with ${alias}'s saved login. Save it as ${alias}?`,
           default: false
         });
@@ -21689,7 +23428,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.40.1",
+  version: "1.41.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -24301,816 +26040,15 @@ function fail(message) {
 }
 
 // src/commands/wrapped.ts
-import { readdir as readdir15, writeFile as writeFile13 } from "fs/promises";
-import { tmpdir as tmpdir5 } from "os";
-import { join as join32, resolve as resolve4 } from "path";
-import { pathToFileURL as pathToFileURL2 } from "url";
+import { mkdir as mkdir25, readdir as readdir15, writeFile as writeFile15 } from "fs/promises";
+import { homedir as homedir7, tmpdir as tmpdir6 } from "os";
+import { join as join34, resolve as resolve4 } from "path";
+import { pathToFileURL as pathToFileURL3 } from "url";
+init_collect();
+init_analyze();
 
-// src/lib/wrapped/collect.ts
-import { readdir as readdir14, readFile as readFile19, realpath as realpath5, stat as stat13 } from "fs/promises";
-import { basename as basename6, join as join31 } from "path";
-init_paths();
-init_native();
-var TOOLS = ["claude", "codex", "opencode"];
-var TURN_IDLE_MS = 30 * 60000;
-function yearRange(year) {
-  return {
-    since: new Date(year, 0, 1).getTime(),
-    until: new Date(year + 1, 0, 1).getTime()
-  };
-}
-async function collectWrappedData(year, options = {}) {
-  const progress = options.progress ?? (() => {});
-  const { since, until } = yearRange(year);
-  const sink = {
-    inYear: (at) => at >= since && at < until,
-    since,
-    until,
-    usage: [],
-    prompts: [],
-    turns: [],
-    pings: [],
-    dirs: new Set([process.cwd(), ...options.extraDirs ?? []]),
-    originOf: new Map,
-    warnings: [],
-    codexCache: { tokens: 0, cacheRead: 0 }
-  };
-  progress("Reading Claude Code logs");
-  await collectClaude(sink).catch(() => {});
-  progress("Reading Codex history");
-  await collectCodex(sink).catch(() => {});
-  progress("Reading OpenCode history");
-  await collectOpenCode(sink).catch(() => {});
-  progress("Reading git history");
-  if (await git(["--version"]) === null)
-    warn2(sink, "git-missing");
-  const projectOf = {};
-  const commonOf = {};
-  const tops = new Map;
-  await Promise.all([...sink.dirs].map(async (dir) => {
-    if (!(await stat13(dir).catch(() => null))?.isDirectory())
-      return;
-    projectOf[dir] = dir === homeDir() ? "~" : basename6(dir);
-    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
-    const [common, top] = out?.trim().split(`
-`) ?? [];
-    if (!common || !top)
-      return;
-    if (!tops.has(common))
-      tops.set(common, top);
-    commonOf[dir] = common;
-  }));
-  const names = new Map;
-  await Promise.all([...tops].map(async ([common, top]) => names.set(common, await repoName(top))));
-  for (const [dir, common] of Object.entries(commonOf))
-    projectOf[dir] = names.get(common);
-  for (const [dir, url] of sink.originOf) {
-    const name = repoNameFromUrl(url);
-    if (name && !projectOf[dir])
-      projectOf[dir] = name;
-  }
-  const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
-  const repoBorn = {};
-  const scanned = await Promise.all(repos.map(async ([common, top]) => {
-    const name = names.get(common);
-    const roots = await git(["-C", top, "log", "--max-parents=0", "--branches", "--remotes", "--format=%ad", "--date=short"]);
-    const born = roots?.trim().split(`
-`).filter(Boolean).sort()[0];
-    if (born && (!repoBorn[name] || born < repoBorn[name]))
-      repoBorn[name] = born;
-    const changes = await scanCommittedLines(top, since);
-    return (changes ?? []).map((change) => ({ ...change, repo: name }));
-  }));
-  const commits = dedupeCommits(scanned).filter((commit) => commit.day < `${year + 1}`);
-  return {
-    year,
-    since,
-    until,
-    usage: sink.usage,
-    prompts: sink.prompts,
-    turns: sink.turns,
-    pings: sink.pings,
-    warnings: sink.warnings,
-    codexCache: sink.codexCache,
-    commits,
-    repos: repos.map(([, top]) => top),
-    repoBorn,
-    projectOf
-  };
-}
-function warn2(sink, warning) {
-  if (!sink.warnings.includes(warning))
-    sink.warnings.push(warning);
-}
-function claudeConfigDirs() {
-  const dirs = [CLAUDE_DIR()];
-  const override = process.env.CLAUDE_CONFIG_DIR?.trim();
-  if (override)
-    dirs.push(override);
-  return readdir14(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join31(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
-}
-async function uniqueExisting(paths) {
-  const real = await Promise.all(paths.map((p) => realpath5(p).catch(() => null)));
-  return [...new Set(real.filter((p) => p !== null))];
-}
-function claudeHumanText(record) {
-  if (record?.type !== "user" || record.isMeta || record.isSidechain || record.userType !== "external")
-    return null;
-  if (typeof record.entrypoint === "string" && record.entrypoint.startsWith("sdk"))
-    return null;
-  const content = record.message?.content;
-  let text = null;
-  if (typeof content === "string")
-    text = content;
-  else if (Array.isArray(content)) {
-    if (content.some((block) => block?.type === "tool_result"))
-      return null;
-    text = content.filter((block) => block?.type === "text").map((block) => block.text).join(`
-`);
-  }
-  if (!text || !text.trim())
-    return null;
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("<") || trimmed.startsWith("Caveat:") || trimmed.startsWith("[Request interrupted"))
-    return null;
-  return text;
-}
-async function collectClaude(sink) {
-  const configDirs = await claudeConfigDirs();
-  const seen = new Set;
-  const files = await recentJsonlFiles(configDirs.map((d) => join31(d, "projects")), sink.since);
-  for (const file of files) {
-    let turn = null;
-    const closeTurn = () => {
-      if (turn && sink.inYear(turn.at))
-        sink.turns.push(turn);
-      turn = null;
-    };
-    await forEachJsonLine(file, ['"usage"', '"type":"user"'], (record) => {
-      const at = Date.parse(record?.timestamp);
-      if (record?.type === "user") {
-        if (claudeHumanText(record) === null)
-          return;
-        closeTurn();
-        turn = { tool: "claude", at, steps: 0, durationMs: 0 };
-        return;
-      }
-      const message = record?.message;
-      const u = message?.usage;
-      if (record?.type !== "assistant" || !u || !sink.inYear(at))
-        return;
-      if (turn && !record.isSidechain) {
-        const t = turn;
-        if (at - (t.at + t.durationMs) > TURN_IDLE_MS) {
-          closeTurn();
-        } else {
-          if (Array.isArray(message.content))
-            t.steps += message.content.filter((b) => b?.type === "tool_use").length;
-          t.durationMs = Math.max(t.durationMs, at - t.at);
-        }
-      }
-      const key = `${message.id}:${record.requestId}`;
-      if (seen.has(key))
-        return;
-      seen.add(key);
-      const cacheRead = num3(u.cache_read_input_tokens);
-      const tokens = num3(u.input_tokens) + num3(u.output_tokens) + num3(u.cache_creation_input_tokens) + cacheRead;
-      if (tokens <= 0)
-        return;
-      const cwd = typeof record.cwd === "string" ? record.cwd : null;
-      if (cwd)
-        sink.dirs.add(cwd);
-      sink.usage.push({
-        tool: "claude",
-        at,
-        tokens,
-        cacheRead,
-        model: typeof message.model === "string" && !message.model.startsWith("<") ? message.model : "unknown",
-        session: typeof record.sessionId === "string" ? record.sessionId : file,
-        cwd
-      });
-    }, (line) => !(line.includes('"type":"user"') && line.includes('"tool_use_id"')));
-    closeTurn();
-  }
-  for (const file of await uniqueExisting(configDirs.map((d) => join31(d, "history.jsonl")))) {
-    await forEachJsonLine(file, '"timestamp"', (record) => {
-      const at = num3(record?.timestamp);
-      if (!sink.inYear(at))
-        return;
-      const cwd = typeof record.project === "string" ? record.project : null;
-      if (cwd)
-        sink.dirs.add(cwd);
-      sink.prompts.push({ tool: "claude", at, cwd, text: typeof record.display === "string" ? record.display : "" });
-    });
-  }
-  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join31(d, ".claude.json"))])) {
-    try {
-      const projects = JSON.parse(await readFile19(file, "utf-8"))?.projects;
-      if (projects && typeof projects === "object")
-        for (const dir of Object.keys(projects))
-          sink.dirs.add(dir);
-    } catch {}
-  }
-}
-function codexHome() {
-  return process.env.CODEX_HOME?.trim() || CODEX_DIR();
-}
-async function codexStateDatabase() {
-  const names = await readdir14(codexHome()).catch(() => []);
-  const versions = names.map((name) => /^state_(\d+)\.sqlite$/.exec(name)).filter((m) => m !== null).sort((a, b) => Number(b[1]) - Number(a[1]));
-  return versions[0] ? join31(codexHome(), versions[0][0]) : null;
-}
-async function collectCodex(sink) {
-  const covered = new Set;
-  const helperThreads = new Set;
-  const threadCwd = new Map;
-  const db = await codexStateDatabase();
-  const rows = db ? await queryWithRetry(db, `SELECT id, created_at, cwd, model, tokens_used, source, git_origin_url FROM threads
-     WHERE created_at >= ${Math.floor(sink.since / 1000)}`) : null;
-  if (db && rows === null)
-    warn2(sink, "codex-db-unreadable");
-  for (const row of rows ?? []) {
-    if (typeof row.id !== "string")
-      continue;
-    covered.add(row.id);
-    const cwd = typeof row.cwd === "string" && row.cwd ? row.cwd : null;
-    if (cwd)
-      threadCwd.set(row.id, cwd);
-    if (cwd && typeof row.git_origin_url === "string" && row.git_origin_url)
-      sink.originOf.set(cwd, row.git_origin_url);
-    const helper = typeof row.source === "string" && row.source.startsWith("{");
-    if (helper)
-      helperThreads.add(row.id);
-    const at = num3(row.created_at) * 1000;
-    const tokens = num3(row.tokens_used);
-    if (!sink.inYear(at) || tokens <= 0)
-      continue;
-    if (cwd)
-      sink.dirs.add(cwd);
-    sink.usage.push({
-      tool: "codex",
-      at,
-      tokens,
-      model: typeof row.model === "string" && row.model ? row.model : "unknown",
-      session: helper ? null : row.id,
-      cwd
-    });
-  }
-  const files = await recentJsonlFiles([join31(codexHome(), "sessions"), join31(codexHome(), "archived_sessions")], sink.since, true);
-  const seenIds = new Set;
-  for (const file of files.sort()) {
-    const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/.exec(file)?.[1];
-    if (fileId && seenIds.has(fileId))
-      continue;
-    if (fileId)
-      seenIds.add(fileId);
-    const countTokens = !(fileId && covered.has(fileId));
-    let previous = 0;
-    let previousCached = 0;
-    let session = fileId ?? file;
-    let helper = fileId ? helperThreads.has(fileId) : false;
-    let cwd = fileId ? threadCwd.get(fileId) ?? null : null;
-    let model = "unknown";
-    let turn = null;
-    const closeTurn = () => {
-      if (turn && sink.inYear(turn.at))
-        sink.turns.push(turn);
-      turn = null;
-    };
-    const read = await forEachJsonLine(file, [
-      '"token_count"',
-      '"turn_context"',
-      '"session_meta"',
-      '"task_started"',
-      '"task_complete"',
-      '"function_call"',
-      '"custom_tool_call"'
-    ], (record) => {
-      const payload = record?.payload;
-      const at = Date.parse(record?.timestamp);
-      if (record?.type === "session_meta") {
-        if (typeof payload?.id === "string")
-          session = payload.id;
-        if (payload?.source && typeof payload.source === "object")
-          helper = true;
-        if (typeof payload?.cwd === "string") {
-          cwd = payload.cwd;
-          sink.dirs.add(payload.cwd);
-        }
-      } else if (record?.type === "turn_context") {
-        if (typeof payload?.model === "string")
-          model = payload.model;
-      } else if (payload?.type === "task_started") {
-        closeTurn();
-        const trigger = payload.turn_attribution?.turn_trigger;
-        if (!helper && (trigger === undefined || trigger === "user"))
-          turn = { tool: "codex", at, steps: 0, durationMs: 0 };
-      } else if (payload?.type === "task_complete") {
-        if (turn) {
-          const t = turn;
-          t.durationMs = num3(payload.duration_ms) || Math.max(0, at - t.at);
-        }
-        closeTurn();
-      } else if (record?.type === "response_item" && (payload?.type === "function_call" || payload?.type === "custom_tool_call")) {
-        if (turn)
-          turn.steps++;
-      } else if (payload?.type === "token_count") {
-        const usage = payload?.info?.total_token_usage;
-        const total = num3(usage?.total_tokens);
-        if (total <= previous)
-          return;
-        const cached = num3(usage?.cached_input_tokens);
-        if (sink.inYear(at)) {
-          if (!helper)
-            sink.pings.push({ tool: "codex", at, session, cwd });
-          if (countTokens) {
-            sink.usage.push({
-              tool: "codex",
-              at,
-              tokens: total - previous,
-              cacheRead: Math.max(0, cached - previousCached),
-              model,
-              session: helper ? null : session,
-              cwd
-            });
-          }
-        }
-        previous = total;
-        previousCached = cached;
-      }
-    });
-    closeTurn();
-    if (!read)
-      warn2(sink, "codex-compressed-unreadable");
-    if (!countTokens) {
-      sink.codexCache.tokens += previous;
-      sink.codexCache.cacheRead += previousCached;
-    }
-  }
-  await forEachJsonLine(join31(codexHome(), "history.jsonl"), '"ts"', (record) => {
-    const at = num3(record?.ts) * 1000;
-    if (!sink.inYear(at))
-      return;
-    sink.prompts.push({
-      tool: "codex",
-      at,
-      cwd: threadCwd.get(record.session_id) ?? null,
-      text: typeof record.text === "string" ? record.text : ""
-    });
-  });
-}
-async function collectOpenCode(sink) {
-  const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir14(OPENCODE_PROFILES_DIR()).catch(() => [])) {
-    dbs.push(openCodeProfileV2DatabaseFile(profileId));
-  }
-  const seen = new Set;
-  for (const db of await uniqueExisting(dbs)) {
-    const tables = await queryWithRetry(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_message'");
-    if (tables === null) {
-      warn2(sink, "opencode-db-unreadable");
-      continue;
-    }
-    if (!tables.length)
-      continue;
-    const range = `m.time_created >= ${Math.floor(sink.since)} AND m.time_created < ${Math.floor(sink.until)}`;
-    const messages = await queryWithRetry(db, `SELECT m.id, m.session_id, m.type, m.time_created AS at, s.directory,
-         coalesce(json_extract(m.data, '$.model.id'), json_extract(m.data, '$.modelID')) AS model,
-         CASE WHEN m.type = 'user' THEN json_extract(m.data, '$.text') END AS text,
-         coalesce(json_extract(m.data, '$.tokens.cache.read'), 0) AS cache_read,
-         coalesce(json_extract(m.data, '$.tokens.input'), 0) + coalesce(json_extract(m.data, '$.tokens.output'), 0) +
-         coalesce(json_extract(m.data, '$.tokens.reasoning'), 0) + coalesce(json_extract(m.data, '$.tokens.cache.read'), 0) +
-         coalesce(json_extract(m.data, '$.tokens.cache.write'), 0) AS tokens
-       FROM session_message m LEFT JOIN session_v2 s ON s.id = m.session_id
-       WHERE m.type IN ('assistant', 'user') AND ${range}`);
-    if (messages === null)
-      warn2(sink, "opencode-db-unreadable");
-    for (const row of messages ?? []) {
-      if (typeof row.id !== "string" || seen.has(row.id))
-        continue;
-      seen.add(row.id);
-      const cwd = typeof row.directory === "string" && row.directory ? row.directory : null;
-      if (cwd)
-        sink.dirs.add(cwd);
-      if (row.type === "user") {
-        sink.prompts.push({ tool: "opencode", at: num3(row.at), cwd, text: typeof row.text === "string" ? row.text : "" });
-      } else if (num3(row.tokens) > 0) {
-        sink.usage.push({
-          tool: "opencode",
-          at: num3(row.at),
-          tokens: num3(row.tokens),
-          cacheRead: num3(row.cache_read),
-          model: typeof row.model === "string" && row.model ? basename6(row.model) : "unknown",
-          session: typeof row.session_id === "string" ? row.session_id : null,
-          cwd
-        });
-      }
-    }
-  }
-}
-async function queryWithRetry(db, sql) {
-  for (let attempt = 0;attempt < 3; attempt++) {
-    const rows = await queryRows(db, sql);
-    if (rows !== null)
-      return rows;
-    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-  }
-  return null;
-}
-function num3(value) {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
-}
-
-// src/lib/wrapped/insights.ts
-var SLOT_MS = 5 * 60000;
-var NIGHT_HOURS = 6;
-var LATE_HOURS = 5;
-function quantile(values, q) {
-  if (!values.length)
-    return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)))];
-}
-function localDay2(ms) {
-  const d = new Date(ms);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-function dayDiff(a, b) {
-  return Math.round((new Date(`${b}T12:00:00`).getTime() - new Date(`${a}T12:00:00`).getTime()) / 86400000);
-}
-var share = (part, total) => total > 0 ? part / total : 0;
-function autonomyOf(data) {
-  const turns = data.turns.filter((t) => t.durationMs >= 0);
-  if (turns.length < 20)
-    return null;
-  const longest = turns.reduce((best, t) => t.durationMs > best.durationMs ? t : best);
-  return {
-    turns: turns.length,
-    stepsMedian: quantile(turns.map((t) => t.steps), 0.5),
-    stepsP90: quantile(turns.map((t) => t.steps), 0.9),
-    durationMedianMs: quantile(turns.map((t) => t.durationMs), 0.5),
-    durationP90Ms: quantile(turns.map((t) => t.durationMs), 0.9),
-    longestMs: longest.durationMs,
-    longestAt: longest.at
-  };
-}
-function agentSlots(data) {
-  const slots = new Map;
-  const add = (at, session, cwd) => {
-    const slot = Math.floor(at / SLOT_MS) * SLOT_MS;
-    let sessions = slots.get(slot);
-    if (!sessions)
-      slots.set(slot, sessions = new Map);
-    if (!sessions.has(session))
-      sessions.set(session, cwd ? data.projectOf[cwd] ?? null : null);
-  };
-  for (const u of data.usage)
-    if (u.session && u.tool !== "codex")
-      add(u.at, `${u.tool}:${u.session}`, u.cwd);
-  for (const p of data.pings)
-    add(p.at, `${p.tool}:${p.session}`, p.cwd);
-  return slots;
-}
-function concurrencyOf(data, slots = agentSlots(data)) {
-  if (slots.size < 12)
-    return null;
-  let peakSessions = 0;
-  let peakAt = 0;
-  let peakProjects = 0;
-  let peakProjectsAt = 0;
-  const counts = [];
-  for (const [slot, sessions] of slots) {
-    counts.push(sessions.size);
-    if (sessions.size > peakSessions)
-      [peakSessions, peakAt] = [sessions.size, slot];
-    const projects = new Set([...sessions.values()].filter((p) => p !== null)).size;
-    if (projects > peakProjects)
-      [peakProjects, peakProjectsAt] = [projects, slot];
-  }
-  return { peakSessions, peakAt, peakProjects, peakProjectsAt, typical: quantile(counts, 0.5) };
-}
-function clocksOf(data, slots = agentSlots(data)) {
-  const human = Array(24).fill(0);
-  const agent = Array(24).fill(0);
-  const commits = Array(24).fill(0);
-  for (const p of data.prompts)
-    human[new Date(p.at).getHours()]++;
-  for (const [slot, sessions] of slots)
-    agent[new Date(slot).getHours()] += sessions.size;
-  for (const c of data.commits)
-    commits[c.hour]++;
-  const night = (hours) => share(hours.slice(0, NIGHT_HOURS).reduce((a, b) => a + b, 0), hours.reduce((a, b) => a + b, 0));
-  return { human, agent, commits, humanNightShare: night(human), agentNightShare: night(agent) };
-}
-function cacheShareOf(data) {
-  let tokens = data.codexCache.tokens;
-  let cached = data.codexCache.cacheRead;
-  for (const u of data.usage) {
-    if (u.cacheRead === undefined)
-      continue;
-    tokens += u.tokens;
-    cached += u.cacheRead;
-  }
-  return tokens >= 1e6 ? { share: share(cached, tokens), tokens } : null;
-}
-function phraseOf(text) {
-  const trimmed = text.trim();
-  if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith("!") || trimmed.includes(`
-`) || /\[Pasted|\[Image/i.test(trimmed))
-    return null;
-  const phrase = trimmed.toLowerCase().replace(/[\s。．.!！?？，,~～…:：;；"'“”‘’]+$/u, "").replace(/\s+/g, " ");
-  if (!phrase || [...phrase].length > 12)
-    return null;
-  return phrase;
-}
-function languageOf(text) {
-  if (/[\u3040-\u30ff]/.test(text))
-    return "ja";
-  if (/[\u4e00-\u9fff]/.test(text))
-    return "zh";
-  if (/[a-z]/i.test(text))
-    return "en";
-  return "other";
-}
-function phrasesOf(data) {
-  const counts = new Map;
-  const languages = { zh: 0, en: 0, ja: 0, other: 0 };
-  const lengths = [];
-  let latestAt = null;
-  let latestKey = -1;
-  for (const prompt of data.prompts) {
-    const d = new Date(prompt.at);
-    const minute = d.getHours() * 60 + d.getMinutes();
-    const key = d.getHours() < LATE_HOURS ? minute + 1440 : minute;
-    if (key > latestKey)
-      [latestKey, latestAt] = [key, prompt.at];
-    if (!prompt.text)
-      continue;
-    languages[languageOf(prompt.text)]++;
-    lengths.push([...prompt.text.trim()].length);
-    const phrase = phraseOf(prompt.text);
-    if (phrase)
-      counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
-  }
-  const top = [...counts].filter(([, count]) => count >= 3).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([text, count]) => ({ text, count }));
-  return { top, languages, lengthMedian: quantile(lengths, 0.5), latestAt };
-}
-function burstOf(byMonth, lastMonth) {
-  let best = null;
-  for (let m = 1;m <= lastMonth; m++) {
-    const before = byMonth[m - 1].added;
-    const after = byMonth[m].added;
-    if (before < 1000 || after < 5000)
-      continue;
-    const ratio = after / before;
-    if (ratio >= 2 && (!best || ratio > best.ratio))
-      best = { month: m, ratio, before, after };
-  }
-  return best;
-}
-function momentsOf(data) {
-  const added = new Map;
-  const addedByRepo = new Map;
-  const deleted = new Map;
-  const fileCommits = new Map;
-  const projectsByDay = new Map;
-  const daysByRepo = new Map;
-  const touch = (day, project) => {
-    let set = projectsByDay.get(day);
-    if (!set)
-      projectsByDay.set(day, set = new Set);
-    set.add(project);
-  };
-  for (const c of data.commits) {
-    added.set(c.day, (added.get(c.day) ?? 0) + c.added);
-    deleted.set(c.day, (deleted.get(c.day) ?? 0) + c.deleted);
-    let perRepo = addedByRepo.get(c.day);
-    if (!perRepo)
-      addedByRepo.set(c.day, perRepo = new Map);
-    perRepo.set(c.repo, (perRepo.get(c.repo) ?? 0) + c.added);
-    touch(c.day, c.repo);
-    let days = daysByRepo.get(c.repo);
-    if (!days)
-      daysByRepo.set(c.repo, days = new Set);
-    days.add(c.day);
-    for (const path of c.files) {
-      const key = `${c.repo}\x00${path}`;
-      const entry = fileCommits.get(key) ?? { path, repo: c.repo, commits: 0 };
-      entry.commits++;
-      fileCommits.set(key, entry);
-    }
-  }
-  for (const u of data.usage) {
-    const project = u.cwd ? data.projectOf[u.cwd] : undefined;
-    if (project)
-      touch(localDay2(u.at), project);
-  }
-  const max = (entries) => {
-    let best = null;
-    for (const e of entries)
-      if (e[1] > 0 && (!best || e[1] > best[1]))
-        best = e;
-    return best;
-  };
-  const code = max(added);
-  const del = max(deleted);
-  const file = [...fileCommits.values()].sort((a, b) => b.commits - a.commits)[0];
-  const busy = max([...projectsByDay].map(([day, set]) => [day, set.size]));
-  let revived = null;
-  for (const [name, days] of daysByRepo) {
-    const sorted = [...days].sort();
-    for (let i = 1;i < sorted.length; i++) {
-      const gap = dayDiff(sorted[i - 1], sorted[i]);
-      if (gap >= 45 && (!revived || gap > revived.gapDays))
-        revived = { name, gapDays: gap, back: sorted[i] };
-    }
-  }
-  const newProjects = [...daysByRepo.keys()].filter((name) => (data.repoBorn[name] ?? "") >= `${data.year}-01-01`).sort();
-  const topRepo = code ? max(addedByRepo.get(code[0])) : null;
-  return {
-    biggestCodeDay: code ? { day: code[0], added: code[1], repo: topRepo?.[0] ?? null } : null,
-    biggestDeleteDay: del ? { day: del[0], deleted: del[1] } : null,
-    mostEditedFile: file && file.commits >= 5 ? file : null,
-    busiestProjectsDay: busy && busy[1] >= 2 ? { day: busy[0], projects: busy[1] } : null,
-    revived,
-    newProjects
-  };
-}
-function personaOf(insights, streakDays, peakHour) {
-  if ((insights.concurrency?.peakSessions ?? 0) >= 10)
-    return "conductor";
-  if (insights.clocks.agentNightShare >= 0.2 && insights.clocks.agentNightShare > insights.clocks.humanNightShare * 1.3) {
-    return "night-dispatcher";
-  }
-  if ((insights.autonomy?.stepsMedian ?? 0) >= 10)
-    return "hands-off";
-  if (insights.clocks.humanNightShare >= 0.2)
-    return "midnight-hacker";
-  if (streakDays >= 60)
-    return "marathoner";
-  if (peakHour !== null && peakHour < 9)
-    return "early-bird";
-  return "builder";
-}
-function insightsOf(data, code, streakDays, peakHour, now) {
-  const slots = agentSlots(data);
-  const lastMonth = new Date(now).getFullYear() === data.year ? new Date(now).getMonth() : 11;
-  const base = {
-    autonomy: autonomyOf(data),
-    concurrency: concurrencyOf(data, slots),
-    clocks: clocksOf(data, slots),
-    cacheShare: cacheShareOf(data),
-    phrases: phrasesOf(data),
-    burst: burstOf(code.byMonth, lastMonth),
-    moments: momentsOf(data)
-  };
-  return { ...base, persona: personaOf(base, streakDays, peakHour) };
-}
-
-// src/lib/wrapped/analyze.ts
-function localDay3(ms) {
-  const d = new Date(ms);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-var byTool = () => ({ claude: 0, codex: 0, opencode: 0 });
-function modelName(model) {
-  return model.replace(/-\d{8}$/, "");
-}
-function coverageOf(days) {
-  const sorted = [...new Set(days)].sort();
-  return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
-}
-function peak(entries) {
-  let best = null;
-  for (const entry of entries)
-    if (entry[1] > 0 && (!best || entry[1] > best[1]))
-      best = entry;
-  return best;
-}
-function nextDay(day) {
-  const [y, m, d] = day.split("-").map(Number);
-  return localDay3(new Date(y, m - 1, d + 1, 12).getTime());
-}
-function analyzeWrapped(data, now = Date.now()) {
-  const days = {};
-  const dayOf = (key) => days[key] ??= { tokens: 0, prompts: 0, commits: 0, added: 0 };
-  const projectOf = (cwd) => cwd ? data.projectOf[cwd] ?? null : null;
-  const projects = new Map;
-  const project = (name) => {
-    let entry = projects.get(name);
-    if (!entry)
-      projects.set(name, entry = { tokens: 0, commits: 0, added: 0 });
-    return entry;
-  };
-  const tokensByTool = byTool();
-  const tokensByMonth = Array(12).fill(0);
-  const models = new Map;
-  const sessions = { claude: new Set, codex: new Set, opencode: new Set };
-  const usageDays = { claude: [], codex: [], opencode: [] };
-  for (const event of data.usage) {
-    const day = localDay3(event.at);
-    tokensByTool[event.tool] += event.tokens;
-    tokensByMonth[new Date(event.at).getMonth()] += event.tokens;
-    dayOf(day).tokens += event.tokens;
-    usageDays[event.tool].push(day);
-    if (event.session)
-      sessions[event.tool].add(event.session);
-    const name = modelName(event.model);
-    const key = `${event.tool}\x00${name}`;
-    const model = models.get(key) ?? { model: name, tool: event.tool, tokens: 0 };
-    model.tokens += event.tokens;
-    models.set(key, model);
-    const projectName = projectOf(event.cwd);
-    if (projectName)
-      project(projectName).tokens += event.tokens;
-  }
-  const promptsByTool = byTool();
-  const promptsByHour = Array(24).fill(0);
-  const promptDays = { claude: [], codex: [], opencode: [] };
-  for (const prompt of data.prompts) {
-    const day = localDay3(prompt.at);
-    promptsByTool[prompt.tool]++;
-    promptsByHour[new Date(prompt.at).getHours()]++;
-    dayOf(day).prompts++;
-    promptDays[prompt.tool].push(day);
-  }
-  const codeByMonth = Array.from({ length: 12 }, () => ({ commits: 0, added: 0, deleted: 0 }));
-  const codeByHour = Array(24).fill(0);
-  let added = 0;
-  let deleted = 0;
-  const reposWithCommits = new Set;
-  for (const commit of data.commits) {
-    const month = codeByMonth[Number(commit.day.slice(5, 7)) - 1];
-    month.commits++;
-    month.added += commit.added;
-    month.deleted += commit.deleted;
-    codeByHour[commit.hour]++;
-    added += commit.added;
-    deleted += commit.deleted;
-    const day = dayOf(commit.day);
-    day.commits++;
-    day.added += commit.added;
-    reposWithCommits.add(commit.repo);
-    const entry = project(commit.repo);
-    entry.commits++;
-    entry.added += commit.added;
-  }
-  const active = Object.keys(days).sort();
-  let longestStreak = null;
-  let runStart = active[0];
-  for (let i = 0;i < active.length; i++) {
-    const day = active[i];
-    if (i > 0 && nextDay(active[i - 1]) !== day)
-      runStart = day;
-    const length = Math.round((new Date(`${day}T12:00:00`).getTime() - new Date(`${runStart}T12:00:00`).getTime()) / 86400000) + 1;
-    if (!longestStreak || length > longestStreak.days)
-      longestStreak = { days: length, from: runStart, to: day };
-  }
-  const tokenPeak = peak(Object.entries(days).map(([d, a]) => [d, a.tokens]));
-  const codePeak = peak(Object.entries(days).map(([d, a]) => [d, a.added]));
-  const hourPeak = peak(promptsByHour.map((n, h) => [String(h), n]));
-  const coverage = Object.fromEntries(TOOLS.map((tool) => [tool, coverageOf([...usageDays[tool], ...promptDays[tool]])]));
-  return {
-    year: data.year,
-    generatedAt: new Date(now).toISOString(),
-    coverage: { ...coverage, git: { ...coverageOf(data.commits.map((c) => c.day)), repos: data.repos.length } },
-    tokens: {
-      total: TOOLS.reduce((sum, tool) => sum + tokensByTool[tool], 0),
-      byTool: tokensByTool,
-      byMonth: tokensByMonth,
-      topModels: [...models.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 8),
-      peakDay: tokenPeak ? { day: tokenPeak[0], tokens: tokenPeak[1] } : null
-    },
-    sessions: {
-      total: TOOLS.reduce((sum, tool) => sum + sessions[tool].size, 0),
-      byTool: { claude: sessions.claude.size, codex: sessions.codex.size, opencode: sessions.opencode.size }
-    },
-    prompts: {
-      total: data.prompts.length,
-      byTool: promptsByTool,
-      byHour: promptsByHour,
-      lateNight: promptsByHour.slice(0, 5).reduce((a, b) => a + b, 0),
-      peakHour: hourPeak ? Number(hourPeak[0]) : null
-    },
-    code: {
-      commits: data.commits.length,
-      added,
-      deleted,
-      repos: reposWithCommits.size,
-      byMonth: codeByMonth,
-      byHour: codeByHour,
-      peakDay: codePeak ? { day: codePeak[0], added: codePeak[1] } : null
-    },
-    projects: [...projects.entries()].map(([name, entry]) => ({ name, ...entry })).sort((a, b) => b.tokens - a.tokens || b.added - a.added).slice(0, 10),
-    days,
-    activeDays: active.length,
-    longestStreak,
-    insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
-    warnings: data.warnings
-  };
-}
+// src/lib/wrapped/story.ts
+init_collect();
 
 // src/lib/wrapped/brand.ts
 var BRAND = "Claudex Switch";
@@ -25193,8 +26131,25 @@ function aiSpan(report) {
   const to = covered.map((c) => c.to).sort().at(-1);
   return { from, to, days: dayCount(from, to) };
 }
+function multiNote(report, lang) {
+  const devices = report.devices ?? [];
+  if (devices.length < 2)
+    return "";
+  const d = report.multi.duplicates;
+  const removed = d.sessions + d.commits + d.prompts > 0;
+  return lang === "zh" ? `已合并 ${devices.length} 台设备的数据${removed ? `，排除了重复的 ${d.sessions} 个会话、${d.commits} 次提交` : ""}` : `Merged from ${devices.length} machines${removed ? `; ${d.sessions} duplicate sessions and ${d.commits} duplicate commits left out` : ""}`;
+}
 function coverageNotes(report, lang) {
   const notes = [];
+  const merged = multiNote(report, lang);
+  if (merged) {
+    notes.push(`${merged}${lang === "zh" ? "。口头禅只统计本机。" : ". Catchphrases count this machine only."}`);
+    for (const device of report.devices) {
+      if (device.from && device.from > `${report.year}-02-28`) {
+        notes.push(lang === "zh" ? `${device.kind} · ${device.label} 的记录从 ${fmtDay(device.from, lang)}开始。` : `${device.kind} · ${device.label} has history from ${fmtDay(device.from, lang)}.`);
+      }
+    }
+  }
   const late = (from) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
   if (late(claude)) {
@@ -25270,6 +26225,7 @@ var KICKERS = {
   cover: { zh: "年度报告", en: "YEAR IN REVIEW" },
   months: { zh: "代码产量", en: "YOUR OUTPUT" },
   tools: { zh: "工具", en: "YOUR TOOLS" },
+  devices: { zh: "开发集群", en: "YOUR MACHINES" },
   models: { zh: "模型", en: "YOUR MODELS" },
   project: { zh: "年度项目", en: "TOP PROJECT" },
   autonomy: { zh: "放手程度", en: "AUTONOMY" },
@@ -25284,6 +26240,7 @@ var PALETTE = {
   cover: { colors: ["#0b1026", "#3b1d6e"], accent: "#c4b5fd" },
   months: { colors: ["#04140f", "#0f5c4a"], accent: "#6ee7b7" },
   tools: { colors: ["#1a0c06", "#6b2a10"], accent: "#fdba74" },
+  devices: { colors: ["#0c0c0c", "#3a3a3a"], accent: "#fde68a" },
   models: { colors: ["#07122a", "#1d4f91"], accent: "#93c5fd" },
   project: { colors: ["#1c0726", "#6b1d5c"], accent: "#f0abfc" },
   autonomy: { colors: ["#04131f", "#0f4c75"], accent: "#7dd3fc" },
@@ -25299,7 +26256,7 @@ function buildStory(report, lang) {
   const n = (v) => fmtNum(v, lang);
   const i = report.insights;
   const ai = aiSpan(report);
-  const aiNote = ai ? zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : "";
+  const aiNote = ai ? report.devices && report.devices.length >= 2 ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : "";
   const gitNote = report.coverage.git.from ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : "";
   const cards = [];
   const push = (id, card) => cards.push({ id, kicker: KICKERS[id][lang], ...card, ...PALETTE[id] });
@@ -25349,6 +26306,23 @@ function buildStory(report, lang) {
       note: aiNote
     });
   }
+  const devices = report.devices ?? [];
+  if (devices.length >= 2 && tokens > 0) {
+    const lead = devices[0];
+    const multi = report.multi;
+    const seen = new Map;
+    const names = devices.map((d) => {
+      const nth = (seen.get(d.kind) ?? 0) + 1;
+      seen.set(d.kind, nth);
+      return devices.filter((x) => x.kind === d.kind).length > 1 ? `${d.kind} ${nth}` : d.kind;
+    });
+    push("devices", {
+      headline: zh ? `你的 AI 开发团队分布在 ${devices.length} 台设备上，${pct(lead.share)}% 的算力来自 ${lead.kind}` : `Your AI dev team ran on ${devices.length} machines; ${pct(lead.share)}% of the tokens came from the ${lead.kind}`,
+      viz: { kind: "bars", items: devices.map((d, k) => ({ label: `${names[k]} · ${zh ? `${d.activeDays} 天` : `${d.activeDays} days`}`, value: n(d.tokens), share: d.tokens / lead.tokens })) },
+      body: [multi.peakDevices >= 2 ? zh ? `最多 ${multi.peakDevices} 台设备同时有 AI 在工作${multi.firstParallelDay ? `，第一次是 ${fmtDay(multi.firstParallelDay, lang)}` : ""}` : `Up to ${multi.peakDevices} machines had agents working at once${multi.firstParallelDay ? `, first on ${fmtDay(multi.firstParallelDay, lang)}` : ""}` : zh ? "各台设备轮流上阵，没有同时工作过" : "The machines took turns; never two at once"],
+      note: multiNote(report, lang)
+    });
+  }
   const models = report.tokens.topModels.filter((m) => m.model !== "unknown").slice(0, 5);
   if (models.length >= 2) {
     const max = models[0].tokens;
@@ -25367,8 +26341,10 @@ function buildStory(report, lang) {
     const leadShare = (byTokens ? lead.tokens : lead.added) / Math.max(1, total);
     const anon = (index) => zh ? `项目 ${String.fromCharCode(65 + index)}` : `Project ${String.fromCharCode(65 + index)}`;
     const max = Math.max(...projects.map((p) => byTokens ? p.tokens : p.added));
+    const leadLine = (name) => byTokens ? zh ? `一个 ${name}，吃掉了你 ${pct(leadShare)}% 的 AI 算力` : `${name} ate ${pct(leadShare)}% of your AI` : zh ? `${name} 拿走了你 ${pct(leadShare)}% 的代码` : `${name} took ${pct(leadShare)}% of your code`;
     push("project", {
-      headline: byTokens ? zh ? `一个 ${lead.name}，吃掉了你 ${pct(leadShare)}% 的 AI 算力` : `${lead.name} ate ${pct(leadShare)}% of your AI` : zh ? `${lead.name} 拿走了你 ${pct(leadShare)}% 的代码` : `${lead.name} took ${pct(leadShare)}% of your code`,
+      headline: leadLine(lead.name),
+      headlineAnon: leadLine(anon(0)),
       viz: {
         kind: "bars",
         items: projects.map((p, index) => ({
@@ -25549,6 +26525,3211 @@ function promoOf(report, lang) {
   };
 }
 
+// src/lib/wrapped/share/kit.js
+var kit_default = `// Wrapped share-card kit. One plain script, used unchanged in three places:
+// the private report page, the public page on GitHub Pages (which rebuilds a
+// card from the link a phone scanned), and the CLI's PNG export under Node.
+//
+// It only ever sees a ShareData object: the few figures the person chose to
+// show. It never sees the report, so nothing it renders, encodes into a link
+// or writes into share text can carry more than that object holds. Everything
+// that arrives from outside (a link, a form) goes through sanitize() first,
+// and every string is escaped where it is drawn.
+//
+// \`qrcode\` is Kazuhiko Arase's qrcode-generator (MIT), loaded beside this file.
+function WrappedKit(qrcode) {
+  "use strict";
+
+  const BRAND = "Claudex Switch";
+  const COMMAND = "npx @claudex-switch/wrapped";
+  const SITE = "https://holden-lin.github.io/claudex-switch/wrapped/";
+  const REPO = "https://github.com/Holden-Lin/claudex-switch";
+  const LANGS = ["zh", "en", "ja"];
+  const THEMES = ["classic", "mono", "festive"];
+  const RATIOS = { "1:1": [1080, 1080], "4:5": [1080, 1350], "9:16": [1080, 1920] };
+  const RATIO_KEYS = Object.keys(RATIOS);
+  const MAX_STATS = 5;
+  const MAX_LINK = 1800;
+  const FONT = \`"PingFang SC","Hiragino Sans","Hiragino Sans GB","Noto Sans CJK SC","Noto Sans CJK JP","Microsoft YaHei","Yu Gothic",system-ui,-apple-system,"Segoe UI",sans-serif\`;
+  const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
+  // Languages a top-language field may name: anything else is dropped.
+  const CODE_LANGS = ["TypeScript", "JavaScript", "Python", "Go", "Rust", "Swift", "Java", "Kotlin", "C", "C++", "C#",
+    "Ruby", "PHP", "Lua", "SQL", "CSS", "Vue", "Svelte", "Dart", "Zig", "Shell"];
+
+  // fmt: big (huge counts), int, dur (ms), pct (0..1), x (ratio), hour (0..23).
+  const STATS = {
+    tokens: { fmt: "big", max: 1e15, zh: "token", en: "tokens", ja: "トークン" },
+    models: { fmt: "int", max: 1e4, zh: "个模型", en: "models", ja: "モデル" },
+    tools: { fmt: "int", max: 20, zh: "种 AI 编程工具", en: "AI coding tools", ja: "AIコーディングツール" },
+    peakDay: { fmt: "big", max: 1e14, zh: "单日最高 token", en: "tokens on the peak day", ja: "1日の最多トークン" },
+    peakAgents: { fmt: "int", max: 1e4, zh: "个 AI 会话同时在跑", en: "AI sessions at once", ja: "同時に動いたAIセッション" },
+    steps: { fmt: "int", max: 1e5, zh: "步：一句话平均执行", en: "steps per request (median)", ja: "1依頼あたりの実行ステップ" },
+    longestRun: { fmt: "dur", max: 31 * 86400000, zh: "最长一次自主运行", en: "longest unattended run", ja: "最長の自律実行" },
+    sessions: { fmt: "int", max: 1e8, zh: "个 AI 会话", en: "AI sessions", ja: "AIセッション" },
+    turns: { fmt: "int", max: 1e8, zh: "个交给 AI 的任务", en: "tasks handed to AI", ja: "AIに任せたタスク" },
+    prompts: { fmt: "int", max: 1e8, zh: "次提问", en: "prompts", ja: "プロンプト" },
+    projects: { fmt: "int", max: 1e5, zh: "个项目", en: "projects", ja: "プロジェクト" },
+    newProjects: { fmt: "int", max: 1e5, zh: "个今年新开的项目", en: "new projects this year", ja: "今年始めたプロジェクト" },
+    commits: { fmt: "int", max: 1e8, zh: "次提交", en: "commits", ja: "コミット" },
+    lines: { fmt: "big", max: 1e12, zh: "行新增代码", en: "lines of code added", ja: "行のコード追加" },
+    deleted: { fmt: "big", max: 1e12, zh: "行删除的代码", en: "lines deleted", ja: "行のコード削除" },
+    repos: { fmt: "int", max: 1e5, zh: "个仓库", en: "repos", ja: "リポジトリ" },
+    days: { fmt: "int", max: 366, zh: "个活跃日", en: "active days", ja: "日アクティブに活動" },
+    streak: { fmt: "int", max: 366, zh: "天最长连续", en: "day streak", ja: "日連続" },
+    growth: { fmt: "x", max: 1e4, zh: "月代码产量最大跃升", en: "jump in monthly output", ja: "月間コード量の伸び" },
+    lateNight: { fmt: "pct", max: 1, zh: "的提问在午夜之后", en: "of prompts after midnight", ja: "のプロンプトが深夜" },
+    peakHour: { fmt: "hour", max: 23, zh: "最常和 AI 对话的时刻", en: "my hour with AI", ja: "AIと一番話す時間" },
+    cacheShare: { fmt: "pct", max: 1, zh: "的 token 来自缓存复用", en: "of tokens re-read from cache", ja: "がキャッシュ再利用" },
+    devices: { fmt: "int", max: 100, zh: "台开发设备", en: "machines", ja: "台の開発マシン" },
+    peakDevices: { fmt: "int", max: 100, zh: "台设备同时在跑", en: "machines running at once", ja: "台が同時に稼働" },
+    mainShare: { fmt: "pct", max: 1, zh: "的用量来自主力设备", en: "of usage on the main machine", ja: "がメインマシンでの利用" },
+  };
+
+  // Each template tells one kind of story. \`stats\` is the default order: the
+  // first is the big figure, the rest are tiles.
+  const TEMPLATES = {
+    tokens: {
+      stats: ["tokens", "models", "tools", "peakDay", "days"], colors: ["#0b1026", "#3b1d6e"], accent: "#c4b5fd",
+      name: { zh: "算力富豪", en: "Compute Tycoon", ja: "計算資源の富豪" },
+      lead: { zh: "今年，我和 AI 一起用掉了", en: "This year my AIs and I went through", ja: "今年、AIと一緒に使ったのは" },
+    },
+    conductor: {
+      stats: ["peakAgents", "steps", "longestRun", "sessions", "devices"], colors: ["#04131f", "#0f4c75"], accent: "#7dd3fc",
+      name: { zh: "Agent 指挥家", en: "Agent Conductor", ja: "エージェント指揮者" },
+      lead: { zh: "最忙的时候，我同时指挥着", en: "At my busiest, I was conducting", ja: "いちばん忙しい時、同時に指揮していたのは" },
+    },
+    solo: {
+      stats: ["projects", "commits", "days", "newProjects", "streak"], colors: ["#1c0726", "#6b1d5c"], accent: "#f0abfc",
+      name: { zh: "超级个体", en: "One-Person Team", ja: "ひとりチーム" },
+      lead: { zh: "一个人，一整年，推进了", en: "One person. One year.", ja: "ひとりで一年、動かしたのは" },
+    },
+    engineer: {
+      stats: ["lines", "commits", "deleted", "repos", "streak"], colors: ["#04140f", "#0f5c4a"], accent: "#6ee7b7",
+      name: { zh: "硬核工程师", en: "The Engineer", ja: "職人エンジニア" },
+      lead: { zh: "今年，我和 AI 一起写下了", en: "This year my AI and I wrote", ja: "今年、AIと一緒に書いたのは" },
+    },
+    growth: {
+      stats: ["growth", "lines", "newProjects", "days", "commits"], colors: ["#07122a", "#1d4f91"], accent: "#93c5fd",
+      name: { zh: "成长型开发者", en: "Level Up", ja: "急成長デベロッパー" },
+      lead: { zh: "今年，我的月代码产量跃升了", en: "This year my monthly output jumped", ja: "今年、月間のコード量が伸びた" },
+    },
+    efficiency: {
+      stats: ["steps", "turns", "longestRun", "prompts", "peakAgents"], colors: ["#06160c", "#1f6b3a"], accent: "#86efac",
+      name: { zh: "放手派", en: "The Delegator", ja: "任せ上手" },
+      lead: { zh: "我说一句，AI 平均接着做", en: "One sentence from me, and my AI takes", ja: "ひと言の依頼で、AIが進めるのは" },
+    },
+    fun: {
+      stats: ["peakHour", "lateNight", "prompts", "days", "streak"], colors: ["#22060f", "#7a1f3d"], accent: "#fda4af",
+      name: { zh: "AI 搭子", en: "AI Buddy", ja: "AIの相棒" },
+      lead: { zh: "我和 AI 最常见面的时刻", en: "When my AI and I meet most", ja: "AIと一番よく会う時間" },
+      phraseLead: { zh: "今年，我对 AI 说得最多的话是", en: "What I said to my AI most this year", ja: "今年いちばんAIに言った言葉" },
+    },
+    cluster: {
+      stats: ["devices", "peakDevices", "peakAgents", "mainShare", "tokens"], colors: ["#0c0c0c", "#3a3a3a"], accent: "#fde68a",
+      name: { zh: "多机指挥官", en: "Machine Fleet", ja: "マルチマシン使い" },
+      lead: { zh: "今年，我的 AI 开发团队分布在", en: "This year my AI dev team ran on", ja: "今年、AI開発チームが動いたのは" },
+    },
+    starter: {
+      stats: ["days", "prompts", "sessions", "projects", "tokens"], colors: ["#1f1200", "#8a5a00"], accent: "#fde68a",
+      name: { zh: "AI 编程新星", en: "Rising Star", ja: "期待の新星" },
+      lead: { zh: "今年，我和 AI 一起写代码的日子", en: "Days I coded with AI this year", ja: "今年、AIとコードを書いた日" },
+    },
+  };
+  const TEMPLATE_IDS = Object.keys(TEMPLATES);
+
+  const UI = {
+    zh: { title: "年度称号", custom: "自定义称号", projects: "主要项目", times: "次", scan: "扫码生成你的", lang: "主力语言", year: "年度名片" },
+    en: { title: "Title of the year", custom: "Self-titled", projects: "Projects", times: "times", scan: "Make yours", lang: "Top language", year: "Wrapped" },
+    ja: { title: "今年の称号", custom: "自称", projects: "主なプロジェクト", times: "回", scan: "あなたのも作る", lang: "主な言語", year: "年間カード" },
+  };
+
+  // ---------------------------------------------------------------- text
+
+  function esc(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+
+  const WIDE = /[\\u2e80-\\u9fff\\uac00-\\ud7af\\uff00-\\uffef\\u3000-\\u303f\\u3040-\\u30ff]/;
+
+  /** Rough advance width in ems: CJK is square, Latin about half. */
+  function units(text) {
+    let n = 0;
+    for (const ch of String(text)) {
+      if (WIDE.test(ch)) n += 1;
+      else if (ch === " ") n += 0.3;
+      else if (/[A-Z0-9%@]/.test(ch)) n += 0.66;
+      else n += 0.56;
+    }
+    return n;
+  }
+
+  /** Greedy wrap at \`maxEm\`: CJK breaks anywhere, Latin at spaces. */
+  function wrap(text, maxEm) {
+    const tokens = String(text).match(/[\\u2e80-\\u9fff\\uac00-\\ud7af\\uff00-\\uffef\\u3000-\\u303f\\u3040-\\u30ff][，。、」』！？：；）]*|[^\\s\\u2e80-\\u9fff\\uac00-\\ud7af\\uff00-\\uffef\\u3000-\\u303f\\u3040-\\u30ff]+\\s*|\\s+/g) || [String(text)];
+    const lines = [];
+    let line = "";
+    for (const token of tokens) {
+      if (line && units(line + token.trimEnd()) > maxEm) {
+        lines.push(line.trimEnd());
+        line = token.trimStart();
+      } else line += token;
+    }
+    if (line.trim()) lines.push(line.trimEnd());
+    return lines;
+  }
+
+  function fit(text, width, max) {
+    return Math.max(12, Math.min(max, Math.floor(width / Math.max(1, units(text) * 1.1))));
+  }
+
+  /** User text: no control or bidi characters, single line, at most \`max\` characters. */
+  function cleanText(value, max) {
+    if (typeof value !== "string") return "";
+    const chars = [...value.replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]/g, "").replace(/\\s+/g, " ").trim()];
+    return chars.slice(0, max).join("");
+  }
+
+  // ---------------------------------------------------------------- numbers
+
+  function group(n) {
+    return String(Math.round(n)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ",");
+  }
+
+  function fixed(v) {
+    return v >= 100 ? v.toFixed(0) : v.toFixed(1).replace(/\\.0$/, "");
+  }
+
+  function big(n, lang) {
+    if (lang !== "en") {
+      const yi = lang === "ja" ? "億" : "亿";
+      if (n >= 1e8) return fixed(n / 1e8) + yi;
+      if (n >= 1e4) return fixed(n / 1e4) + "万";
+      return group(n);
+    }
+    for (const [size, suffix] of [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]) if (n >= size) return fixed(n / size) + suffix;
+    return group(n);
+  }
+
+  function duration(ms, lang) {
+    const minutes = Math.max(1, Math.round(ms / 60000));
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (lang === "zh") return h ? (m ? \`\${h} 小时 \${m} 分\` : \`\${h} 小时\`) : \`\${m} 分钟\`;
+    if (lang === "ja") return h ? (m ? \`\${h}時間\${m}分\` : \`\${h}時間\`) : \`\${m}分\`;
+    return h ? (m ? \`\${h}h \${m}m\` : \`\${h}h\`) : \`\${m} min\`;
+  }
+
+  function hour(h, lang) {
+    if (lang === "en") return \`\${h % 12 || 12} \${h < 12 ? "AM" : "PM"}\`;
+    if (lang === "ja") return \`\${h < 12 ? "午前" : "午後"}\${h % 12 || (h < 12 ? 0 : 12)}時\`;
+    const part = h < 6 ? "凌晨" : h < 12 ? "上午" : h < 14 ? "中午" : h < 18 ? "下午" : "晚上";
+    return \`\${part} \${h > 12 ? h - 12 : h} 点\`;
+  }
+
+  function percent(share) {
+    const p = share * 100;
+    return (p < 10 ? p.toFixed(1).replace(/\\.0$/, "") : String(Math.round(p))) + "%";
+  }
+
+  /** A stat's value as shown on a card. */
+  function format(id, value, lang) {
+    const stat = STATS[id];
+    if (!stat) return "";
+    switch (stat.fmt) {
+      case "big": return big(value, lang);
+      case "dur": return duration(value, lang);
+      case "pct": return percent(value);
+      case "x": return \`\${fixed(value)}×\`;
+      case "hour": return hour(value, lang);
+      default: return group(value);
+    }
+  }
+
+  function label(id, lang) {
+    return STATS[id] ? STATS[id][lang] : "";
+  }
+
+  // ---------------------------------------------------------------- data
+
+  /**
+   * The canonical ShareData, or null. Unknown fields are dropped, every value
+   * is range-checked, every string trimmed to length. Accepts its own output.
+   */
+  function sanitize(input) {
+    if (!input || typeof input !== "object" || input.v !== 1) return null;
+    const year = Number(input.year);
+    if (!Number.isInteger(year) || year < 2020 || year > 2100) return null;
+    const lang = LANGS.includes(input.lang) ? input.lang : "en";
+    const template = TEMPLATE_IDS.includes(input.template) ? input.template : "starter";
+    const theme = THEMES.includes(input.theme) ? input.theme : "classic";
+    const ratio = RATIO_KEYS.includes(input.ratio) ? input.ratio : "4:5";
+    const stats = [];
+    for (const item of Array.isArray(input.stats) ? input.stats : []) {
+      if (stats.length >= MAX_STATS) break;
+      const id = item && item.id;
+      const value = Number(item && item.value);
+      const stat = STATS[id];
+      if (!stat || stats.some((s) => s.id === id) || !Number.isFinite(value) || value < 0 || value > stat.max) continue;
+      stats.push({ id, value: stat.fmt === "pct" || stat.fmt === "x" ? Math.round(value * 1000) / 1000 : Math.round(value) });
+    }
+    const out = {
+      v: 1, year, lang, template, theme, ratio,
+      nick: cleanText(typeof input.nick === "string" ? input.nick.replace(/^\\s*@+/, "") : "", 24),
+      title: cleanText(input.title, 16),
+      stats,
+      qr: input.qr === true,
+    };
+    const phrase = input.phrase;
+    if (phrase && typeof phrase === "object") {
+      const text = cleanText(phrase.text, 12);
+      const count = Number(phrase.count);
+      if (text && Number.isInteger(count) && count > 0 && count < 1e7) out.phrase = { text, count };
+    }
+    if (Array.isArray(input.projects)) {
+      const projects = input.projects.map((p) => cleanText(p, 24)).filter(Boolean).slice(0, 3);
+      if (projects.length) out.projects = projects;
+    }
+    if (CODE_LANGS.includes(input.topLang)) out.topLang = input.topLang;
+    return out;
+  }
+
+  function toBase64Url(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = "";
+    for (const b of bytes) binary += String.fromCharCode(b);
+    return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  }
+
+  function fromBase64Url(text) {
+    const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+  }
+
+  /** Compact link payload: positions instead of names keep the QR code small. */
+  function encode(input) {
+    const d = sanitize(input);
+    if (!d) return null;
+    const packed = [1, d.year, LANGS.indexOf(d.lang), d.template, THEMES.indexOf(d.theme), RATIO_KEYS.indexOf(d.ratio), d.nick, d.title,
+      d.stats.map((s) => [s.id, s.value]), d.phrase ? [d.phrase.text, d.phrase.count] : 0, d.projects || 0, d.qr ? 1 : 0, d.topLang || 0];
+    return toBase64Url(JSON.stringify(packed));
+  }
+
+  function decode(text) {
+    if (typeof text !== "string" || !text || text.length > MAX_LINK || !/^[A-Za-z0-9_-]+$/.test(text)) return null;
+    try {
+      const p = JSON.parse(fromBase64Url(text));
+      if (!Array.isArray(p) || p[0] !== 1) return null;
+      return sanitize({
+        v: 1, year: p[1], lang: LANGS[p[2]], template: p[3], theme: THEMES[p[4]], ratio: RATIO_KEYS[p[5]], nick: p[6], title: p[7],
+        stats: Array.isArray(p[8]) ? p[8].map((s) => (Array.isArray(s) ? { id: s[0], value: s[1] } : null)) : [],
+        phrase: Array.isArray(p[9]) ? { text: p[9][0], count: p[9][1] } : undefined,
+        projects: Array.isArray(p[10]) ? p[10] : undefined, qr: p[11] === 1, topLang: p[12],
+      });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** Link that rebuilds this card on the public page, or null when it is too long for a QR code. */
+  function shareUrl(data) {
+    const code = encode(data);
+    return code && code.length <= MAX_LINK ? \`\${SITE}#\${code}\` : null;
+  }
+
+  function cardTitle(d) {
+    return d.title || TEMPLATES[d.template].name[d.lang];
+  }
+
+  /** Text to paste beside the card: only what the card itself shows. */
+  function shareText(input) {
+    const d = sanitize(input);
+    if (!d) return "";
+    const L = d.lang;
+    const lines = [];
+    const head = { zh: \`我的 \${d.year} AI 编程年度名片：\${cardTitle(d)}\`, en: \`My \${d.year} AI coding Wrapped: \${cardTitle(d)}\`, ja: \`私の \${d.year} AIコーディング年間カード：\${cardTitle(d)}\` }[L];
+    lines.push(head, "");
+    if (d.template === "fun" && d.phrase) {
+      lines.push(\`\${TEMPLATES.fun.phraseLead[L]}「\${d.phrase.text}」\${L === "en" ? \` (\${group(d.phrase.count)} times)\` : \` \${group(d.phrase.count)} \${UI[L].times}\`}\`);
+    }
+    for (const s of d.stats) lines.push(\`· \${format(s.id, s.value, L)} \${label(s.id, L)}\`);
+    if (d.topLang) lines.push(\`· \${UI[L].lang}: \${d.topLang}\`);
+    lines.push("", { zh: "在本机生成你自己的（无需注册，不上传编程记录）：", en: "Make yours on your own machine (no sign-up, nothing uploaded):", ja: "自分のPCで作れます（登録不要・履歴はアップロードされません）：" }[L]);
+    lines.push(SITE, COMMAND);
+    return lines.join("\\n");
+  }
+
+  // ---------------------------------------------------------------- QR
+
+  /** QR code as SVG rects in a \`size\`-pixel square at (x, y), with a white quiet zone. */
+  function qrSvg(text, x, y, size, level) {
+    const qr = qrcode(0, level || "M");
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount();
+    const cell = size / (n + 4);
+    let path = "";
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (qr.isDark(r, c)) path += \`M\${(x + (c + 2) * cell).toFixed(2)} \${(y + (r + 2) * cell).toFixed(2)}h\${cell.toFixed(2)}v\${cell.toFixed(2)}h-\${cell.toFixed(2)}z\`;
+      }
+    }
+    return \`<rect x="\${x}" y="\${y}" width="\${size}" height="\${size}" rx="\${Math.round(size * 0.06)}" fill="#fff"/><path d="\${path}" fill="#111"/>\`;
+  }
+
+  /** QR modules as rows of booleans (for drawing in a terminal). */
+  function qrMatrix(text) {
+    const qr = qrcode(0, "L");
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount();
+    const rows = [];
+    for (let r = 0; r < n; r++) {
+      const row = [];
+      for (let c = 0; c < n; c++) row.push(qr.isDark(r, c));
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  /** A standalone QR code SVG, for showing a link on screen. */
+  function qrImage(text, size) {
+    return \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 \${size} \${size}" width="\${size}" height="\${size}">\${qrSvg(text, 0, 0, size, "M")}</svg>\`;
+  }
+
+  // ---------------------------------------------------------------- card
+
+  const THEME_STYLE = {
+    classic: (t) => ({ bg: [t.colors[0], t.colors[1]], ink: "#fff", sub: "rgba(255,255,255,0.72)", accent: t.accent, tile: "#fff", tileOp: 0.08, chip: "#000", chipOp: 0.34, line: "#fff" }),
+    mono: () => ({ bg: ["#f4f1ea", "#e9e4d8"], ink: "#111111", sub: "#55524a", accent: "#111111", tile: "#000", tileOp: 0.05, chip: "#111", chipOp: 1, line: "#111" }),
+    festive: () => ({ bg: ["#ff2e63", "#6a2cf5"], ink: "#fff", sub: "rgba(255,255,255,0.85)", accent: "#ffe14d", tile: "#fff", tileOp: 0.16, chip: "#000", chipOp: 0.3, line: "#fff" }),
+  };
+
+  function brandMark(x, cy, r) {
+    return \`<circle cx="\${x + r}" cy="\${cy}" r="\${r}" fill="#338ced"/><circle cx="\${x + r * 2.3}" cy="\${cy}" r="\${r}" fill="#e76624" fill-opacity="0.92"/>\`;
+  }
+
+  function confetti(W, H) {
+    // Fixed positions: the same card always draws the same way.
+    let seed = 7;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const colors = ["#ffe14d", "#00e0ff", "#ffffff", "#7cff8a", "#ff9ad5"];
+    let out = "";
+    for (let i = 0; i < 46; i++) {
+      const x = Math.round(rand() * W);
+      const y = Math.round(rand() * H);
+      const c = colors[i % colors.length];
+      const o = (0.25 + rand() * 0.45).toFixed(2);
+      out += i % 3 === 0
+        ? \`<circle cx="\${x}" cy="\${y}" r="\${4 + Math.round(rand() * 6)}" fill="\${c}" fill-opacity="\${o}"/>\`
+        : \`<rect x="\${x}" y="\${y}" width="\${8 + Math.round(rand() * 10)}" height="\${4 + Math.round(rand() * 4)}" fill="\${c}" fill-opacity="\${o}" transform="rotate(\${Math.round(rand() * 180)} \${x} \${y})"/>\`;
+    }
+    return out;
+  }
+
+  function txt(x, y, content, attrs) {
+    return \`<text x="\${x}" y="\${Math.round(y)}" \${attrs}>\${esc(content)}</text>\`;
+  }
+
+  let renderCount = 0;
+
+  /** The card as an SVG string. */
+  function render(input) {
+    const d = sanitize(input);
+    if (!d) return "";
+    const L = d.lang;
+    const t = TEMPLATES[d.template];
+    const s = THEME_STYLE[d.theme](t);
+    const [W, H] = RATIOS[d.ratio];
+    const PAD = 80;
+    const inner = W - 2 * PAD;
+    const square = d.ratio === "1:1";
+    const tall = d.ratio === "9:16";
+    const parts = [];
+    // Several cards can share one page: each needs its own gradient id.
+    const bg = \`wk\${++renderCount}\`;
+
+    parts.push(\`<defs><linearGradient id="\${bg}" x1="0" y1="0" x2="0.7" y2="1"><stop offset="0" stop-color="\${s.bg[0]}"/><stop offset="1" stop-color="\${s.bg[1]}"/></linearGradient></defs>\`);
+    parts.push(\`<rect width="\${W}" height="\${H}" fill="url(#\${bg})"/>\`);
+    if (d.theme === "classic") {
+      parts.push(\`<circle cx="\${W - 60}" cy="150" r="270" fill="\${s.accent}" fill-opacity="0.09"/><circle cx="60" cy="\${H - 160}" r="210" fill="\${s.accent}" fill-opacity="0.06"/>\`);
+    } else if (d.theme === "festive") {
+      parts.push(\`<circle cx="\${W - 40}" cy="\${Math.round(H * 0.18)}" r="300" fill="#00d4ff" fill-opacity="0.28"/>\`, confetti(W, H));
+    } else {
+      parts.push(\`<rect x="28" y="28" width="\${W - 56}" height="\${H - 56}" fill="none" stroke="#111" stroke-width="3"/>\`);
+    }
+
+    // Header: what this is, and whose.
+    parts.push(txt(PAD, 108, \`\${d.year} \${UI[L].year}\`.toUpperCase(), \`font-size="28" font-weight="700" letter-spacing="4" fill="\${s.accent}"\`));
+    if (d.nick) parts.push(txt(W - PAD, 108, \`@\${d.nick}\`, \`font-size="\${fit("@" + d.nick, inner * 0.5, 32)}" font-weight="700" text-anchor="end" fill="\${s.ink}"\`));
+
+    // Footer band first: everything else fits above it.
+    const footerTop = H - (d.qr ? 220 : 170);
+    let y = tall ? 260 : square ? 190 : 210;
+    const gap = tall ? 1.5 : square ? 0.75 : 1;
+
+    // Lead line and the big figure. On a tall card the block is centred later.
+    const contentStart = parts.length;
+    const hero = d.stats[0];
+    const usePhrase = d.template === "fun" && d.phrase;
+    const leadText = usePhrase ? t.phraseLead[L] : t.lead[L];
+    const leadSize = square ? 44 : 52;
+    for (const line of wrap(leadText, inner / leadSize / 1.05).slice(0, 2)) {
+      parts.push(txt(PAD, y + leadSize, line, \`font-size="\${leadSize}" font-weight="600" fill="\${s.ink}" fill-opacity="0.92"\`));
+      y += Math.round(leadSize * 1.3);
+    }
+    y += Math.round(16 * gap);
+    let heroValue = "";
+    let heroLabel = "";
+    if (usePhrase) {
+      heroValue = \`「\${d.phrase.text}」\`;
+      heroLabel = L === "en" ? \`\${group(d.phrase.count)} times\` : \`\${group(d.phrase.count)} \${UI[L].times}\`;
+    } else if (hero) {
+      heroValue = format(hero.id, hero.value, L);
+      heroLabel = label(hero.id, L);
+    }
+    if (heroValue) {
+      const size = fit(heroValue, inner, tall ? 230 : square ? 160 : 200);
+      parts.push(txt(PAD - 4, y + size * 0.86, heroValue, \`font-size="\${size}" font-weight="900" letter-spacing="-2" fill="\${s.accent}"\`));
+      y += Math.round(size * 0.86) + Math.round(20 * gap);
+      if (heroLabel) {
+        parts.push(txt(PAD, y + 40, heroLabel, \`font-size="\${fit(heroLabel, inner, 40)}" font-weight="600" fill="\${s.ink}" fill-opacity="0.85"\`));
+        y += 40;
+      }
+    }
+    y += Math.round(44 * gap);
+
+    // Title of the year: the person's own words are marked as such.
+    const title = cardTitle(d);
+    const titleTag = d.title ? UI[L].custom : UI[L].title;
+    const titleSize = square ? 40 : 46;
+    const titleW = Math.min(inner, Math.round(units(title) * titleSize * 1.08 + 64));
+    parts.push(\`<rect x="\${PAD}" y="\${y}" width="\${titleW}" height="\${titleSize + 40}" rx="\${(titleSize + 40) / 2}" fill="\${s.accent}" fill-opacity="\${d.theme === "mono" ? 1 : 0.18}" stroke="\${s.accent}" stroke-opacity="0.7" stroke-width="2"/>\`);
+    parts.push(txt(PAD + 32, y + titleSize + 8, title, \`font-size="\${fit(title, titleW - 64, titleSize)}" font-weight="800" fill="\${d.theme === "mono" ? "#f4f1ea" : s.ink}"\`));
+    parts.push(txt(PAD + titleW + 20, y + titleSize + 6, titleTag, \`font-size="24" fill="\${s.sub}"\`));
+    y += titleSize + 40;
+
+    // Tiles fill the band between the title and the footer.
+    const tiles = (usePhrase ? d.stats : d.stats.slice(1)).slice(0, 4);
+    const extra = [];
+    if (d.topLang) extra.push(\`\${UI[L].lang} · \${d.topLang}\`);
+    if (d.projects) extra.push(\`\${UI[L].projects} · \${d.projects.join(" · ")}\`);
+    const extraH = extra.length * 42;
+    const bottom = footerTop - 36 - extraH;
+    const top = y + Math.round(40 * gap);
+    if (tiles.length) {
+      const cols = tiles.length === 1 ? 1 : 2;
+      const rows = Math.ceil(tiles.length / cols);
+      const tileGap = 20;
+      const tileH = Math.max(96, Math.min(tall ? 170 : 150, Math.floor((bottom - top - tileGap * (rows - 1)) / rows)));
+      const tileW = (inner - tileGap * (cols - 1)) / cols;
+      const gridTop = top;
+      tiles.forEach((stat, i) => {
+        const tx = PAD + (i % cols) * (tileW + tileGap);
+        const ty = gridTop + Math.floor(i / cols) * (tileH + tileGap);
+        const value = format(stat.id, stat.value, L);
+        const lab = label(stat.id, L);
+        const vSize = fit(value, tileW - 48, Math.min(64, Math.round(tileH * 0.42)));
+        const lSize = fit(lab, tileW - 48, 24);
+        parts.push(\`<rect x="\${tx}" y="\${ty}" width="\${tileW}" height="\${tileH}" rx="20" fill="\${s.tile}" fill-opacity="\${s.tileOp}"/>\`);
+        const block = vSize + 14 + lSize;
+        const vy = ty + (tileH - block) / 2 + vSize * 0.85;
+        parts.push(txt(tx + 24, vy, value, \`font-size="\${vSize}" font-weight="800" fill="\${s.ink}"\`));
+        parts.push(txt(tx + 24, vy + 14 + lSize, lab, \`font-size="\${lSize}" fill="\${s.sub}"\`));
+      });
+      y = gridTop + rows * tileH + (rows - 1) * tileGap;
+    }
+    const slack = bottom - y;
+    if (tall && slack > 40) {
+      parts.splice(contentStart, 0, \`<g transform="translate(0 \${Math.round(slack / 2)})">\`);
+      parts.push("</g>");
+    }
+    extra.forEach((line, i) => {
+      parts.push(txt(PAD, footerTop - 30 - (extra.length - 1 - i) * 42, line, \`font-size="\${fit(line, inner, 28)}" fill="\${s.sub}"\`));
+    });
+
+    // Footer: brand, command, and (interactive version) a QR code of the public page.
+    parts.push(\`<line x1="\${PAD}" x2="\${W - PAD}" y1="\${footerTop}" y2="\${footerTop}" stroke="\${s.line}" stroke-opacity="0.2"/>\`);
+    const brandY = footerTop + 52;
+    parts.push(brandMark(PAD, brandY - 12, 15));
+    parts.push(\`<text x="\${PAD + 56}" y="\${brandY}" font-size="34"><tspan font-weight="800" fill="\${s.ink}">\${esc(BRAND)}</tspan><tspan fill="\${s.ink}" fill-opacity="0.72"> · \${d.year} Wrapped</tspan></text>\`);
+    const chipY = footerTop + 72;
+    const chipW = Math.round(COMMAND.length * 28 * 0.6 + 48);
+    parts.push(\`<rect x="\${PAD}" y="\${chipY}" width="\${chipW}" height="52" rx="14" fill="\${s.chip}" fill-opacity="\${s.chipOp}" stroke="\${s.accent}" stroke-opacity="0.55" stroke-width="2"/>\`);
+    parts.push(txt(PAD + 24, chipY + 36, COMMAND, \`font-size="28" font-weight="600" fill="\${d.theme === "mono" ? "#f4f1ea" : "#fff"}" font-family="\${MONO}"\`));
+    if (d.qr) {
+      const size = 150;
+      const qx = W - PAD - size + 10;
+      parts.push(txt(qx + size / 2, footerTop + 34, UI[L].scan, \`font-size="22" font-weight="700" text-anchor="middle" fill="\${s.ink}"\`));
+      parts.push(qrSvg(SITE, qx, footerTop + 50, size, "M"));
+    }
+
+    const aria = \`\${cardTitle(d)} · \${heroValue} \${heroLabel}\`;
+    return \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 \${W} \${H}" width="\${W}" height="\${H}" font-family='\${FONT}' role="img" aria-label="\${esc(aria)}">\${parts.join("")}</svg>\`;
+  }
+
+  /** Browser only: an SVG string as a PNG Blob. */
+  function toPng(svg, width, height) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("export failed"))), "image/png");
+      };
+      img.onerror = () => reject(new Error("render failed"));
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    });
+  }
+
+  function size(input) {
+    const d = sanitize(input);
+    return d ? RATIOS[d.ratio] : RATIOS["4:5"];
+  }
+
+  function fileName(input, index) {
+    const d = sanitize(input);
+    const year = d ? d.year : "";
+    return \`Claudex-Switch-Wrapped-\${year}-\${d ? d.template : "card"}\${index ? "-" + index : ""}.png\`;
+  }
+
+  return {
+    BRAND, COMMAND, SITE, REPO, LANGS, THEMES, RATIOS: RATIO_KEYS, STATS, TEMPLATES, UI, CODE_LANGS,
+    sanitize, encode, decode, shareUrl, shareText, render, format, label, size, fileName, qrImage, qrMatrix, toPng, esc, cardTitle,
+  };
+}
+`;
+
+// src/lib/wrapped/share/vendor/qrcode.js
+var qrcode_default = `//---------------------------------------------------------------------
+//
+// QR Code Generator for JavaScript
+//
+// Copyright (c) 2009 Kazuhiko Arase
+//
+// URL: http://www.d-project.com/
+//
+// Licensed under the MIT license:
+//  http://www.opensource.org/licenses/mit-license.php
+//
+// The word 'QR Code' is registered trademark of
+// DENSO WAVE INCORPORATED
+//  http://www.denso-wave.com/qrcode/faqpatent-e.html
+//
+//---------------------------------------------------------------------
+
+var qrcode = function() {
+
+  //---------------------------------------------------------------------
+  // qrcode
+  //---------------------------------------------------------------------
+
+  /**
+   * qrcode
+   * @param typeNumber 1 to 40
+   * @param errorCorrectionLevel 'L','M','Q','H'
+   */
+  var qrcode = function(typeNumber, errorCorrectionLevel) {
+
+    var PAD0 = 0xEC;
+    var PAD1 = 0x11;
+
+    var _typeNumber = typeNumber;
+    var _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+    var _modules = null;
+    var _moduleCount = 0;
+    var _dataCache = null;
+    var _dataList = [];
+
+    var _this = {};
+
+    var makeImpl = function(test, maskPattern) {
+
+      _moduleCount = _typeNumber * 4 + 17;
+      _modules = function(moduleCount) {
+        var modules = new Array(moduleCount);
+        for (var row = 0; row < moduleCount; row += 1) {
+          modules[row] = new Array(moduleCount);
+          for (var col = 0; col < moduleCount; col += 1) {
+            modules[row][col] = null;
+          }
+        }
+        return modules;
+      }(_moduleCount);
+
+      setupPositionProbePattern(0, 0);
+      setupPositionProbePattern(_moduleCount - 7, 0);
+      setupPositionProbePattern(0, _moduleCount - 7);
+      setupPositionAdjustPattern();
+      setupTimingPattern();
+      setupTypeInfo(test, maskPattern);
+
+      if (_typeNumber >= 7) {
+        setupTypeNumber(test);
+      }
+
+      if (_dataCache == null) {
+        _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+      }
+
+      mapData(_dataCache, maskPattern);
+    };
+
+    var setupPositionProbePattern = function(row, col) {
+
+      for (var r = -1; r <= 7; r += 1) {
+
+        if (row + r <= -1 || _moduleCount <= row + r) continue;
+
+        for (var c = -1; c <= 7; c += 1) {
+
+          if (col + c <= -1 || _moduleCount <= col + c) continue;
+
+          if ( (0 <= r && r <= 6 && (c == 0 || c == 6) )
+              || (0 <= c && c <= 6 && (r == 0 || r == 6) )
+              || (2 <= r && r <= 4 && 2 <= c && c <= 4) ) {
+            _modules[row + r][col + c] = true;
+          } else {
+            _modules[row + r][col + c] = false;
+          }
+        }
+      }
+    };
+
+    var getBestMaskPattern = function() {
+
+      var minLostPoint = 0;
+      var pattern = 0;
+
+      for (var i = 0; i < 8; i += 1) {
+
+        makeImpl(true, i);
+
+        var lostPoint = QRUtil.getLostPoint(_this);
+
+        if (i == 0 || minLostPoint > lostPoint) {
+          minLostPoint = lostPoint;
+          pattern = i;
+        }
+      }
+
+      return pattern;
+    };
+
+    var setupTimingPattern = function() {
+
+      for (var r = 8; r < _moduleCount - 8; r += 1) {
+        if (_modules[r][6] != null) {
+          continue;
+        }
+        _modules[r][6] = (r % 2 == 0);
+      }
+
+      for (var c = 8; c < _moduleCount - 8; c += 1) {
+        if (_modules[6][c] != null) {
+          continue;
+        }
+        _modules[6][c] = (c % 2 == 0);
+      }
+    };
+
+    var setupPositionAdjustPattern = function() {
+
+      var pos = QRUtil.getPatternPosition(_typeNumber);
+
+      for (var i = 0; i < pos.length; i += 1) {
+
+        for (var j = 0; j < pos.length; j += 1) {
+
+          var row = pos[i];
+          var col = pos[j];
+
+          if (_modules[row][col] != null) {
+            continue;
+          }
+
+          for (var r = -2; r <= 2; r += 1) {
+
+            for (var c = -2; c <= 2; c += 1) {
+
+              if (r == -2 || r == 2 || c == -2 || c == 2
+                  || (r == 0 && c == 0) ) {
+                _modules[row + r][col + c] = true;
+              } else {
+                _modules[row + r][col + c] = false;
+              }
+            }
+          }
+        }
+      }
+    };
+
+    var setupTypeNumber = function(test) {
+
+      var bits = QRUtil.getBCHTypeNumber(_typeNumber);
+
+      for (var i = 0; i < 18; i += 1) {
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+        _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
+      }
+
+      for (var i = 0; i < 18; i += 1) {
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+        _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+      }
+    };
+
+    var setupTypeInfo = function(test, maskPattern) {
+
+      var data = (_errorCorrectionLevel << 3) | maskPattern;
+      var bits = QRUtil.getBCHTypeInfo(data);
+
+      // vertical
+      for (var i = 0; i < 15; i += 1) {
+
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+
+        if (i < 6) {
+          _modules[i][8] = mod;
+        } else if (i < 8) {
+          _modules[i + 1][8] = mod;
+        } else {
+          _modules[_moduleCount - 15 + i][8] = mod;
+        }
+      }
+
+      // horizontal
+      for (var i = 0; i < 15; i += 1) {
+
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+
+        if (i < 8) {
+          _modules[8][_moduleCount - i - 1] = mod;
+        } else if (i < 9) {
+          _modules[8][15 - i - 1 + 1] = mod;
+        } else {
+          _modules[8][15 - i - 1] = mod;
+        }
+      }
+
+      // fixed module
+      _modules[_moduleCount - 8][8] = (!test);
+    };
+
+    var mapData = function(data, maskPattern) {
+
+      var inc = -1;
+      var row = _moduleCount - 1;
+      var bitIndex = 7;
+      var byteIndex = 0;
+      var maskFunc = QRUtil.getMaskFunction(maskPattern);
+
+      for (var col = _moduleCount - 1; col > 0; col -= 2) {
+
+        if (col == 6) col -= 1;
+
+        while (true) {
+
+          for (var c = 0; c < 2; c += 1) {
+
+            if (_modules[row][col - c] == null) {
+
+              var dark = false;
+
+              if (byteIndex < data.length) {
+                dark = ( ( (data[byteIndex] >>> bitIndex) & 1) == 1);
+              }
+
+              var mask = maskFunc(row, col - c);
+
+              if (mask) {
+                dark = !dark;
+              }
+
+              _modules[row][col - c] = dark;
+              bitIndex -= 1;
+
+              if (bitIndex == -1) {
+                byteIndex += 1;
+                bitIndex = 7;
+              }
+            }
+          }
+
+          row += inc;
+
+          if (row < 0 || _moduleCount <= row) {
+            row -= inc;
+            inc = -inc;
+            break;
+          }
+        }
+      }
+    };
+
+    var createBytes = function(buffer, rsBlocks) {
+
+      var offset = 0;
+
+      var maxDcCount = 0;
+      var maxEcCount = 0;
+
+      var dcdata = new Array(rsBlocks.length);
+      var ecdata = new Array(rsBlocks.length);
+
+      for (var r = 0; r < rsBlocks.length; r += 1) {
+
+        var dcCount = rsBlocks[r].dataCount;
+        var ecCount = rsBlocks[r].totalCount - dcCount;
+
+        maxDcCount = Math.max(maxDcCount, dcCount);
+        maxEcCount = Math.max(maxEcCount, ecCount);
+
+        dcdata[r] = new Array(dcCount);
+
+        for (var i = 0; i < dcdata[r].length; i += 1) {
+          dcdata[r][i] = 0xff & buffer.getBuffer()[i + offset];
+        }
+        offset += dcCount;
+
+        var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+        var rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+
+        var modPoly = rawPoly.mod(rsPoly);
+        ecdata[r] = new Array(rsPoly.getLength() - 1);
+        for (var i = 0; i < ecdata[r].length; i += 1) {
+          var modIndex = i + modPoly.getLength() - ecdata[r].length;
+          ecdata[r][i] = (modIndex >= 0)? modPoly.getAt(modIndex) : 0;
+        }
+      }
+
+      var totalCodeCount = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        totalCodeCount += rsBlocks[i].totalCount;
+      }
+
+      var data = new Array(totalCodeCount);
+      var index = 0;
+
+      for (var i = 0; i < maxDcCount; i += 1) {
+        for (var r = 0; r < rsBlocks.length; r += 1) {
+          if (i < dcdata[r].length) {
+            data[index] = dcdata[r][i];
+            index += 1;
+          }
+        }
+      }
+
+      for (var i = 0; i < maxEcCount; i += 1) {
+        for (var r = 0; r < rsBlocks.length; r += 1) {
+          if (i < ecdata[r].length) {
+            data[index] = ecdata[r][i];
+            index += 1;
+          }
+        }
+      }
+
+      return data;
+    };
+
+    var createData = function(typeNumber, errorCorrectionLevel, dataList) {
+
+      var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectionLevel);
+
+      var buffer = qrBitBuffer();
+
+      for (var i = 0; i < dataList.length; i += 1) {
+        var data = dataList[i];
+        buffer.put(data.getMode(), 4);
+        buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
+        data.write(buffer);
+      }
+
+      // calc num max data.
+      var totalDataCount = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        totalDataCount += rsBlocks[i].dataCount;
+      }
+
+      if (buffer.getLengthInBits() > totalDataCount * 8) {
+        throw 'code length overflow. ('
+          + buffer.getLengthInBits()
+          + '>'
+          + totalDataCount * 8
+          + ')';
+      }
+
+      // end code
+      if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+        buffer.put(0, 4);
+      }
+
+      // padding
+      while (buffer.getLengthInBits() % 8 != 0) {
+        buffer.putBit(false);
+      }
+
+      // padding
+      while (true) {
+
+        if (buffer.getLengthInBits() >= totalDataCount * 8) {
+          break;
+        }
+        buffer.put(PAD0, 8);
+
+        if (buffer.getLengthInBits() >= totalDataCount * 8) {
+          break;
+        }
+        buffer.put(PAD1, 8);
+      }
+
+      return createBytes(buffer, rsBlocks);
+    };
+
+    _this.addData = function(data, mode) {
+
+      mode = mode || 'Byte';
+
+      var newData = null;
+
+      switch(mode) {
+      case 'Numeric' :
+        newData = qrNumber(data);
+        break;
+      case 'Alphanumeric' :
+        newData = qrAlphaNum(data);
+        break;
+      case 'Byte' :
+        newData = qr8BitByte(data);
+        break;
+      case 'Kanji' :
+        newData = qrKanji(data);
+        break;
+      default :
+        throw 'mode:' + mode;
+      }
+
+      _dataList.push(newData);
+      _dataCache = null;
+    };
+
+    _this.isDark = function(row, col) {
+      if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+        throw row + ',' + col;
+      }
+      return _modules[row][col];
+    };
+
+    _this.getModuleCount = function() {
+      return _moduleCount;
+    };
+
+    _this.make = function() {
+      if (_typeNumber < 1) {
+        var typeNumber = 1;
+
+        for (; typeNumber < 40; typeNumber++) {
+          var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, _errorCorrectionLevel);
+          var buffer = qrBitBuffer();
+
+          for (var i = 0; i < _dataList.length; i++) {
+            var data = _dataList[i];
+            buffer.put(data.getMode(), 4);
+            buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
+            data.write(buffer);
+          }
+
+          var totalDataCount = 0;
+          for (var i = 0; i < rsBlocks.length; i++) {
+            totalDataCount += rsBlocks[i].dataCount;
+          }
+
+          if (buffer.getLengthInBits() <= totalDataCount * 8) {
+            break;
+          }
+        }
+
+        _typeNumber = typeNumber;
+      }
+
+      makeImpl(false, getBestMaskPattern() );
+    };
+
+    _this.createTableTag = function(cellSize, margin) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var qrHtml = '';
+
+      qrHtml += '<table style="';
+      qrHtml += ' border-width: 0px; border-style: none;';
+      qrHtml += ' border-collapse: collapse;';
+      qrHtml += ' padding: 0px; margin: ' + margin + 'px;';
+      qrHtml += '">';
+      qrHtml += '<tbody>';
+
+      for (var r = 0; r < _this.getModuleCount(); r += 1) {
+
+        qrHtml += '<tr>';
+
+        for (var c = 0; c < _this.getModuleCount(); c += 1) {
+          qrHtml += '<td style="';
+          qrHtml += ' border-width: 0px; border-style: none;';
+          qrHtml += ' border-collapse: collapse;';
+          qrHtml += ' padding: 0px; margin: 0px;';
+          qrHtml += ' width: ' + cellSize + 'px;';
+          qrHtml += ' height: ' + cellSize + 'px;';
+          qrHtml += ' background-color: ';
+          qrHtml += _this.isDark(r, c)? '#000000' : '#ffffff';
+          qrHtml += ';';
+          qrHtml += '"/>';
+        }
+
+        qrHtml += '</tr>';
+      }
+
+      qrHtml += '</tbody>';
+      qrHtml += '</table>';
+
+      return qrHtml;
+    };
+
+    _this.createSvgTag = function(cellSize, margin, alt, title) {
+
+      var opts = {};
+      if (typeof arguments[0] == 'object') {
+        // Called by options.
+        opts = arguments[0];
+        // overwrite cellSize and margin.
+        cellSize = opts.cellSize;
+        margin = opts.margin;
+        alt = opts.alt;
+        title = opts.title;
+      }
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      // Compose alt property surrogate
+      alt = (typeof alt === 'string') ? {text: alt} : alt || {};
+      alt.text = alt.text || null;
+      alt.id = (alt.text) ? alt.id || 'qrcode-description' : null;
+
+      // Compose title property surrogate
+      title = (typeof title === 'string') ? {text: title} : title || {};
+      title.text = title.text || null;
+      title.id = (title.text) ? title.id || 'qrcode-title' : null;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var c, mc, r, mr, qrSvg='', rect;
+
+      rect = 'l' + cellSize + ',0 0,' + cellSize +
+        ' -' + cellSize + ',0 0,-' + cellSize + 'z ';
+
+      qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+      qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : '';
+      qrSvg += ' viewBox="0 0 ' + size + ' ' + size + '" ';
+      qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+      qrSvg += (title.text || alt.text) ? ' role="img" aria-labelledby="' +
+          escapeXml([title.id, alt.id].join(' ').trim() ) + '"' : '';
+      qrSvg += '>';
+      qrSvg += (title.text) ? '<title id="' + escapeXml(title.id) + '">' +
+          escapeXml(title.text) + '</title>' : '';
+      qrSvg += (alt.text) ? '<description id="' + escapeXml(alt.id) + '">' +
+          escapeXml(alt.text) + '</description>' : '';
+      qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+      qrSvg += '<path d="';
+
+      for (r = 0; r < _this.getModuleCount(); r += 1) {
+        mr = r * cellSize + margin;
+        for (c = 0; c < _this.getModuleCount(); c += 1) {
+          if (_this.isDark(r, c) ) {
+            mc = c*cellSize+margin;
+            qrSvg += 'M' + mc + ',' + mr + rect;
+          }
+        }
+      }
+
+      qrSvg += '" stroke="transparent" fill="black"/>';
+      qrSvg += '</svg>';
+
+      return qrSvg;
+    };
+
+    _this.createDataURL = function(cellSize, margin) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      return createDataURL(size, size, function(x, y) {
+        if (min <= x && x < max && min <= y && y < max) {
+          var c = Math.floor( (x - min) / cellSize);
+          var r = Math.floor( (y - min) / cellSize);
+          return _this.isDark(r, c)? 0 : 1;
+        } else {
+          return 1;
+        }
+      } );
+    };
+
+    _this.createImgTag = function(cellSize, margin, alt) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+
+      var img = '';
+      img += '<img';
+      img += '\\u0020src="';
+      img += _this.createDataURL(cellSize, margin);
+      img += '"';
+      img += '\\u0020width="';
+      img += size;
+      img += '"';
+      img += '\\u0020height="';
+      img += size;
+      img += '"';
+      if (alt) {
+        img += '\\u0020alt="';
+        img += escapeXml(alt);
+        img += '"';
+      }
+      img += '/>';
+
+      return img;
+    };
+
+    var escapeXml = function(s) {
+      var escaped = '';
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charAt(i);
+        switch(c) {
+        case '<': escaped += '&lt;'; break;
+        case '>': escaped += '&gt;'; break;
+        case '&': escaped += '&amp;'; break;
+        case '"': escaped += '&quot;'; break;
+        default : escaped += c; break;
+        }
+      }
+      return escaped;
+    };
+
+    var _createHalfASCII = function(margin) {
+      var cellSize = 1;
+      margin = (typeof margin == 'undefined')? cellSize * 2 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      var y, x, r1, r2, p;
+
+      var blocks = {
+        '██': '█',
+        '█ ': '▀',
+        ' █': '▄',
+        '  ': ' '
+      };
+
+      var blocksLastLineNoMargin = {
+        '██': '▀',
+        '█ ': '▀',
+        ' █': ' ',
+        '  ': ' '
+      };
+
+      var ascii = '';
+      for (y = 0; y < size; y += 2) {
+        r1 = Math.floor((y - min) / cellSize);
+        r2 = Math.floor((y + 1 - min) / cellSize);
+        for (x = 0; x < size; x += 1) {
+          p = '█';
+
+          if (min <= x && x < max && min <= y && y < max && _this.isDark(r1, Math.floor((x - min) / cellSize))) {
+            p = ' ';
+          }
+
+          if (min <= x && x < max && min <= y+1 && y+1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+            p += ' ';
+          }
+          else {
+            p += '█';
+          }
+
+          // Output 2 characters per pixel, to create full square. 1 character per pixels gives only half width of square.
+          ascii += (margin < 1 && y+1 >= max) ? blocksLastLineNoMargin[p] : blocks[p];
+        }
+
+        ascii += '\\n';
+      }
+
+      if (size % 2 && margin > 0) {
+        return ascii.substring(0, ascii.length - size - 1) + Array(size+1).join('▀');
+      }
+
+      return ascii.substring(0, ascii.length-1);
+    };
+
+    _this.createASCII = function(cellSize, margin) {
+      cellSize = cellSize || 1;
+
+      if (cellSize < 2) {
+        return _createHalfASCII(margin);
+      }
+
+      cellSize -= 1;
+      margin = (typeof margin == 'undefined')? cellSize * 2 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      var y, x, r, p;
+
+      var white = Array(cellSize+1).join('██');
+      var black = Array(cellSize+1).join('  ');
+
+      var ascii = '';
+      var line = '';
+      for (y = 0; y < size; y += 1) {
+        r = Math.floor( (y - min) / cellSize);
+        line = '';
+        for (x = 0; x < size; x += 1) {
+          p = 1;
+
+          if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+            p = 0;
+          }
+
+          // Output 2 characters per pixel, to create full square. 1 character per pixels gives only half width of square.
+          line += p ? white : black;
+        }
+
+        for (r = 0; r < cellSize; r += 1) {
+          ascii += line + '\\n';
+        }
+      }
+
+      return ascii.substring(0, ascii.length-1);
+    };
+
+    _this.renderTo2dContext = function(context, cellSize) {
+      cellSize = cellSize || 2;
+      var length = _this.getModuleCount();
+      for (var row = 0; row < length; row++) {
+        for (var col = 0; col < length; col++) {
+          context.fillStyle = _this.isDark(row, col) ? 'black' : 'white';
+          context.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
+        }
+      }
+    }
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrcode.stringToBytes
+  //---------------------------------------------------------------------
+
+  qrcode.stringToBytesFuncs = {
+    'default' : function(s) {
+      var bytes = [];
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charCodeAt(i);
+        bytes.push(c & 0xff);
+      }
+      return bytes;
+    }
+  };
+
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['default'];
+
+  //---------------------------------------------------------------------
+  // qrcode.createStringToBytes
+  //---------------------------------------------------------------------
+
+  /**
+   * @param unicodeData base64 string of byte array.
+   * [16bit Unicode],[16bit Bytes], ...
+   * @param numChars
+   */
+  qrcode.createStringToBytes = function(unicodeData, numChars) {
+
+    // create conversion map.
+
+    var unicodeMap = function() {
+
+      var bin = base64DecodeInputStream(unicodeData);
+      var read = function() {
+        var b = bin.read();
+        if (b == -1) throw 'eof';
+        return b;
+      };
+
+      var count = 0;
+      var unicodeMap = {};
+      while (true) {
+        var b0 = bin.read();
+        if (b0 == -1) break;
+        var b1 = read();
+        var b2 = read();
+        var b3 = read();
+        var k = String.fromCharCode( (b0 << 8) | b1);
+        var v = (b2 << 8) | b3;
+        unicodeMap[k] = v;
+        count += 1;
+      }
+      if (count != numChars) {
+        throw count + ' != ' + numChars;
+      }
+
+      return unicodeMap;
+    }();
+
+    var unknownChar = '?'.charCodeAt(0);
+
+    return function(s) {
+      var bytes = [];
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charCodeAt(i);
+        if (c < 128) {
+          bytes.push(c);
+        } else {
+          var b = unicodeMap[s.charAt(i)];
+          if (typeof b == 'number') {
+            if ( (b & 0xff) == b) {
+              // 1byte
+              bytes.push(b);
+            } else {
+              // 2bytes
+              bytes.push(b >>> 8);
+              bytes.push(b & 0xff);
+            }
+          } else {
+            bytes.push(unknownChar);
+          }
+        }
+      }
+      return bytes;
+    };
+  };
+
+  //---------------------------------------------------------------------
+  // QRMode
+  //---------------------------------------------------------------------
+
+  var QRMode = {
+    MODE_NUMBER :    1 << 0,
+    MODE_ALPHA_NUM : 1 << 1,
+    MODE_8BIT_BYTE : 1 << 2,
+    MODE_KANJI :     1 << 3
+  };
+
+  //---------------------------------------------------------------------
+  // QRErrorCorrectionLevel
+  //---------------------------------------------------------------------
+
+  var QRErrorCorrectionLevel = {
+    L : 1,
+    M : 0,
+    Q : 3,
+    H : 2
+  };
+
+  //---------------------------------------------------------------------
+  // QRMaskPattern
+  //---------------------------------------------------------------------
+
+  var QRMaskPattern = {
+    PATTERN000 : 0,
+    PATTERN001 : 1,
+    PATTERN010 : 2,
+    PATTERN011 : 3,
+    PATTERN100 : 4,
+    PATTERN101 : 5,
+    PATTERN110 : 6,
+    PATTERN111 : 7
+  };
+
+  //---------------------------------------------------------------------
+  // QRUtil
+  //---------------------------------------------------------------------
+
+  var QRUtil = function() {
+
+    var PATTERN_POSITION_TABLE = [
+      [],
+      [6, 18],
+      [6, 22],
+      [6, 26],
+      [6, 30],
+      [6, 34],
+      [6, 22, 38],
+      [6, 24, 42],
+      [6, 26, 46],
+      [6, 28, 50],
+      [6, 30, 54],
+      [6, 32, 58],
+      [6, 34, 62],
+      [6, 26, 46, 66],
+      [6, 26, 48, 70],
+      [6, 26, 50, 74],
+      [6, 30, 54, 78],
+      [6, 30, 56, 82],
+      [6, 30, 58, 86],
+      [6, 34, 62, 90],
+      [6, 28, 50, 72, 94],
+      [6, 26, 50, 74, 98],
+      [6, 30, 54, 78, 102],
+      [6, 28, 54, 80, 106],
+      [6, 32, 58, 84, 110],
+      [6, 30, 58, 86, 114],
+      [6, 34, 62, 90, 118],
+      [6, 26, 50, 74, 98, 122],
+      [6, 30, 54, 78, 102, 126],
+      [6, 26, 52, 78, 104, 130],
+      [6, 30, 56, 82, 108, 134],
+      [6, 34, 60, 86, 112, 138],
+      [6, 30, 58, 86, 114, 142],
+      [6, 34, 62, 90, 118, 146],
+      [6, 30, 54, 78, 102, 126, 150],
+      [6, 24, 50, 76, 102, 128, 154],
+      [6, 28, 54, 80, 106, 132, 158],
+      [6, 32, 58, 84, 110, 136, 162],
+      [6, 26, 54, 82, 110, 138, 166],
+      [6, 30, 58, 86, 114, 142, 170]
+    ];
+    var G15 = (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0);
+    var G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0);
+    var G15_MASK = (1 << 14) | (1 << 12) | (1 << 10) | (1 << 4) | (1 << 1);
+
+    var _this = {};
+
+    var getBCHDigit = function(data) {
+      var digit = 0;
+      while (data != 0) {
+        digit += 1;
+        data >>>= 1;
+      }
+      return digit;
+    };
+
+    _this.getBCHTypeInfo = function(data) {
+      var d = data << 10;
+      while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+        d ^= (G15 << (getBCHDigit(d) - getBCHDigit(G15) ) );
+      }
+      return ( (data << 10) | d) ^ G15_MASK;
+    };
+
+    _this.getBCHTypeNumber = function(data) {
+      var d = data << 12;
+      while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+        d ^= (G18 << (getBCHDigit(d) - getBCHDigit(G18) ) );
+      }
+      return (data << 12) | d;
+    };
+
+    _this.getPatternPosition = function(typeNumber) {
+      return PATTERN_POSITION_TABLE[typeNumber - 1];
+    };
+
+    _this.getMaskFunction = function(maskPattern) {
+
+      switch (maskPattern) {
+
+      case QRMaskPattern.PATTERN000 :
+        return function(i, j) { return (i + j) % 2 == 0; };
+      case QRMaskPattern.PATTERN001 :
+        return function(i, j) { return i % 2 == 0; };
+      case QRMaskPattern.PATTERN010 :
+        return function(i, j) { return j % 3 == 0; };
+      case QRMaskPattern.PATTERN011 :
+        return function(i, j) { return (i + j) % 3 == 0; };
+      case QRMaskPattern.PATTERN100 :
+        return function(i, j) { return (Math.floor(i / 2) + Math.floor(j / 3) ) % 2 == 0; };
+      case QRMaskPattern.PATTERN101 :
+        return function(i, j) { return (i * j) % 2 + (i * j) % 3 == 0; };
+      case QRMaskPattern.PATTERN110 :
+        return function(i, j) { return ( (i * j) % 2 + (i * j) % 3) % 2 == 0; };
+      case QRMaskPattern.PATTERN111 :
+        return function(i, j) { return ( (i * j) % 3 + (i + j) % 2) % 2 == 0; };
+
+      default :
+        throw 'bad maskPattern:' + maskPattern;
+      }
+    };
+
+    _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+      var a = qrPolynomial([1], 0);
+      for (var i = 0; i < errorCorrectLength; i += 1) {
+        a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0) );
+      }
+      return a;
+    };
+
+    _this.getLengthInBits = function(mode, type) {
+
+      if (1 <= type && type < 10) {
+
+        // 1 - 9
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 10;
+        case QRMode.MODE_ALPHA_NUM : return 9;
+        case QRMode.MODE_8BIT_BYTE : return 8;
+        case QRMode.MODE_KANJI     : return 8;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else if (type < 27) {
+
+        // 10 - 26
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 12;
+        case QRMode.MODE_ALPHA_NUM : return 11;
+        case QRMode.MODE_8BIT_BYTE : return 16;
+        case QRMode.MODE_KANJI     : return 10;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else if (type < 41) {
+
+        // 27 - 40
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 14;
+        case QRMode.MODE_ALPHA_NUM : return 13;
+        case QRMode.MODE_8BIT_BYTE : return 16;
+        case QRMode.MODE_KANJI     : return 12;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else {
+        throw 'type:' + type;
+      }
+    };
+
+    _this.getLostPoint = function(qrcode) {
+
+      var moduleCount = qrcode.getModuleCount();
+
+      var lostPoint = 0;
+
+      // LEVEL1
+
+      for (var row = 0; row < moduleCount; row += 1) {
+        for (var col = 0; col < moduleCount; col += 1) {
+
+          var sameCount = 0;
+          var dark = qrcode.isDark(row, col);
+
+          for (var r = -1; r <= 1; r += 1) {
+
+            if (row + r < 0 || moduleCount <= row + r) {
+              continue;
+            }
+
+            for (var c = -1; c <= 1; c += 1) {
+
+              if (col + c < 0 || moduleCount <= col + c) {
+                continue;
+              }
+
+              if (r == 0 && c == 0) {
+                continue;
+              }
+
+              if (dark == qrcode.isDark(row + r, col + c) ) {
+                sameCount += 1;
+              }
+            }
+          }
+
+          if (sameCount > 5) {
+            lostPoint += (3 + sameCount - 5);
+          }
+        }
+      };
+
+      // LEVEL2
+
+      for (var row = 0; row < moduleCount - 1; row += 1) {
+        for (var col = 0; col < moduleCount - 1; col += 1) {
+          var count = 0;
+          if (qrcode.isDark(row, col) ) count += 1;
+          if (qrcode.isDark(row + 1, col) ) count += 1;
+          if (qrcode.isDark(row, col + 1) ) count += 1;
+          if (qrcode.isDark(row + 1, col + 1) ) count += 1;
+          if (count == 0 || count == 4) {
+            lostPoint += 3;
+          }
+        }
+      }
+
+      // LEVEL3
+
+      for (var row = 0; row < moduleCount; row += 1) {
+        for (var col = 0; col < moduleCount - 6; col += 1) {
+          if (qrcode.isDark(row, col)
+              && !qrcode.isDark(row, col + 1)
+              &&  qrcode.isDark(row, col + 2)
+              &&  qrcode.isDark(row, col + 3)
+              &&  qrcode.isDark(row, col + 4)
+              && !qrcode.isDark(row, col + 5)
+              &&  qrcode.isDark(row, col + 6) ) {
+            lostPoint += 40;
+          }
+        }
+      }
+
+      for (var col = 0; col < moduleCount; col += 1) {
+        for (var row = 0; row < moduleCount - 6; row += 1) {
+          if (qrcode.isDark(row, col)
+              && !qrcode.isDark(row + 1, col)
+              &&  qrcode.isDark(row + 2, col)
+              &&  qrcode.isDark(row + 3, col)
+              &&  qrcode.isDark(row + 4, col)
+              && !qrcode.isDark(row + 5, col)
+              &&  qrcode.isDark(row + 6, col) ) {
+            lostPoint += 40;
+          }
+        }
+      }
+
+      // LEVEL4
+
+      var darkCount = 0;
+
+      for (var col = 0; col < moduleCount; col += 1) {
+        for (var row = 0; row < moduleCount; row += 1) {
+          if (qrcode.isDark(row, col) ) {
+            darkCount += 1;
+          }
+        }
+      }
+
+      var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+      lostPoint += ratio * 10;
+
+      return lostPoint;
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // QRMath
+  //---------------------------------------------------------------------
+
+  var QRMath = function() {
+
+    var EXP_TABLE = new Array(256);
+    var LOG_TABLE = new Array(256);
+
+    // initialize tables
+    for (var i = 0; i < 8; i += 1) {
+      EXP_TABLE[i] = 1 << i;
+    }
+    for (var i = 8; i < 256; i += 1) {
+      EXP_TABLE[i] = EXP_TABLE[i - 4]
+        ^ EXP_TABLE[i - 5]
+        ^ EXP_TABLE[i - 6]
+        ^ EXP_TABLE[i - 8];
+    }
+    for (var i = 0; i < 255; i += 1) {
+      LOG_TABLE[EXP_TABLE[i] ] = i;
+    }
+
+    var _this = {};
+
+    _this.glog = function(n) {
+
+      if (n < 1) {
+        throw 'glog(' + n + ')';
+      }
+
+      return LOG_TABLE[n];
+    };
+
+    _this.gexp = function(n) {
+
+      while (n < 0) {
+        n += 255;
+      }
+
+      while (n >= 256) {
+        n -= 255;
+      }
+
+      return EXP_TABLE[n];
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // qrPolynomial
+  //---------------------------------------------------------------------
+
+  function qrPolynomial(num, shift) {
+
+    if (typeof num.length == 'undefined') {
+      throw num.length + '/' + shift;
+    }
+
+    var _num = function() {
+      var offset = 0;
+      while (offset < num.length && num[offset] == 0) {
+        offset += 1;
+      }
+      var _num = new Array(num.length - offset + shift);
+      for (var i = 0; i < num.length - offset; i += 1) {
+        _num[i] = num[i + offset];
+      }
+      return _num;
+    }();
+
+    var _this = {};
+
+    _this.getAt = function(index) {
+      return _num[index];
+    };
+
+    _this.getLength = function() {
+      return _num.length;
+    };
+
+    _this.multiply = function(e) {
+
+      var num = new Array(_this.getLength() + e.getLength() - 1);
+
+      for (var i = 0; i < _this.getLength(); i += 1) {
+        for (var j = 0; j < e.getLength(); j += 1) {
+          num[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i) ) + QRMath.glog(e.getAt(j) ) );
+        }
+      }
+
+      return qrPolynomial(num, 0);
+    };
+
+    _this.mod = function(e) {
+
+      if (_this.getLength() - e.getLength() < 0) {
+        return _this;
+      }
+
+      var ratio = QRMath.glog(_this.getAt(0) ) - QRMath.glog(e.getAt(0) );
+
+      var num = new Array(_this.getLength() );
+      for (var i = 0; i < _this.getLength(); i += 1) {
+        num[i] = _this.getAt(i);
+      }
+
+      for (var i = 0; i < e.getLength(); i += 1) {
+        num[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i) ) + ratio);
+      }
+
+      // recursive call
+      return qrPolynomial(num, 0).mod(e);
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // QRRSBlock
+  //---------------------------------------------------------------------
+
+  var QRRSBlock = function() {
+
+    var RS_BLOCK_TABLE = [
+
+      // L
+      // M
+      // Q
+      // H
+
+      // 1
+      [1, 26, 19],
+      [1, 26, 16],
+      [1, 26, 13],
+      [1, 26, 9],
+
+      // 2
+      [1, 44, 34],
+      [1, 44, 28],
+      [1, 44, 22],
+      [1, 44, 16],
+
+      // 3
+      [1, 70, 55],
+      [1, 70, 44],
+      [2, 35, 17],
+      [2, 35, 13],
+
+      // 4
+      [1, 100, 80],
+      [2, 50, 32],
+      [2, 50, 24],
+      [4, 25, 9],
+
+      // 5
+      [1, 134, 108],
+      [2, 67, 43],
+      [2, 33, 15, 2, 34, 16],
+      [2, 33, 11, 2, 34, 12],
+
+      // 6
+      [2, 86, 68],
+      [4, 43, 27],
+      [4, 43, 19],
+      [4, 43, 15],
+
+      // 7
+      [2, 98, 78],
+      [4, 49, 31],
+      [2, 32, 14, 4, 33, 15],
+      [4, 39, 13, 1, 40, 14],
+
+      // 8
+      [2, 121, 97],
+      [2, 60, 38, 2, 61, 39],
+      [4, 40, 18, 2, 41, 19],
+      [4, 40, 14, 2, 41, 15],
+
+      // 9
+      [2, 146, 116],
+      [3, 58, 36, 2, 59, 37],
+      [4, 36, 16, 4, 37, 17],
+      [4, 36, 12, 4, 37, 13],
+
+      // 10
+      [2, 86, 68, 2, 87, 69],
+      [4, 69, 43, 1, 70, 44],
+      [6, 43, 19, 2, 44, 20],
+      [6, 43, 15, 2, 44, 16],
+
+      // 11
+      [4, 101, 81],
+      [1, 80, 50, 4, 81, 51],
+      [4, 50, 22, 4, 51, 23],
+      [3, 36, 12, 8, 37, 13],
+
+      // 12
+      [2, 116, 92, 2, 117, 93],
+      [6, 58, 36, 2, 59, 37],
+      [4, 46, 20, 6, 47, 21],
+      [7, 42, 14, 4, 43, 15],
+
+      // 13
+      [4, 133, 107],
+      [8, 59, 37, 1, 60, 38],
+      [8, 44, 20, 4, 45, 21],
+      [12, 33, 11, 4, 34, 12],
+
+      // 14
+      [3, 145, 115, 1, 146, 116],
+      [4, 64, 40, 5, 65, 41],
+      [11, 36, 16, 5, 37, 17],
+      [11, 36, 12, 5, 37, 13],
+
+      // 15
+      [5, 109, 87, 1, 110, 88],
+      [5, 65, 41, 5, 66, 42],
+      [5, 54, 24, 7, 55, 25],
+      [11, 36, 12, 7, 37, 13],
+
+      // 16
+      [5, 122, 98, 1, 123, 99],
+      [7, 73, 45, 3, 74, 46],
+      [15, 43, 19, 2, 44, 20],
+      [3, 45, 15, 13, 46, 16],
+
+      // 17
+      [1, 135, 107, 5, 136, 108],
+      [10, 74, 46, 1, 75, 47],
+      [1, 50, 22, 15, 51, 23],
+      [2, 42, 14, 17, 43, 15],
+
+      // 18
+      [5, 150, 120, 1, 151, 121],
+      [9, 69, 43, 4, 70, 44],
+      [17, 50, 22, 1, 51, 23],
+      [2, 42, 14, 19, 43, 15],
+
+      // 19
+      [3, 141, 113, 4, 142, 114],
+      [3, 70, 44, 11, 71, 45],
+      [17, 47, 21, 4, 48, 22],
+      [9, 39, 13, 16, 40, 14],
+
+      // 20
+      [3, 135, 107, 5, 136, 108],
+      [3, 67, 41, 13, 68, 42],
+      [15, 54, 24, 5, 55, 25],
+      [15, 43, 15, 10, 44, 16],
+
+      // 21
+      [4, 144, 116, 4, 145, 117],
+      [17, 68, 42],
+      [17, 50, 22, 6, 51, 23],
+      [19, 46, 16, 6, 47, 17],
+
+      // 22
+      [2, 139, 111, 7, 140, 112],
+      [17, 74, 46],
+      [7, 54, 24, 16, 55, 25],
+      [34, 37, 13],
+
+      // 23
+      [4, 151, 121, 5, 152, 122],
+      [4, 75, 47, 14, 76, 48],
+      [11, 54, 24, 14, 55, 25],
+      [16, 45, 15, 14, 46, 16],
+
+      // 24
+      [6, 147, 117, 4, 148, 118],
+      [6, 73, 45, 14, 74, 46],
+      [11, 54, 24, 16, 55, 25],
+      [30, 46, 16, 2, 47, 17],
+
+      // 25
+      [8, 132, 106, 4, 133, 107],
+      [8, 75, 47, 13, 76, 48],
+      [7, 54, 24, 22, 55, 25],
+      [22, 45, 15, 13, 46, 16],
+
+      // 26
+      [10, 142, 114, 2, 143, 115],
+      [19, 74, 46, 4, 75, 47],
+      [28, 50, 22, 6, 51, 23],
+      [33, 46, 16, 4, 47, 17],
+
+      // 27
+      [8, 152, 122, 4, 153, 123],
+      [22, 73, 45, 3, 74, 46],
+      [8, 53, 23, 26, 54, 24],
+      [12, 45, 15, 28, 46, 16],
+
+      // 28
+      [3, 147, 117, 10, 148, 118],
+      [3, 73, 45, 23, 74, 46],
+      [4, 54, 24, 31, 55, 25],
+      [11, 45, 15, 31, 46, 16],
+
+      // 29
+      [7, 146, 116, 7, 147, 117],
+      [21, 73, 45, 7, 74, 46],
+      [1, 53, 23, 37, 54, 24],
+      [19, 45, 15, 26, 46, 16],
+
+      // 30
+      [5, 145, 115, 10, 146, 116],
+      [19, 75, 47, 10, 76, 48],
+      [15, 54, 24, 25, 55, 25],
+      [23, 45, 15, 25, 46, 16],
+
+      // 31
+      [13, 145, 115, 3, 146, 116],
+      [2, 74, 46, 29, 75, 47],
+      [42, 54, 24, 1, 55, 25],
+      [23, 45, 15, 28, 46, 16],
+
+      // 32
+      [17, 145, 115],
+      [10, 74, 46, 23, 75, 47],
+      [10, 54, 24, 35, 55, 25],
+      [19, 45, 15, 35, 46, 16],
+
+      // 33
+      [17, 145, 115, 1, 146, 116],
+      [14, 74, 46, 21, 75, 47],
+      [29, 54, 24, 19, 55, 25],
+      [11, 45, 15, 46, 46, 16],
+
+      // 34
+      [13, 145, 115, 6, 146, 116],
+      [14, 74, 46, 23, 75, 47],
+      [44, 54, 24, 7, 55, 25],
+      [59, 46, 16, 1, 47, 17],
+
+      // 35
+      [12, 151, 121, 7, 152, 122],
+      [12, 75, 47, 26, 76, 48],
+      [39, 54, 24, 14, 55, 25],
+      [22, 45, 15, 41, 46, 16],
+
+      // 36
+      [6, 151, 121, 14, 152, 122],
+      [6, 75, 47, 34, 76, 48],
+      [46, 54, 24, 10, 55, 25],
+      [2, 45, 15, 64, 46, 16],
+
+      // 37
+      [17, 152, 122, 4, 153, 123],
+      [29, 74, 46, 14, 75, 47],
+      [49, 54, 24, 10, 55, 25],
+      [24, 45, 15, 46, 46, 16],
+
+      // 38
+      [4, 152, 122, 18, 153, 123],
+      [13, 74, 46, 32, 75, 47],
+      [48, 54, 24, 14, 55, 25],
+      [42, 45, 15, 32, 46, 16],
+
+      // 39
+      [20, 147, 117, 4, 148, 118],
+      [40, 75, 47, 7, 76, 48],
+      [43, 54, 24, 22, 55, 25],
+      [10, 45, 15, 67, 46, 16],
+
+      // 40
+      [19, 148, 118, 6, 149, 119],
+      [18, 75, 47, 31, 76, 48],
+      [34, 54, 24, 34, 55, 25],
+      [20, 45, 15, 61, 46, 16]
+    ];
+
+    var qrRSBlock = function(totalCount, dataCount) {
+      var _this = {};
+      _this.totalCount = totalCount;
+      _this.dataCount = dataCount;
+      return _this;
+    };
+
+    var _this = {};
+
+    var getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+
+      switch(errorCorrectionLevel) {
+      case QRErrorCorrectionLevel.L :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+      case QRErrorCorrectionLevel.M :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+      case QRErrorCorrectionLevel.Q :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+      case QRErrorCorrectionLevel.H :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+      default :
+        return undefined;
+      }
+    };
+
+    _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+
+      var rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+
+      if (typeof rsBlock == 'undefined') {
+        throw 'bad rs block @ typeNumber:' + typeNumber +
+            '/errorCorrectionLevel:' + errorCorrectionLevel;
+      }
+
+      var length = rsBlock.length / 3;
+
+      var list = [];
+
+      for (var i = 0; i < length; i += 1) {
+
+        var count = rsBlock[i * 3 + 0];
+        var totalCount = rsBlock[i * 3 + 1];
+        var dataCount = rsBlock[i * 3 + 2];
+
+        for (var j = 0; j < count; j += 1) {
+          list.push(qrRSBlock(totalCount, dataCount) );
+        }
+      }
+
+      return list;
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // qrBitBuffer
+  //---------------------------------------------------------------------
+
+  var qrBitBuffer = function() {
+
+    var _buffer = [];
+    var _length = 0;
+
+    var _this = {};
+
+    _this.getBuffer = function() {
+      return _buffer;
+    };
+
+    _this.getAt = function(index) {
+      var bufIndex = Math.floor(index / 8);
+      return ( (_buffer[bufIndex] >>> (7 - index % 8) ) & 1) == 1;
+    };
+
+    _this.put = function(num, length) {
+      for (var i = 0; i < length; i += 1) {
+        _this.putBit( ( (num >>> (length - i - 1) ) & 1) == 1);
+      }
+    };
+
+    _this.getLengthInBits = function() {
+      return _length;
+    };
+
+    _this.putBit = function(bit) {
+
+      var bufIndex = Math.floor(_length / 8);
+      if (_buffer.length <= bufIndex) {
+        _buffer.push(0);
+      }
+
+      if (bit) {
+        _buffer[bufIndex] |= (0x80 >>> (_length % 8) );
+      }
+
+      _length += 1;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrNumber
+  //---------------------------------------------------------------------
+
+  var qrNumber = function(data) {
+
+    var _mode = QRMode.MODE_NUMBER;
+    var _data = data;
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _data.length;
+    };
+
+    _this.write = function(buffer) {
+
+      var data = _data;
+
+      var i = 0;
+
+      while (i + 2 < data.length) {
+        buffer.put(strToNum(data.substring(i, i + 3) ), 10);
+        i += 3;
+      }
+
+      if (i < data.length) {
+        if (data.length - i == 1) {
+          buffer.put(strToNum(data.substring(i, i + 1) ), 4);
+        } else if (data.length - i == 2) {
+          buffer.put(strToNum(data.substring(i, i + 2) ), 7);
+        }
+      }
+    };
+
+    var strToNum = function(s) {
+      var num = 0;
+      for (var i = 0; i < s.length; i += 1) {
+        num = num * 10 + chatToNum(s.charAt(i) );
+      }
+      return num;
+    };
+
+    var chatToNum = function(c) {
+      if ('0' <= c && c <= '9') {
+        return c.charCodeAt(0) - '0'.charCodeAt(0);
+      }
+      throw 'illegal char :' + c;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrAlphaNum
+  //---------------------------------------------------------------------
+
+  var qrAlphaNum = function(data) {
+
+    var _mode = QRMode.MODE_ALPHA_NUM;
+    var _data = data;
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _data.length;
+    };
+
+    _this.write = function(buffer) {
+
+      var s = _data;
+
+      var i = 0;
+
+      while (i + 1 < s.length) {
+        buffer.put(
+          getCode(s.charAt(i) ) * 45 +
+          getCode(s.charAt(i + 1) ), 11);
+        i += 2;
+      }
+
+      if (i < s.length) {
+        buffer.put(getCode(s.charAt(i) ), 6);
+      }
+    };
+
+    var getCode = function(c) {
+
+      if ('0' <= c && c <= '9') {
+        return c.charCodeAt(0) - '0'.charCodeAt(0);
+      } else if ('A' <= c && c <= 'Z') {
+        return c.charCodeAt(0) - 'A'.charCodeAt(0) + 10;
+      } else {
+        switch (c) {
+        case ' ' : return 36;
+        case '$' : return 37;
+        case '%' : return 38;
+        case '*' : return 39;
+        case '+' : return 40;
+        case '-' : return 41;
+        case '.' : return 42;
+        case '/' : return 43;
+        case ':' : return 44;
+        default :
+          throw 'illegal char :' + c;
+        }
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qr8BitByte
+  //---------------------------------------------------------------------
+
+  var qr8BitByte = function(data) {
+
+    var _mode = QRMode.MODE_8BIT_BYTE;
+    var _data = data;
+    var _bytes = qrcode.stringToBytes(data);
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _bytes.length;
+    };
+
+    _this.write = function(buffer) {
+      for (var i = 0; i < _bytes.length; i += 1) {
+        buffer.put(_bytes[i], 8);
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrKanji
+  //---------------------------------------------------------------------
+
+  var qrKanji = function(data) {
+
+    var _mode = QRMode.MODE_KANJI;
+    var _data = data;
+
+    var stringToBytes = qrcode.stringToBytesFuncs['SJIS'];
+    if (!stringToBytes) {
+      throw 'sjis not supported.';
+    }
+    !function(c, code) {
+      // self test for sjis support.
+      var test = stringToBytes(c);
+      if (test.length != 2 || ( (test[0] << 8) | test[1]) != code) {
+        throw 'sjis not supported.';
+      }
+    }('\\u53cb', 0x9746);
+
+    var _bytes = stringToBytes(data);
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return ~~(_bytes.length / 2);
+    };
+
+    _this.write = function(buffer) {
+
+      var data = _bytes;
+
+      var i = 0;
+
+      while (i + 1 < data.length) {
+
+        var c = ( (0xff & data[i]) << 8) | (0xff & data[i + 1]);
+
+        if (0x8140 <= c && c <= 0x9FFC) {
+          c -= 0x8140;
+        } else if (0xE040 <= c && c <= 0xEBBF) {
+          c -= 0xC140;
+        } else {
+          throw 'illegal char at ' + (i + 1) + '/' + c;
+        }
+
+        c = ( (c >>> 8) & 0xff) * 0xC0 + (c & 0xff);
+
+        buffer.put(c, 13);
+
+        i += 2;
+      }
+
+      if (i < data.length) {
+        throw 'illegal char at ' + (i + 1);
+      }
+    };
+
+    return _this;
+  };
+
+  //=====================================================================
+  // GIF Support etc.
+  //
+
+  //---------------------------------------------------------------------
+  // byteArrayOutputStream
+  //---------------------------------------------------------------------
+
+  var byteArrayOutputStream = function() {
+
+    var _bytes = [];
+
+    var _this = {};
+
+    _this.writeByte = function(b) {
+      _bytes.push(b & 0xff);
+    };
+
+    _this.writeShort = function(i) {
+      _this.writeByte(i);
+      _this.writeByte(i >>> 8);
+    };
+
+    _this.writeBytes = function(b, off, len) {
+      off = off || 0;
+      len = len || b.length;
+      for (var i = 0; i < len; i += 1) {
+        _this.writeByte(b[i + off]);
+      }
+    };
+
+    _this.writeString = function(s) {
+      for (var i = 0; i < s.length; i += 1) {
+        _this.writeByte(s.charCodeAt(i) );
+      }
+    };
+
+    _this.toByteArray = function() {
+      return _bytes;
+    };
+
+    _this.toString = function() {
+      var s = '';
+      s += '[';
+      for (var i = 0; i < _bytes.length; i += 1) {
+        if (i > 0) {
+          s += ',';
+        }
+        s += _bytes[i];
+      }
+      s += ']';
+      return s;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // base64EncodeOutputStream
+  //---------------------------------------------------------------------
+
+  var base64EncodeOutputStream = function() {
+
+    var _buffer = 0;
+    var _buflen = 0;
+    var _length = 0;
+    var _base64 = '';
+
+    var _this = {};
+
+    var writeEncoded = function(b) {
+      _base64 += String.fromCharCode(encode(b & 0x3f) );
+    };
+
+    var encode = function(n) {
+      if (n < 0) {
+        // error.
+      } else if (n < 26) {
+        return 0x41 + n;
+      } else if (n < 52) {
+        return 0x61 + (n - 26);
+      } else if (n < 62) {
+        return 0x30 + (n - 52);
+      } else if (n == 62) {
+        return 0x2b;
+      } else if (n == 63) {
+        return 0x2f;
+      }
+      throw 'n:' + n;
+    };
+
+    _this.writeByte = function(n) {
+
+      _buffer = (_buffer << 8) | (n & 0xff);
+      _buflen += 8;
+      _length += 1;
+
+      while (_buflen >= 6) {
+        writeEncoded(_buffer >>> (_buflen - 6) );
+        _buflen -= 6;
+      }
+    };
+
+    _this.flush = function() {
+
+      if (_buflen > 0) {
+        writeEncoded(_buffer << (6 - _buflen) );
+        _buffer = 0;
+        _buflen = 0;
+      }
+
+      if (_length % 3 != 0) {
+        // padding
+        var padlen = 3 - _length % 3;
+        for (var i = 0; i < padlen; i += 1) {
+          _base64 += '=';
+        }
+      }
+    };
+
+    _this.toString = function() {
+      return _base64;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // base64DecodeInputStream
+  //---------------------------------------------------------------------
+
+  var base64DecodeInputStream = function(str) {
+
+    var _str = str;
+    var _pos = 0;
+    var _buffer = 0;
+    var _buflen = 0;
+
+    var _this = {};
+
+    _this.read = function() {
+
+      while (_buflen < 8) {
+
+        if (_pos >= _str.length) {
+          if (_buflen == 0) {
+            return -1;
+          }
+          throw 'unexpected end of file./' + _buflen;
+        }
+
+        var c = _str.charAt(_pos);
+        _pos += 1;
+
+        if (c == '=') {
+          _buflen = 0;
+          return -1;
+        } else if (c.match(/^\\s$/) ) {
+          // ignore if whitespace.
+          continue;
+        }
+
+        _buffer = (_buffer << 6) | decode(c.charCodeAt(0) );
+        _buflen += 6;
+      }
+
+      var n = (_buffer >>> (_buflen - 8) ) & 0xff;
+      _buflen -= 8;
+      return n;
+    };
+
+    var decode = function(c) {
+      if (0x41 <= c && c <= 0x5a) {
+        return c - 0x41;
+      } else if (0x61 <= c && c <= 0x7a) {
+        return c - 0x61 + 26;
+      } else if (0x30 <= c && c <= 0x39) {
+        return c - 0x30 + 52;
+      } else if (c == 0x2b) {
+        return 62;
+      } else if (c == 0x2f) {
+        return 63;
+      } else {
+        throw 'c:' + c;
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // gifImage (B/W)
+  //---------------------------------------------------------------------
+
+  var gifImage = function(width, height) {
+
+    var _width = width;
+    var _height = height;
+    var _data = new Array(width * height);
+
+    var _this = {};
+
+    _this.setPixel = function(x, y, pixel) {
+      _data[y * _width + x] = pixel;
+    };
+
+    _this.write = function(out) {
+
+      //---------------------------------
+      // GIF Signature
+
+      out.writeString('GIF87a');
+
+      //---------------------------------
+      // Screen Descriptor
+
+      out.writeShort(_width);
+      out.writeShort(_height);
+
+      out.writeByte(0x80); // 2bit
+      out.writeByte(0);
+      out.writeByte(0);
+
+      //---------------------------------
+      // Global Color Map
+
+      // black
+      out.writeByte(0x00);
+      out.writeByte(0x00);
+      out.writeByte(0x00);
+
+      // white
+      out.writeByte(0xff);
+      out.writeByte(0xff);
+      out.writeByte(0xff);
+
+      //---------------------------------
+      // Image Descriptor
+
+      out.writeString(',');
+      out.writeShort(0);
+      out.writeShort(0);
+      out.writeShort(_width);
+      out.writeShort(_height);
+      out.writeByte(0);
+
+      //---------------------------------
+      // Local Color Map
+
+      //---------------------------------
+      // Raster Data
+
+      var lzwMinCodeSize = 2;
+      var raster = getLZWRaster(lzwMinCodeSize);
+
+      out.writeByte(lzwMinCodeSize);
+
+      var offset = 0;
+
+      while (raster.length - offset > 255) {
+        out.writeByte(255);
+        out.writeBytes(raster, offset, 255);
+        offset += 255;
+      }
+
+      out.writeByte(raster.length - offset);
+      out.writeBytes(raster, offset, raster.length - offset);
+      out.writeByte(0x00);
+
+      //---------------------------------
+      // GIF Terminator
+      out.writeString(';');
+    };
+
+    var bitOutputStream = function(out) {
+
+      var _out = out;
+      var _bitLength = 0;
+      var _bitBuffer = 0;
+
+      var _this = {};
+
+      _this.write = function(data, length) {
+
+        if ( (data >>> length) != 0) {
+          throw 'length over';
+        }
+
+        while (_bitLength + length >= 8) {
+          _out.writeByte(0xff & ( (data << _bitLength) | _bitBuffer) );
+          length -= (8 - _bitLength);
+          data >>>= (8 - _bitLength);
+          _bitBuffer = 0;
+          _bitLength = 0;
+        }
+
+        _bitBuffer = (data << _bitLength) | _bitBuffer;
+        _bitLength = _bitLength + length;
+      };
+
+      _this.flush = function() {
+        if (_bitLength > 0) {
+          _out.writeByte(_bitBuffer);
+        }
+      };
+
+      return _this;
+    };
+
+    var getLZWRaster = function(lzwMinCodeSize) {
+
+      var clearCode = 1 << lzwMinCodeSize;
+      var endCode = (1 << lzwMinCodeSize) + 1;
+      var bitLength = lzwMinCodeSize + 1;
+
+      // Setup LZWTable
+      var table = lzwTable();
+
+      for (var i = 0; i < clearCode; i += 1) {
+        table.add(String.fromCharCode(i) );
+      }
+      table.add(String.fromCharCode(clearCode) );
+      table.add(String.fromCharCode(endCode) );
+
+      var byteOut = byteArrayOutputStream();
+      var bitOut = bitOutputStream(byteOut);
+
+      // clear code
+      bitOut.write(clearCode, bitLength);
+
+      var dataIndex = 0;
+
+      var s = String.fromCharCode(_data[dataIndex]);
+      dataIndex += 1;
+
+      while (dataIndex < _data.length) {
+
+        var c = String.fromCharCode(_data[dataIndex]);
+        dataIndex += 1;
+
+        if (table.contains(s + c) ) {
+
+          s = s + c;
+
+        } else {
+
+          bitOut.write(table.indexOf(s), bitLength);
+
+          if (table.size() < 0xfff) {
+
+            if (table.size() == (1 << bitLength) ) {
+              bitLength += 1;
+            }
+
+            table.add(s + c);
+          }
+
+          s = c;
+        }
+      }
+
+      bitOut.write(table.indexOf(s), bitLength);
+
+      // end code
+      bitOut.write(endCode, bitLength);
+
+      bitOut.flush();
+
+      return byteOut.toByteArray();
+    };
+
+    var lzwTable = function() {
+
+      var _map = {};
+      var _size = 0;
+
+      var _this = {};
+
+      _this.add = function(key) {
+        if (_this.contains(key) ) {
+          throw 'dup key:' + key;
+        }
+        _map[key] = _size;
+        _size += 1;
+      };
+
+      _this.size = function() {
+        return _size;
+      };
+
+      _this.indexOf = function(key) {
+        return _map[key];
+      };
+
+      _this.contains = function(key) {
+        return typeof _map[key] != 'undefined';
+      };
+
+      return _this;
+    };
+
+    return _this;
+  };
+
+  var createDataURL = function(width, height, getPixel) {
+    var gif = gifImage(width, height);
+    for (var y = 0; y < height; y += 1) {
+      for (var x = 0; x < width; x += 1) {
+        gif.setPixel(x, y, getPixel(x, y) );
+      }
+    }
+
+    var b = byteArrayOutputStream();
+    gif.write(b);
+
+    var base64 = base64EncodeOutputStream();
+    var bytes = b.toByteArray();
+    for (var i = 0; i < bytes.length; i += 1) {
+      base64.writeByte(bytes[i]);
+    }
+    base64.flush();
+
+    return 'data:image/gif;base64,' + base64;
+  };
+
+  //---------------------------------------------------------------------
+  // returns qrcode function.
+
+  return qrcode;
+}();
+
+// multibyte support
+!function() {
+
+  qrcode.stringToBytesFuncs['UTF-8'] = function(s) {
+    // http://stackoverflow.com/questions/18729405/how-to-convert-utf8-string-to-byte-array
+    function toUTF8Array(str) {
+      var utf8 = [];
+      for (var i=0; i < str.length; i++) {
+        var charcode = str.charCodeAt(i);
+        if (charcode < 0x80) utf8.push(charcode);
+        else if (charcode < 0x800) {
+          utf8.push(0xc0 | (charcode >> 6),
+              0x80 | (charcode & 0x3f));
+        }
+        else if (charcode < 0xd800 || charcode >= 0xe000) {
+          utf8.push(0xe0 | (charcode >> 12),
+              0x80 | ((charcode>>6) & 0x3f),
+              0x80 | (charcode & 0x3f));
+        }
+        // surrogate pair
+        else {
+          i++;
+          // UTF-16 encodes 0x10000-0x10FFFF by
+          // subtracting 0x10000 and splitting the
+          // 20 bits of 0x0-0xFFFFF into two halves
+          charcode = 0x10000 + (((charcode & 0x3ff)<<10)
+            | (str.charCodeAt(i) & 0x3ff));
+          utf8.push(0xf0 | (charcode >>18),
+              0x80 | ((charcode>>12) & 0x3f),
+              0x80 | ((charcode>>6) & 0x3f),
+              0x80 | (charcode & 0x3f));
+        }
+      }
+      return utf8;
+    }
+    return toUTF8Array(s);
+  };
+
+}();
+
+(function (factory) {
+  if (typeof define === 'function' && define.amd) {
+      define([], factory);
+  } else if (typeof exports === 'object') {
+      module.exports = factory();
+  }
+}(function () {
+    return qrcode;
+}));
+`;
+
+// src/lib/wrapped/share/share.ts
+init_collect();
+var KIT_SCRIPT = `${qrcode_default}
+${kit_default}`;
+var kit = null;
+function loadKit() {
+  kit ??= new Function(`${KIT_SCRIPT}
+return WrappedKit(qrcode);`)();
+  return kit;
+}
+function buildShareSource(report) {
+  const i = report.insights;
+  const values = {};
+  const put = (id, value) => {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0)
+      values[id] = value;
+  };
+  put("tokens", report.tokens.total);
+  put("models", report.tokens.modelCount);
+  put("tools", TOOLS.filter((t) => report.tokens.byTool[t] > 0).length);
+  put("peakDay", report.tokens.peakDay?.tokens);
+  put("peakAgents", i.concurrency?.peakSessions);
+  put("steps", i.autonomy?.stepsMedian);
+  put("longestRun", i.autonomy?.longestMs);
+  put("turns", i.autonomy?.turns);
+  put("sessions", report.sessions.total);
+  put("prompts", report.prompts.total);
+  put("projects", report.projectCount);
+  put("newProjects", i.moments.newProjects.length);
+  put("commits", report.code.commits);
+  put("lines", report.code.added);
+  put("deleted", report.code.deleted);
+  put("repos", report.code.repos);
+  put("days", report.activeDays);
+  put("streak", report.longestStreak?.days);
+  put("growth", i.burst?.ratio);
+  if (report.prompts.total > 0)
+    put("lateNight", report.prompts.lateNight / report.prompts.total);
+  if (report.prompts.peakHour !== null)
+    values.peakHour = report.prompts.peakHour;
+  put("cacheShare", i.cacheShare?.share);
+  const devices = report.devices ?? [];
+  if (devices.length >= 2) {
+    put("devices", devices.length);
+    put("peakDevices", report.multi?.peakDevices);
+    put("mainShare", devices[0].share);
+  }
+  const phrase = i.phrases.top[0] ?? null;
+  const v = (id) => values[id] ?? 0;
+  const scores = {
+    cluster: v("devices") >= 2 ? 4 + v("devices") : null,
+    tokens: v("tokens") >= 1e7 ? Math.log10(v("tokens")) - 6 : null,
+    conductor: v("peakAgents") >= 3 ? 1 + v("peakAgents") / 3 : null,
+    engineer: v("lines") >= 2000 ? Math.log10(v("lines")) - 2.2 : null,
+    solo: v("projects") >= 5 && v("commits") >= 30 ? 1 + v("projects") / 12 : null,
+    growth: v("growth") >= 2 ? 1 + v("growth") / 2 : null,
+    efficiency: v("steps") >= 5 && v("turns") >= 20 ? 1 + v("steps") / 6 : null,
+    fun: v("prompts") >= 50 ? (phrase && phrase.count >= 10 ? 2.4 : 1.4) + (v("lateNight") >= 0.2 ? 1 : 0) : null,
+    starter: 0.5
+  };
+  const templates = Object.entries(scores).filter((e) => e[1] !== null).sort((a, b) => b[1] - a[1]).map(([id, score]) => ({ id, score: Math.round(score * 100) / 100 }));
+  return {
+    year: report.year,
+    values,
+    phrase: phrase ? { text: phrase.text, count: phrase.count } : null,
+    projects: report.projects.filter((p) => p.name !== "~").map((p) => p.name).slice(0, 3),
+    topLang: report.code.topLanguage,
+    templates
+  };
+}
+function templateStats(source, template, max = 5) {
+  const ids = loadKit().TEMPLATES[template].stats.filter((id) => (id in source.values));
+  return ids.slice(0, max);
+}
+function shareFor(source, template, choices) {
+  const ids = (choices.stats ?? templateStats(source, template)).filter((id) => (id in source.values));
+  const data = loadKit().sanitize({
+    v: 1,
+    year: source.year,
+    lang: choices.lang,
+    template,
+    theme: choices.theme ?? "classic",
+    ratio: choices.ratio ?? "4:5",
+    nick: choices.nick ?? "",
+    title: choices.title ?? "",
+    stats: ids.map((id) => ({ id, value: source.values[id] })),
+    qr: choices.qr === true,
+    phrase: choices.showPhrase && template === "fun" && source.phrase ? source.phrase : undefined,
+    projects: choices.showProjects ? source.projects : undefined,
+    topLang: template === "engineer" ? source.topLang ?? undefined : undefined
+  });
+  if (!data)
+    throw new Error("share data rejected");
+  return data;
+}
+function recommended(source, count = 3) {
+  const ids = source.templates.map((t) => t.id);
+  const real = ids.filter((id) => id !== "starter");
+  return (real.length ? real : ["starter"]).slice(0, count);
+}
+
+// src/lib/wrapped/share/studio.ts
+var T = {
+  zh: {
+    open: "制作我的年度名片",
+    heading: "制作我的年度名片",
+    sub: "今年的你，想怎样被记住？",
+    close: "关闭",
+    template: "模板",
+    recommended: "推荐",
+    nick: "昵称或 GitHub 用户名",
+    nickPh: "可不填",
+    title: "年度称号",
+    titlePh: "留空用模板称号",
+    stats: "展示的数字（第一个最大，最多 5 个）",
+    up: "上移",
+    theme: "主题",
+    ratio: "尺寸",
+    lang: "卡片语言",
+    themes: { classic: "品牌", mono: "极简黑白", festive: "庆典" },
+    ratios: { "1:1": "1:1 朋友圈", "4:5": "4:5 默认", "9:16": "9:16 Stories" },
+    showProjects: "显示项目名",
+    showPhrase: "显示口头禅",
+    qr: "互动版：卡片上加「扫码生成你的」二维码",
+    save: "保存图片",
+    copyText: "复制分享文案",
+    phone: "在手机上分享",
+    privacy: "分享出去的只有预览里的数字和文字。项目名、口头禅默认隐藏，打开后才会出现在图片、文案和二维码里。",
+    phoneTitle: "在手机上分享",
+    phoneBody: "用手机扫码，打开这张卡片，保存图片或直接分享。无需登录，卡片内容在链接里，不经过服务器存储。",
+    phoneWarn: "拿到这个二维码或链接的人，也能看到这张卡片。",
+    copyLink: "复制链接",
+    tooLong: "这张卡片内容太多，放不进二维码。请先保存图片，再发到手机。",
+    min: "至少保留一个数字"
+  },
+  en: {
+    open: "Make my card",
+    heading: "Make my card",
+    sub: "How do you want this year to be remembered?",
+    close: "Close",
+    template: "Template",
+    recommended: "Recommended",
+    nick: "Nickname or GitHub username",
+    nickPh: "Optional",
+    title: "Title",
+    titlePh: "Leave empty for the template's",
+    stats: "Figures (the first is the big one, up to 5)",
+    up: "Move up",
+    theme: "Theme",
+    ratio: "Size",
+    lang: "Card language",
+    themes: { classic: "Brand", mono: "Minimal", festive: "Party" },
+    ratios: { "1:1": "1:1 square", "4:5": "4:5 default", "9:16": "9:16 Stories" },
+    showProjects: "Show project names",
+    showPhrase: "Show my catchphrase",
+    qr: "Interactive: add a “make yours” QR code to the card",
+    save: "Save image",
+    copyText: "Copy share text",
+    phone: "Share from my phone",
+    privacy: "Only the figures and words in the preview are shared. Project names and your catchphrase stay hidden until you turn them on.",
+    phoneTitle: "Share from your phone",
+    phoneBody: "Scan with your phone to open this card, then save it or share it. No sign-in; the card lives in the link, nothing is stored on a server.",
+    phoneWarn: "Anyone with this QR code or link can see this card.",
+    copyLink: "Copy link",
+    tooLong: "This card holds too much for a QR code. Save the image and send that to your phone instead.",
+    min: "Keep at least one figure"
+  }
+};
+var STUDIO_CSS = `
+.studio { position: fixed; inset: 0; z-index: 20; background: rgba(5,6,10,.97); display: none; overflow-y: auto; }
+.studio.open { display: block; }
+.studio .wrap { max-width: 1180px; margin: 0 auto; padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 22px; align-items: start; }
+.studio header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.studio header h2 { margin: 0; font-size: 22px; } .studio header p { margin: 2px 0 0; color: rgba(255,255,255,.6); }
+.studio .preview { position: sticky; top: 12px; display: flex; justify-content: center; }
+.studio .preview svg { width: 100%; height: auto; max-height: calc(100vh - 120px); border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.studio .panel { display: flex; flex-direction: column; gap: 14px; }
+.studio fieldset { border: 1px solid rgba(255,255,255,.14); border-radius: 12px; padding: 10px 12px; margin: 0; }
+.studio legend { color: rgba(255,255,255,.65); font-size: 12px; padding: 0 4px; }
+.studio .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.studio .chips button { padding: 6px 12px; font-size: 13px; }
+.studio .chips button.on { background: #fff; color: #05060a; font-weight: 700; }
+.studio .chips button .star { color: #f59e0b; margin-left: 4px; }
+.studio input[type=text] { width: 100%; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.2); color: #fff; border-radius: 8px; padding: 8px 10px; font: inherit; }
+#stStats { max-height: 300px; overflow-y: auto; }
+.studio .stat { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; }
+.studio .stat .v { margin-left: auto; color: rgba(255,255,255,.6); font-variant-numeric: tabular-nums; }
+.studio .stat button { padding: 2px 8px; font-size: 12px; }
+.studio .row { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.studio .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.studio .privacy { font-size: 12px; color: rgba(255,255,255,.55); }
+.studio .qrbox { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.studio .qrbox svg { width: min(70vw, 280px); height: auto; }
+@media (max-width: 860px) { .studio .wrap { grid-template-columns: 1fr; } .studio .preview { position: static; } .studio .preview svg { max-height: 70vh; width: auto; max-width: 100%; } }
+`;
+function studioMarkup(lang) {
+  const t = T[lang];
+  return `<div class="studio" id="studio" role="dialog" aria-modal="true" aria-label="${t.heading}">
+  <div class="wrap">
+    <header><div><h2>${t.heading}</h2><p>${t.sub}</p></div><button id="studioClose">${t.close}</button></header>
+    <div class="preview" id="studioPreview"></div>
+    <div class="panel">
+      <fieldset><legend>${t.template}</legend><div class="chips" id="stTemplates"></div></fieldset>
+      <fieldset><legend>${t.nick} · ${t.title}</legend><div class="row">
+        <input type="text" id="stNick" maxlength="24" placeholder="${t.nick}（${t.nickPh}）">
+        <input type="text" id="stTitle" maxlength="16" placeholder="${t.title}：${t.titlePh}">
+      </div></fieldset>
+      <fieldset><legend>${t.stats}</legend><div id="stStats"></div></fieldset>
+      <fieldset><legend>${t.theme} · ${t.ratio} · ${t.lang}</legend><div class="row">
+        <div class="chips" id="stThemes"></div><div class="chips" id="stRatios"></div><div class="chips" id="stLangs"></div>
+      </div></fieldset>
+      <fieldset><div class="row">
+        <label><input type="checkbox" id="stProjects"> ${t.showProjects}</label>
+        <label id="stPhraseRow"><input type="checkbox" id="stPhrase"> ${t.showPhrase}</label>
+        <label><input type="checkbox" id="stQr"> ${t.qr}</label>
+      </div></fieldset>
+      <div class="actions"><button class="primary" id="stSave">${t.save}</button><button id="stCopy">${t.copyText}</button><button id="stPhone">${t.phone}</button></div>
+      <div class="privacy">${t.privacy}</div>
+    </div>
+  </div>
+</div>
+<dialog id="phoneDialog"><div class="qrbox"><h3 style="margin:0">${t.phoneTitle}</h3><div id="phoneQr"></div><p id="phoneBody" style="margin:0">${t.phoneBody}</p><p style="margin:0;color:#fbbf24">${t.phoneWarn}</p><div class="actions"><button id="phoneCopy">${t.copyLink}</button><button id="phoneClose">${t.close}</button></div></div></dialog>`;
+}
+function studioScript(source, lang) {
+  const t = T[lang];
+  const defaults = Object.fromEntries(source.templates.map((tpl) => [tpl.id, templateStats(source, tpl.id)]));
+  const json = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
+  return `${KIT_SCRIPT}
+(() => {
+  const K = WrappedKit(qrcode);
+  const { copy, toast, download } = window.__wrappedUi;
+  const SRC = ${json(source)};
+  const DEFAULTS = ${json(defaults)};
+  const REC = ${json(recommended(source))};
+  const T = ${json(t)};
+  const $ = (id) => document.getElementById(id);
+  const state = { template: REC[0], stats: DEFAULTS[REC[0]].slice(), lang: ${json(lang)}, theme: "classic", ratio: "4:5", nick: "", title: "", projects: false, phrase: false, qr: false };
+  const data = () => K.sanitize({
+    v: 1, year: SRC.year, lang: state.lang, template: state.template, theme: state.theme, ratio: state.ratio,
+    nick: state.nick, title: state.title, qr: state.qr,
+    stats: state.stats.filter((id) => id in SRC.values).map((id) => ({ id, value: SRC.values[id] })),
+    phrase: state.phrase && state.template === "fun" && SRC.phrase ? SRC.phrase : undefined,
+    projects: state.projects ? SRC.projects : undefined,
+    topLang: state.template === "engineer" && SRC.topLang ? SRC.topLang : undefined,
+  });
+  const chips = (el, items, current, pick) => {
+    el.replaceChildren(...items.map(([value, label, star]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      if (star) { const s = document.createElement("span"); s.className = "star"; s.textContent = "★"; s.title = T.recommended; b.append(s); }
+      b.className = value === current ? "on" : "";
+      b.onclick = () => pick(value);
+      return b;
+    }));
+  };
+  const statRows = () => {
+    const others = Object.keys(SRC.values).filter((id) => !state.stats.includes(id) && K.STATS[id]);
+    const box = $("stStats");
+    box.replaceChildren(...[...state.stats, ...others].map((id) => {
+      const row = document.createElement("label");
+      row.className = "stat";
+      const on = state.stats.includes(id);
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = on;
+      box.disabled = !on && state.stats.length >= 5;
+      box.onchange = () => {
+        if (box.checked) state.stats.push(id);
+        else if (state.stats.length > 1) state.stats = state.stats.filter((s) => s !== id);
+        else { box.checked = true; toast(T.min); }
+        update();
+      };
+      const name = document.createElement("span");
+      name.textContent = K.STATS[id][state.lang];
+      const value = document.createElement("span");
+      value.className = "v";
+      value.textContent = K.format(id, SRC.values[id], state.lang);
+      row.append(box, name, value);
+      const i = state.stats.indexOf(id);
+      if (i > 0) {
+        const up = document.createElement("button");
+        up.type = "button"; up.textContent = "↑"; up.title = T.up;
+        up.onclick = (e) => { e.preventDefault(); state.stats.splice(i - 1, 0, state.stats.splice(i, 1)[0]); update(); };
+        row.append(up);
+      }
+      return row;
+    }));
+  };
+  const update = () => {
+    chips($("stTemplates"), SRC.templates.map((tpl) => [tpl.id, K.TEMPLATES[tpl.id].name[state.lang], REC.includes(tpl.id)]), state.template, (id) => {
+      state.template = id; state.stats = DEFAULTS[id].slice(); update();
+    });
+    chips($("stThemes"), K.THEMES.map((id) => [id, T.themes[id]]), state.theme, (id) => { state.theme = id; update(); });
+    chips($("stRatios"), K.RATIOS.map((id) => [id, T.ratios[id]]), state.ratio, (id) => { state.ratio = id; update(); });
+    chips($("stLangs"), [["zh", "中文"], ["en", "English"], ["ja", "日本語"]], state.lang, (id) => { state.lang = id; update(); });
+    $("stPhraseRow").style.display = state.template === "fun" && SRC.phrase ? "" : "none";
+    $("stProjects").parentElement.style.display = SRC.projects.length ? "" : "none";
+    statRows();
+    $("studioPreview").innerHTML = K.render(data());
+  };
+  $("stNick").oninput = (e) => { state.nick = e.target.value; update(); };
+  $("stTitle").oninput = (e) => { state.title = e.target.value; update(); };
+  $("stProjects").onchange = (e) => { state.projects = e.target.checked; update(); };
+  $("stPhrase").onchange = (e) => { state.phrase = e.target.checked; update(); };
+  $("stQr").onchange = (e) => { state.qr = e.target.checked; update(); };
+  const open = () => { $("studio").classList.add("open"); update(); };
+  for (const id of ["openStudio", "openStudioEnd"]) { const el = $(id); if (el) el.onclick = open; }
+  $("studioClose").onclick = () => $("studio").classList.remove("open");
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("studio").classList.remove("open"); }, true);
+  $("stSave").onclick = async () => {
+    const d = data();
+    const [w, h] = K.size(d);
+    download(await K.toPng(K.render(d), w, h), K.fileName(d));
+  };
+  $("stCopy").onclick = () => copy(K.shareText(data()));
+  $("stPhone").onclick = () => {
+    const url = K.shareUrl(data());
+    $("phoneQr").innerHTML = url ? K.qrImage(url, 280) : "";
+    $("phoneBody").textContent = url ? T.phoneBody : T.tooLong;
+    $("phoneCopy").style.display = url ? "" : "none";
+    $("phoneCopy").onclick = () => copy(url);
+    $("phoneDialog").showModal();
+  };
+  $("phoneClose").onclick = () => $("phoneDialog").close();
+  window.__wrappedStudio = { data, render: () => K.render(data()), state, update, kit: K };
+})();`;
+}
+
 // src/lib/wrapped/cards.ts
 var W = 1080;
 var H = 1350;
@@ -25588,7 +29769,10 @@ function wrapText(text, maxEm) {
     lines.push(line.trimEnd());
   return lines;
 }
+var drawAnon = false;
 function text(x, y, content, attrs, anon) {
+  if (anon && drawAnon)
+    return `<text x="${x}" y="${y}" ${attrs}>${esc(anon)}</text>`;
   const anonAttr = anon ? ` data-anon="${esc(anon)}"` : "";
   return `<text x="${x}" y="${y}" ${attrs}${anonAttr}>${esc(content)}</text>`;
 }
@@ -25760,7 +29944,15 @@ function footer(year, accent) {
     text(PAD + 24, chipY + 36, WRAPPED_COMMAND, `font-size="28" font-weight="600" fill="#fff" font-family="${MONO}"`)
   ].join("");
 }
-function renderCardSvg(card, index, total, lang, year) {
+function renderCardSvg(card, index, total, lang, year, options = {}) {
+  drawAnon = options.anon === true;
+  try {
+    return drawCard(card, index, total, lang, year);
+  } finally {
+    drawAnon = false;
+  }
+}
+function drawCard(card, index, total, lang, year) {
   const parts = [];
   const gradient = `g${index}`;
   parts.push(`<defs><linearGradient id="${gradient}" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="${card.colors[0]}"/><stop offset="1" stop-color="${card.colors[1]}"/></linearGradient></defs>`, `<rect width="100%" height="100%" fill="url(#${gradient})"/>`, `<circle cx="${W - 60}" cy="140" r="260" fill="${card.accent}" fill-opacity="0.08"/>`, `<circle cx="60" cy="${H - 120}" r="200" fill="${card.accent}" fill-opacity="0.06"/>`, text(PAD, 100, card.kicker, `font-size="28" font-weight="700" letter-spacing="5" fill="${card.accent}"`), text(W - PAD, 100, `${index + 1} / ${total}`, `font-size="28" text-anchor="end" fill="#fff" fill-opacity="0.6"`));
@@ -25774,12 +29966,17 @@ function renderCardSvg(card, index, total, lang, year) {
   }
   const isPersona = card.viz?.kind === "persona";
   const headlineSize = card.id === "cover" ? 50 : isPersona ? 54 : lang === "zh" ? 74 : 70;
-  const lines = wrapText(card.headline, (W - 2 * PAD) / headlineSize / 1.08);
+  const maxEm = (W - 2 * PAD) / headlineSize / 1.08;
   const lineH = Math.round(headlineSize * 1.24);
-  lines.forEach((line, i) => {
-    parts.push(`<g class="a" style="--d:${1 + i * 0.4}">`, text(PAD, y + headlineSize, line, `font-size="${headlineSize}" font-weight="${card.id === "cover" ? 500 : 800}" fill="#fff"${card.id === "cover" ? ` fill-opacity="0.88"` : ""}`), "</g>");
-    y += lineH;
-  });
+  const drawHeadline = (headline, top) => wrapText(headline, maxEm).map((line, i) => `<g class="a" style="--d:${1 + i * 0.4}">${text(PAD, top + i * lineH + headlineSize, line, `font-size="${headlineSize}" font-weight="${card.id === "cover" ? 500 : 800}" fill="#fff"${card.id === "cover" ? ` fill-opacity="0.88"` : ""}`)}</g>`).join("");
+  const lineCount = Math.max(wrapText(card.headline, maxEm).length, card.headlineAnon ? wrapText(card.headlineAnon, maxEm).length : 0);
+  if (card.headlineAnon && drawAnon)
+    parts.push(drawHeadline(card.headlineAnon, y));
+  else if (card.headlineAnon) {
+    parts.push(`<g data-headline="real">${drawHeadline(card.headline, y)}</g>`, `<g data-headline="anon" display="none">${drawHeadline(card.headlineAnon, y)}</g>`);
+  } else
+    parts.push(drawHeadline(card.headline, y));
+  y += lineCount * lineH;
   const note = card.note ? wrapText(card.note, (W - 2 * PAD) / 24).slice(0, 2) : [];
   const noteLast = FOOTER_TOP - 28;
   note.forEach((line, i) => parts.push(text(PAD, noteLast - (note.length - 1 - i) * 32, line, `font-size="24" fill="#fff" fill-opacity="0.55"`)));
@@ -25794,7 +29991,7 @@ function renderCardSvg(card, index, total, lang, year) {
   if (card.viz)
     parts.push(drawViz(card.viz, { x: PAD, y: vizTop, w: W - 2 * PAD, h: Math.max(160, vizBottom - vizTop) }, card.accent));
   parts.push(footer(year, card.accent));
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family='${FONT}' role="img" aria-label="${esc(card.headline)}">${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family='${FONT}' role="img" aria-label="${esc(card.headlineAnon ?? card.headline)}">${parts.join("")}</svg>`;
 }
 function listDemo(zh) {
   const rows = [
@@ -25838,7 +30035,8 @@ function renderHtml(report, lang) {
     install: "查看安装方式",
     star: "Star on GitHub",
     demo: "示例数据，不是你的账号",
-    local: "本地生成 · 无需注册 · 不上传任何编程记录"
+    local: "本地生成 · 无需注册 · 不上传任何编程记录",
+    studio: "制作我的年度名片"
   } : {
     prev: "Back",
     next: "Next",
@@ -25858,7 +30056,8 @@ function renderHtml(report, lang) {
     install: "How to install",
     star: "Star on GitHub",
     demo: "Example data, not your accounts",
-    local: "Made on your machine · no sign-up · nothing uploaded"
+    local: "Made on your machine · no sign-up · nothing uploaded",
+    studio: "Make my card"
   };
   const stem = fileStem(report.year);
   return `<!DOCTYPE html>
@@ -25907,6 +30106,7 @@ label.toggle input { margin-right: 6px; vertical-align: -1px; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #fff; color: #05060a; padding: 8px 18px; border-radius: 999px; font-weight: 700; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.show { opacity: 1; }
 dialog { background: #11131c; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 14px; width: min(92vw, 520px); }
+${STUDIO_CSS}
 dialog textarea { width: 100%; height: 220px; background: #05060a; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 10px; font: 13px/1.5 ${FONT}; }
 </style>
 </head>
@@ -25931,13 +30131,14 @@ ${figures}
       <h3>${esc(t.shareTitle)}</h3>
       <div class="cmdline"><code>${esc(WRAPPED_COMMAND)}</code><button id="copyCmd">${esc(t.copyCmd)}</button></div>
       <div class="small">${esc(t.cmdHint)} · ${esc(t.local)}</div>
-      <div class="links"><button id="copyShareEnd" class="primary">${esc(t.copyShare)}</button><button id="saveAllEnd">${esc(t.saveAll)}</button></div>
+      <div class="links"><button id="openStudioEnd" class="primary">${esc(t.studio)}</button><button id="copyShareEnd">${esc(t.copyShare)}</button><button id="saveAllEnd">${esc(t.saveAll)}</button></div>
     </div>
   </section>
   </div>
   <div class="controls">
     <button id="prev">${t.prev}</button>
-    <button id="save" class="primary">${t.save}</button>
+    <button id="openStudio" class="primary">${t.studio}</button>
+    <button id="save">${t.save}</button>
     <button id="saveAll">${t.saveAll}</button>
     <button id="copyShare">${t.copyShare}</button>
     <label class="toggle"><input type="checkbox" id="anon">${t.anon}</label>
@@ -25947,6 +30148,7 @@ ${figures}
   ${notes.length ? `<div class="notes">${notes.map(esc).join(" ")}</div>` : ""}
 </div>
 <div class="toast" id="toast"></div>
+${studioMarkup(lang)}
 <dialog id="manual"><p>${esc(t.copyFailed)}</p><textarea id="manualText" readonly></textarea><p><button id="closeManual">${esc(t.close)}</button></p></dialog>
 <script>
 (() => {
@@ -25971,14 +30173,15 @@ ${figures}
   document.getElementById("prev").onclick = () => show(current - 1);
   document.getElementById("next").onclick = () => show(current + 1);
   document.addEventListener("keydown", (e) => {
-    if (document.getElementById("manual").open) return;
+    if (document.getElementById("manual").open || document.getElementById("studio").classList.contains("open")) return;
+    if (e.target.closest && e.target.closest("input, textarea")) return;
     if (e.key === "ArrowRight" || e.key === " ") show(current + 1);
     if (e.key === "ArrowLeft") show(current - 1);
   });
   let touchX = null;
   document.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; });
   document.addEventListener("touchend", (e) => {
-    if (touchX === null) return;
+    if (touchX === null || document.getElementById("studio").classList.contains("open")) return;
     const dx = e.changedTouches[0].clientX - touchX;
     if (Math.abs(dx) > 40) show(current + (dx < 0 ? 1 : -1));
     touchX = null;
@@ -25987,6 +30190,10 @@ ${figures}
     for (const node of document.querySelectorAll("[data-anon]")) {
       if (!node.dataset.real) node.dataset.real = node.textContent;
       node.textContent = e.target.checked ? node.dataset.anon : node.dataset.real;
+    }
+    for (const g of document.querySelectorAll("[data-headline]")) {
+      const show = (g.dataset.headline === "anon") === e.target.checked;
+      if (show) g.removeAttribute("display"); else g.setAttribute("display", "none");
     }
   });
   const toast = (message) => {
@@ -26050,7 +30257,11 @@ ${figures}
   };
   document.getElementById("saveAll").onclick = saveAll;
   document.getElementById("saveAllEnd").onclick = saveAll;
+  window.__wrappedUi = { copy, toast, download };
 })();
+</script>
+<script>
+${studioScript(buildShareSource(report), lang)}
 </script>
 </body>
 </html>
@@ -26076,16 +30287,153 @@ function renderTerminal(report, lang) {
 }
 
 // src/commands/wrapped.ts
-var WRAPPED_USAGE = "wrapped [--year <yyyy>] [--scan <dir>] [--lang zh|en] [--out <file.html>] [--no-open] [--json]";
+init_devices();
+init_remote();
+
+// src/lib/wrapped/png.ts
+import { spawn as spawn13 } from "child_process";
+import { existsSync as existsSync3 } from "fs";
+import { mkdtemp as mkdtemp3, readFile as readFile22, rm as rm16, writeFile as writeFile14 } from "fs/promises";
+import { tmpdir as tmpdir5 } from "os";
+import { delimiter, join as join33 } from "path";
+import { pathToFileURL as pathToFileURL2 } from "url";
+function onPath(names, env) {
+  const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
+  const exts = process.platform === "win32" ? ["", ".exe", ".cmd"] : [""];
+  for (const name of names) {
+    for (const dir of dirs) {
+      for (const ext of exts) {
+        const candidate = join33(dir, name + ext);
+        if (existsSync3(candidate))
+          return candidate;
+      }
+    }
+  }
+  return null;
+}
+function browserCandidates(env = process.env, platform = process.platform) {
+  if (platform === "darwin") {
+    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join33(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
+  }
+  if (platform === "win32") {
+    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((r) => !!r);
+    return roots.flatMap((root) => [
+      join33(root, "Google", "Chrome", "Application", "chrome.exe"),
+      join33(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+      join33(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+    ]);
+  }
+  return [];
+}
+function findRenderer(env = process.env) {
+  const override = env.CLAUDEX_WRAPPED_BROWSER?.trim() || env.CHROME_PATH?.trim();
+  if (override === "none")
+    return null;
+  if (override && existsSync3(override))
+    return { kind: "browser", path: override };
+  const known = browserCandidates(env).find((path) => existsSync3(path));
+  if (known)
+    return { kind: "browser", path: known };
+  const onPathBrowser = onPath(["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "msedge", "brave-browser"], env);
+  if (onPathBrowser)
+    return { kind: "browser", path: onPathBrowser };
+  const rsvg = onPath(["rsvg-convert"], env);
+  return rsvg ? { kind: "rsvg", path: rsvg } : null;
+}
+function run3(cmd, args, timeoutMs) {
+  return new Promise((resolve) => {
+    const child = spawn13(cmd, args, { stdio: "ignore", windowsHide: true });
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
+  });
+}
+function isPng(bytes, width, height) {
+  return !!bytes && bytes.length > 24 && bytes.subarray(1, 4).toString() === "PNG" && bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height;
+}
+async function renderPngs(jobs, renderer) {
+  const work = await mkdtemp3(join33(tmpdir5(), "claudex-wrapped-png-"));
+  try {
+    const results = [];
+    for (const [index, job] of jobs.entries()) {
+      await rm16(job.out, { force: true });
+      const svgFile = join33(work, `card-${index}.svg`);
+      await writeFile14(svgFile, job.svg);
+      if (renderer.kind === "rsvg") {
+        await run3(renderer.path, ["-w", String(job.width), "-h", String(job.height), "-o", job.out, svgFile], 60000);
+      } else {
+        const page = join33(work, `card-${index}.html`);
+        await writeFile14(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
+        await run3(renderer.path, [
+          "--headless=new",
+          "--disable-gpu",
+          "--hide-scrollbars",
+          "--mute-audio",
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--disable-extensions",
+          "--disable-background-networking",
+          "--disable-component-update",
+          "--disable-sync",
+          "--force-device-scale-factor=1",
+          `--user-data-dir=${join33(work, `profile-${index}`)}`,
+          `--window-size=${job.width},${job.height}`,
+          `--screenshot=${job.out}`,
+          pathToFileURL2(page).href
+        ], 90000);
+      }
+      results.push(isPng(await readFile22(job.out).catch(() => null), job.width, job.height));
+    }
+    return results;
+  } finally {
+    await rm16(work, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  }
+}
+
+// src/commands/wrapped.ts
+var WRAPPED_USAGE = "wrapped [--year <yyyy>] [--lang zh|en|ja] [--png [dir]] [--export <file>] [--import <file>] [--host <name>] [--multi] [--serve] [--no-open] [--json]";
+var TEMPLATES = ["tokens", "conductor", "solo", "engineer", "growth", "efficiency", "fun", "cluster", "starter"];
 function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
-  const options = { year: now.getFullYear(), open: true, json: false, scan: [], lang };
+  const options = {
+    year: now.getFullYear(),
+    open: true,
+    json: false,
+    scan: [],
+    lang,
+    shareLang: lang,
+    all: false,
+    theme: "classic",
+    ratio: "4:5",
+    nick: "",
+    qr: false,
+    showProjects: false,
+    showPhrase: false,
+    imports: [],
+    hosts: [],
+    multi: false,
+    serve: false,
+    serveMinutes: 30
+  };
+  let isPrivate = false;
   for (let i = 0;i < args.length; i++) {
     const arg = args[i];
     const value = () => {
       const next = args[++i];
-      if (!next || next.startsWith("-"))
+      if (!next || next.startsWith("-") && next !== "-")
         throw new Error(`${arg} needs a value.`);
       return next;
+    };
+    const oneOf = (allowed) => {
+      const v = value();
+      if (!allowed.includes(v))
+        throw new Error(`${arg} needs one of: ${allowed.join(", ")}.`);
+      return v;
     };
     if (arg === "--no-open")
       options.open = false;
@@ -26102,12 +30450,57 @@ function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
     else if (arg === "--scan")
       options.scan.push(resolve4(value()));
     else if (arg === "--lang") {
-      const lang = value();
-      if (lang !== "zh" && lang !== "en")
-        throw new Error("--lang needs zh or en.");
-      options.lang = lang;
+      const picked = oneOf(["zh", "en", "ja"]);
+      options.shareLang = picked;
+      options.lang = picked === "ja" ? "en" : picked;
+    } else if (arg === "--png") {
+      const next = args[i + 1];
+      options.png = next && !next.startsWith("-") ? resolve4(args[++i]) : "";
+    } else if (arg === "--all")
+      options.all = true;
+    else if (arg === "--template")
+      options.template = oneOf(TEMPLATES);
+    else if (arg === "--theme")
+      options.theme = oneOf(["classic", "mono", "festive"]);
+    else if (arg === "--ratio")
+      options.ratio = oneOf(["1:1", "4:5", "9:16"]);
+    else if (arg === "--nick")
+      options.nick = value();
+    else if (arg === "--qr")
+      options.qr = true;
+    else if (arg === "--show-projects")
+      options.showProjects = true;
+    else if (arg === "--show-phrase")
+      options.showPhrase = true;
+    else if (arg === "--private")
+      isPrivate = true;
+    else if (arg === "--export")
+      options.exportTo = value() === "-" ? "-" : resolve4(args[i]);
+    else if (arg === "--import")
+      options.imports.push(resolve4(value()));
+    else if (arg === "--host") {
+      const host = value();
+      if (!HOST_PATTERN.test(host))
+        throw new Error(`--host needs a host name, not ${JSON.stringify(host)}.`);
+      options.hosts.push(host);
+    } else if (arg === "--multi")
+      options.multi = true;
+    else if (arg === "--serve")
+      options.serve = true;
+    else if (arg === "--serve-minutes") {
+      const minutes = Number(value());
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240)
+        throw new Error("--serve-minutes needs 1–240.");
+      options.serveMinutes = minutes;
     } else
       throw new Error(`Unknown option: ${arg}`);
+  }
+  if (isPrivate) {
+    options.showProjects = false;
+    options.showPhrase = false;
+  }
+  if (options.exportTo && (options.png !== undefined || options.serve || options.json)) {
+    throw new Error("--export only writes the export file; run the report separately.");
   }
   return options;
 }
@@ -26118,9 +30511,11 @@ async function findRepos(root, depth = 3) {
     return [root];
   if (depth === 0)
     return [];
-  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join32(root, e.name), depth - 1)));
+  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join34(root, e.name), depth - 1)));
   return nested.flat();
 }
+var say = (line = "") => process.stderr.write(`${line}
+`);
 async function wrapped(args = [], entry = "installed") {
   let options;
   try {
@@ -26146,29 +30541,96 @@ async function wrapped(args = [], entry = "installed") {
   const progress = (message) => process.stderr.write(source_default.dim(`  ${message}…
 `));
   const extraDirs = (await Promise.all(options.scan.map((dir) => findRepos(dir)))).flat();
-  const data = await collectWrappedData(options.year, { progress, extraDirs });
+  let data = await collectWrappedData(options.year, { progress, extraDirs });
+  const here = localDevice();
+  if (options.exportTo) {
+    await writeExport(options.exportTo, exportData(data, here));
+    if (options.exportTo !== "-") {
+      say();
+      say(`  ${source_default.green("✓")} ${zh ? "已导出本机数据：" : "Exported this machine's data to "}${source_default.cyan(options.exportTo)}`);
+      say(source_default.dim(zh ? "    只含数字、时间和项目名，不含对话、代码、路径和账号。把它拷到主力电脑上，用 --import 合并。" : "    Figures, times and project names only: no conversations, code, paths or accounts. Copy it to your main machine and add it with --import."));
+      say();
+    }
+    return;
+  }
+  const imports = [];
+  for (const file of options.imports) {
+    try {
+      imports.push(await readExport(file));
+    } catch (err) {
+      say(`  ${source_default.yellow("!")} ${file}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  const hosts = [...options.hosts];
+  if (options.multi)
+    hosts.push(...(await chooseHosts(zh)).filter((h) => !hosts.includes(h)));
+  if (hosts.length) {
+    const plan = await remotePlan(options.year, package_default.version);
+    const results = await Promise.all(hosts.map(async (host) => {
+      progress(zh ? `正在读取 ${host}` : `Reading ${host}`);
+      try {
+        return { host, file: await collectRemote(host, plan) };
+      } catch (err) {
+        return { host, error: err instanceof Error ? err.message : String(err) };
+      }
+    }));
+    for (const r of results) {
+      if ("file" in r && r.file)
+        imports.push(r.file);
+      else
+        say(`  ${source_default.yellow("!")} ${r.host}: ${"error" in r ? r.error : ""}${source_default.dim(zh ? `（可在那台电脑上运行 ${WRAPPED_COMMAND} --export <文件>，再用 --import 合并）` : ` (on that machine run ${WRAPPED_COMMAND} --export <file>, then --import it here)`)}`);
+    }
+  }
+  if (imports.length) {
+    const merged = mergeData(data, here, imports);
+    data = merged.data;
+    for (const s of merged.skipped) {
+      const why = { "this-machine": zh ? "是本机自己的导出" : "is this machine's own export", "same-device": zh ? "这台设备已经导入过" : "that machine is already included", "other-year": zh ? "年份不同" : "is from another year" }[s.reason];
+      say(`  ${source_default.yellow("!")} ${s.device.kind} · ${s.device.label}: ${why}`);
+    }
+  }
   const report = analyzeWrapped(data);
   if (options.json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}
 `);
     return;
   }
-  const out = options.out ?? join32(tmpdir5(), `${fileStem(options.year)}.html`);
-  await writeFile13(out, renderHtml(report, options.lang));
-  for (const line of renderTerminal(report, options.lang))
-    console.log(line);
-  blank();
-  const stats = topStats(report, options.lang).map((s) => s.short).join(" · ");
-  console.log(`  ${source_default.green("✓")} ${source_default.bold(zh ? `你的 ${options.year} Wrapped 已生成！` : `Your ${options.year} Wrapped is ready!`)}`);
-  if (stats)
-    console.log(`    ${stats}`);
-  blank();
-  console.log(`    ${zh ? "报告：" : "Report saved to "}${source_default.cyan(out)}`);
-  console.log(source_default.dim(zh ? "    逐张翻看，每张都能存成图片分享。" : "    Flip through the cards; each one saves as an image."));
-  if (!options.scan.length) {
-    console.log(source_default.dim(zh ? `    只统计了 AI 工具用过的仓库；加 --scan <目录> 可把某个目录下的仓库都算进来。` : "    Counted the repos your AI tools worked in; add --scan <dir> to include every repo under a folder."));
+  if (options.png !== undefined) {
+    await exportPngs(report, options);
+    if (!options.out && !options.serve)
+      return;
   }
-  if (options.open && !openExternalUrl(pathToFileURL2(out).href)) {
+  const out = options.out ?? join34(tmpdir6(), `${fileStem(options.year)}.html`);
+  const html = renderHtml(report, options.lang);
+  await writeFile15(out, html);
+  if (options.png === undefined) {
+    for (const line of renderTerminal(report, options.lang))
+      console.log(line);
+    blank();
+    const stats = topStats(report, options.lang).map((s) => s.short).join(" · ");
+    console.log(`  ${source_default.green("✓")} ${source_default.bold(zh ? `你的 ${options.year} Wrapped 已生成！` : `Your ${options.year} Wrapped is ready!`)}`);
+    if (stats)
+      console.log(`    ${stats}`);
+    const merged = multiNote(report, options.lang);
+    if (merged)
+      console.log(source_default.dim(`    ${merged}`));
+    blank();
+  }
+  console.log(`    ${zh ? "报告：" : "Report saved to "}${source_default.cyan(out)}`);
+  if (options.png === undefined) {
+    console.log(source_default.dim(zh ? "    逐张翻看，最后点「制作我的年度名片」，挑一张最能代表你的发出去。" : "    Flip through, then hit “Make my card” to pick the one that's most you."));
+    if (!options.scan.length) {
+      console.log(source_default.dim(zh ? `    只统计了 AI 工具用过的仓库；加 --scan <目录> 可把某个目录下的仓库都算进来。` : "    Counted the repos your AI tools worked in; add --scan <dir> to include every repo under a folder."));
+    }
+    if (!report.devices) {
+      console.log(source_default.dim(zh ? `    有多台电脑？在另一台上运行 ${WRAPPED_COMMAND} --export 那台.wrapped，拷过来加 --import 那台.wrapped。` : `    More than one computer? Run ${WRAPPED_COMMAND} --export other.wrapped there, copy it here and add --import other.wrapped.`));
+    }
+  }
+  if (options.serve) {
+    await serveOnTailnet(html, options, zh);
+    return;
+  }
+  if (options.open && options.png === undefined && !openExternalUrl(pathToFileURL3(out).href)) {
     console.log(source_default.dim(zh ? "    没能自动打开浏览器，请手动打开上面的文件。" : "    Could not open a browser automatically; open the file above."));
   }
   if (entry === "npx") {
@@ -26180,6 +30642,156 @@ async function wrapped(args = [], entry = "installed") {
     console.log(source_default.dim(zh ? `  分享给朋友：${WRAPPED_COMMAND}（无需安装）` : `  Share it: ${WRAPPED_COMMAND} (no install needed)`));
   }
   blank();
+}
+async function exportPngs(report, options) {
+  const zh = options.lang === "zh";
+  const kit = loadKit();
+  const source = buildShareSource(report);
+  const dir = options.png || join34(tmpdir6(), fileStem(options.year));
+  await mkdir25(dir, { recursive: true });
+  let templates = recommended(source);
+  if (options.template) {
+    if (!source.templates.some((t) => t.id === options.template)) {
+      error(zh ? `这份数据撑不起「${options.template}」模板。可用：${source.templates.map((t) => t.id).join(", ")}` : `Your data does not support the "${options.template}" template. Available: ${source.templates.map((t) => t.id).join(", ")}`);
+      process.exit(1);
+    }
+    templates = [options.template];
+  }
+  const cards = templates.map((template) => shareFor(source, template, {
+    lang: options.shareLang,
+    theme: options.theme,
+    ratio: options.ratio,
+    nick: options.nick,
+    showProjects: options.showProjects,
+    showPhrase: options.showPhrase,
+    qr: options.qr
+  }));
+  const jobs = cards.map((card) => {
+    const [width, height] = kit.size(card);
+    return { svg: kit.render(card), width, height, out: join34(dir, kit.fileName(card)) };
+  });
+  if (options.all) {
+    const story = buildStory(report, options.lang);
+    story.forEach((card, index) => jobs.push({
+      svg: renderCardSvg(card, index, story.length, options.lang, report.year, { anon: !options.showProjects }),
+      width: 1080,
+      height: 1350,
+      out: join34(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
+    }));
+  }
+  const renderer = findRenderer();
+  const done = renderer ? await renderPngs(jobs, renderer) : jobs.map(() => false);
+  const files = [];
+  for (const [i, job] of jobs.entries()) {
+    if (done[i])
+      files.push(job.out);
+    else {
+      const svg = job.out.replace(/\.png$/, ".svg");
+      await writeFile15(svg, job.svg);
+      files.push(svg);
+    }
+  }
+  const text = kit.shareText(cards[0]);
+  await writeFile15(join34(dir, "share.txt"), `${text}
+`);
+  const summary = {
+    year: report.year,
+    cards: cards.map((card, i) => ({ file: files[i], template: card.template, title: kit.cardTitle(card), theme: card.theme, ratio: card.ratio, lang: card.lang })),
+    story: files.slice(cards.length),
+    shareText: text,
+    shareUrl: kit.shareUrl(cards[0]),
+    renderer: renderer ? renderer.kind : null,
+    containsProjectNames: options.showProjects
+  };
+  await writeFile15(join34(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
+`);
+  const stats = topStats(report, options.lang).map((s) => s.short).join(" · ");
+  console.log(`  ${source_default.green("✓")} ${source_default.bold(zh ? `你的 ${report.year} 年度名片已生成！` : `Your ${report.year} Wrapped cards are ready!`)}`);
+  if (stats)
+    console.log(`    ${stats}`);
+  const merged = multiNote(report, options.lang);
+  if (merged)
+    console.log(source_default.dim(`    ${merged}`));
+  blank();
+  for (const [i, card] of cards.entries())
+    console.log(`    ${source_default.cyan(files[i])}  ${source_default.dim(kit.cardTitle(card))}`);
+  if (options.all)
+    console.log(`    ${source_default.cyan(join34(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
+  console.log(`    ${source_default.cyan(join34(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
+  console.log(`    ${source_default.cyan(join34(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
+  if (!renderer || done.some((ok) => !ok)) {
+    blank();
+    console.log(source_default.yellow(zh ? "    没找到可用的 Chrome / Edge（或 rsvg-convert），部分卡片存成了 SVG。装一个浏览器后重新运行，或用浏览器打开 SVG 另存为图片。" : "    No Chrome / Edge (or rsvg-convert) found, so some cards were saved as SVG. Install a browser and run again, or open the SVG in a browser to save it as an image."));
+  }
+  console.log(source_default.dim(options.showProjects ? zh ? "    卡片里含项目名，分享前请确认。" : "    These cards include project names: check before sharing." : zh ? "    卡片只含数字，不含项目名、路径和口头禅。" : "    Cards hold figures only: no project names, paths or prompts."));
+  blank();
+}
+async function chooseHosts(zh) {
+  const candidates = await discoverHosts(homedir7());
+  if (!candidates.length) {
+    say(zh ? "  没找到 Tailscale 设备或 SSH 主机。" : "  No Tailscale machines or SSH hosts found.");
+    return [];
+  }
+  say(source_default.dim(zh ? "  正在检查哪些设备能免密 SSH 连接…" : "  Checking which machines answer over SSH…"));
+  const reachable = await Promise.all(candidates.map((c) => c.online === false ? Promise.resolve(false) : canReach(c.host)));
+  if (!process.stdin.isTTY) {
+    for (const [i, c] of candidates.entries())
+      say(`  ${reachable[i] ? "✓" : "·"} ${c.host}${c.os ? ` (${c.os})` : ""}`);
+    say(zh ? "  非交互终端：请用 --host <名字> 指定要纳入的设备。" : "  Not interactive: name the machines with --host <name>.");
+    return [];
+  }
+  await Promise.resolve().then(() => init_esm9());
+  return esm_default2({
+    message: zh ? "选择要纳入年度报告的设备" : "Machines to include in your Wrapped",
+    choices: candidates.map((c, i) => ({
+      value: c.host,
+      name: `${c.host}${c.os ? ` · ${c.os}` : ""} · ${c.online === false ? zh ? "离线" : "offline" : reachable[i] ? zh ? "可连接" : "reachable" : zh ? "SSH 不通" : "no SSH"}`,
+      checked: reachable[i] === true,
+      disabled: reachable[i] ? false : zh ? "不可用" : "unavailable"
+    }))
+  });
+}
+function terminalQr(text) {
+  const m = loadKit().qrMatrix(text);
+  const n = m.length;
+  const dark = (r, c) => r >= 0 && r < n && c >= 0 && c < n && m[r][c];
+  const lines = [];
+  for (let r = -2;r < n + 2; r += 2) {
+    let line = "";
+    for (let c = -2;c < n + 2; c++) {
+      const top = dark(r, c);
+      const bottom = dark(r + 1, c);
+      line += top && bottom ? " " : top ? "▄" : bottom ? "▀" : "█";
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+async function serveOnTailnet(html, options, zh) {
+  await Promise.resolve().then(() => init_serve());
+  let session;
+  try {
+    session = await serveReport(html, options.serveMinutes);
+  } catch (err) {
+    blank();
+    error(err instanceof Error ? err.message : String(err));
+    hint(zh ? "报告文件已经写好，也可以存到同步盘再用手机打开。" : "The report file is written; you can also put it in a synced folder and open it on your phone.");
+    process.exitCode = 1;
+    return;
+  }
+  blank();
+  console.log(`  ${source_default.green("✓")} ${zh ? "手机（同一个 Tailscale 网络、同一账号）打开：" : "Open on your phone (same tailnet, same account):"}`);
+  console.log(`    ${source_default.cyan(session.url)}`);
+  for (const line of terminalQr(session.url))
+    console.log(`    ${line}`);
+  console.log(source_default.dim(zh ? `    只在你的 tailnet 内可见，不经公网（未开启 Funnel）。${options.serveMinutes} 分钟后自动停止，按 Ctrl-C 立即停止。` : `    Only inside your tailnet, never public (no Funnel). Stops in ${options.serveMinutes} minutes; Ctrl-C stops it now.`));
+  const stop = () => {
+    session.stop();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  await session.done;
+  console.log(source_default.dim(zh ? "    已停止，临时的 Tailscale Serve 设置已移除。" : "    Stopped; the temporary Tailscale Serve entry is removed."));
 }
 
 // src/index.ts
@@ -26240,8 +30852,8 @@ function isRepoLocalEntrypoint(scriptPath) {
   }
   if (!root)
     return false;
-  const packageFile = join33(root, "package.json");
-  if (!existsSync2(packageFile))
+  const packageFile = join35(root, "package.json");
+  if (!existsSync4(packageFile))
     return false;
   try {
     const pkg = JSON.parse(readFileSync4(packageFile, "utf-8"));
@@ -26330,7 +30942,7 @@ async function interactivePicker() {
       value: entry.alias
     };
   });
-  const choice = await esm_default5({
+  const choice = await esm_default6({
     message: "Switch to account",
     choices
   });

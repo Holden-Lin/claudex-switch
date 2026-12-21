@@ -303,7 +303,11 @@ describe("wrapped report", () => {
     expect(html).toContain("你的 AI 编程年度报告");
     expect(html).toContain("&lt;b&gt;bold");
     expect(html).not.toContain("<b>bold");
-    expect(html).not.toMatch(/<(script|link|img|image)[^>]+(src|href)=/);
+    // No external resource: no tag loads one (script bodies hold the card kit's own strings).
+    const markup = html.replace(/<script>[\s\S]*?<\/script>/g, "<script></script>");
+    expect(markup).not.toMatch(/<(script|link|img|image)[^>]+(src|href)=/);
+    expect(html).not.toMatch(/<script[^>]+src=/);
+    expect(html.match(/<\/script>/g)!.length).toBe(2);
     expect(html).toContain('data-anon="项目 A"');
     expect(html).toContain("Claudex-Switch-Wrapped-2026");
     // Every card is its own SVG with an explicit size, so it saves as a PNG on its own.
@@ -418,9 +422,19 @@ describe("wrapped command", () => {
 
   test("parses its options", () => {
     const now = new Date(2026, 11, 20);
-    expect(parseWrappedArgs([], now, "zh")).toEqual({ year: 2026, open: true, json: false, scan: [], lang: "zh" });
+    expect(parseWrappedArgs([], now, "zh")).toMatchObject({ year: 2026, open: true, json: false, scan: [], lang: "zh", shareLang: "zh", imports: [], hosts: [] });
     expect(parseWrappedArgs(["--year", "2025", "--no-open", "--json", "--scan", "/tmp/x", "--out", "/tmp/r.html", "--lang", "en"], now, "zh"))
-      .toEqual({ year: 2025, open: false, json: true, scan: ["/tmp/x"], out: "/tmp/r.html", lang: "en" });
+      .toMatchObject({ year: 2025, open: false, json: true, scan: ["/tmp/x"], out: "/tmp/r.html", lang: "en", shareLang: "en" });
+    expect(parseWrappedArgs(["--lang", "ja"], now, "zh")).toMatchObject({ lang: "en", shareLang: "ja" });
+    expect(parseWrappedArgs(["--png"], now)).toMatchObject({ png: "" });
+    expect(parseWrappedArgs(["--png", "/tmp/cards", "--no-open"], now)).toMatchObject({ png: "/tmp/cards", open: false });
+    expect(parseWrappedArgs(["--show-projects", "--show-phrase", "--private"], now)).toMatchObject({ showProjects: false, showPhrase: false });
+    expect(parseWrappedArgs(["--export", "-"], now)).toMatchObject({ exportTo: "-" });
+    expect(() => parseWrappedArgs(["--export", "-", "--png"], now)).toThrow("--export");
+    expect(() => parseWrappedArgs(["--host", "-oProxyCommand=evil"], now)).toThrow();
+    expect(() => parseWrappedArgs(["--host", "a b"], now)).toThrow("--host");
+    expect(() => parseWrappedArgs(["--template", "nope"], now)).toThrow("--template");
+    expect(() => parseWrappedArgs(["--ratio", "2:3"], now)).toThrow("--ratio");
     expect(() => parseWrappedArgs(["--lang", "fr"], now)).toThrow("--lang");
     expect(() => parseWrappedArgs(["--year", "2027"], now)).toThrow("--year");
     expect(() => parseWrappedArgs(["--bogus"], now)).toThrow("Unknown option");

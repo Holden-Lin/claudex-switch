@@ -1,4 +1,4 @@
-import { TOOLS, type Tool, type Warning, type WrappedData } from "./collect";
+import { TOOLS, type DeviceInfo, type Tool, type Warning, type WrappedData } from "./collect";
 import { insightsOf, type Insights } from "./insights";
 
 // Turns collected events into the numbers `wrapped` shows. Pure: no I/O, so
@@ -27,6 +27,8 @@ export interface WrappedReport {
     byTool: Record<Tool, number>;
     byMonth: number[];
     topModels: Array<{ model: string; tool: Tool; tokens: number }>;
+    /** Distinct models used, all of them (topModels keeps the first eight). */
+    modelCount: number;
     peakDay: { day: string; tokens: number } | null;
   };
   sessions: { total: number; byTool: Record<Tool, number> };
@@ -46,13 +48,86 @@ export interface WrappedReport {
     byMonth: Array<{ commits: number; added: number; deleted: number }>;
     byHour: number[];
     peakDay: { day: string; added: number } | null;
+    /** Language touched by the most counted files across the year's commits, from file extensions. */
+    topLanguage: string | null;
   };
+  /** Every project with tokens or commits this year (`projects` keeps the top ten). */
+  projectCount: number;
   projects: Array<{ name: string; tokens: number; commits: number; added: number }>;
   days: Record<string, DayActivity>;
   activeDays: number;
   longestStreak: { days: number; from: string; to: string } | null;
   insights: Insights;
   warnings: Warning[];
+  /** Present when several machines were merged: busiest (by tokens) first. */
+  devices?: DeviceStat[];
+  multi?: MultiDevice;
+}
+
+export interface DeviceStat extends DeviceInfo {
+  tokens: number;
+  /** Share of the year's tokens. */
+  share: number;
+  activeDays: number;
+  sessions: number;
+  from: string | null;
+  to: string | null;
+}
+
+export interface MultiDevice {
+  /** Most machines with an agent working in the same 5-minute slot. */
+  peakDevices: number;
+  peakAt: number | null;
+  /** First day two machines had agents working at the same time. */
+  firstParallelDay: string | null;
+  duplicates: { tokens: number; sessions: number; commits: number; prompts: number };
+}
+
+const SLOT_MS = 5 * 60_000;
+
+/** Per-machine totals and how the machines overlapped. */
+export function devicesOf(data: WrappedData): { devices: DeviceStat[]; multi: MultiDevice } | null {
+  if (!data.devices || data.devices.length < 2) return null;
+  const stats = new Map(data.devices.map((d) => [d.id, { ...d, tokens: 0, share: 0, activeDays: 0, sessions: 0, from: null as string | null, to: null as string | null, days: new Set<string>(), sessionIds: new Set<string>() }]));
+  const add = (device: string | undefined, at: number) => {
+    const s = device ? stats.get(device) : undefined;
+    if (s) s.days.add(localDay(at));
+    return s;
+  };
+  let total = 0;
+  for (const u of data.usage) {
+    const s = add(u.device, u.at);
+    if (!s) continue;
+    s.tokens += u.tokens;
+    total += u.tokens;
+    if (u.session) s.sessionIds.add(`${u.tool}:${u.session}`);
+  }
+  for (const p of data.prompts) add(p.device, p.at);
+  for (const c of data.commits) if (c.device) stats.get(c.device)?.days.add(c.day);
+  // Which machines had an agent working in each 5-minute slot.
+  const slots = new Map<number, Set<string>>();
+  const mark = (device: string | undefined, at: number) => {
+    if (!device) return;
+    const slot = Math.floor(at / SLOT_MS);
+    const set = slots.get(slot) ?? new Set<string>();
+    set.add(device);
+    slots.set(slot, set);
+  };
+  for (const u of data.usage) if (u.session) mark(u.device, u.at);
+  for (const p of data.pings) mark(p.device, p.at);
+  let peakDevices = 0;
+  let peakAt: number | null = null;
+  let firstParallelDay: string | null = null;
+  for (const slot of [...slots.keys()].sort((a, b) => a - b)) {
+    const n = slots.get(slot)!.size;
+    if (n >= 2 && !firstParallelDay) firstParallelDay = localDay(slot * SLOT_MS);
+    if (n > peakDevices) { peakDevices = n; peakAt = slot * SLOT_MS; }
+  }
+  const devices = [...stats.values()].map(({ days, sessionIds, ...s }) => {
+    const sorted = [...days].sort();
+    return { ...s, share: total ? s.tokens / total : 0, activeDays: days.size, sessions: sessionIds.size, from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null };
+  }).sort((a, b) => b.tokens - a.tokens || b.activeDays - a.activeDays);
+  return { devices, multi: { peakDevices, peakAt, firstParallelDay, duplicates: data.duplicates ?? { tokens: 0, sessions: 0, commits: 0, prompts: 0 } } };
 }
 
 export function localDay(ms: number): string {
@@ -82,6 +157,27 @@ function peak<T extends string>(entries: Array<[T, number]>): [T, number] | null
 function nextDay(day: string): string {
   const [y, m, d] = day.split("-").map(Number);
   return localDay(new Date(y!, m! - 1, d! + 1, 12).getTime());
+}
+
+const LANGUAGE_OF: Record<string, string> = {
+  ts: "TypeScript", tsx: "TypeScript", js: "JavaScript", jsx: "JavaScript", mjs: "JavaScript", cjs: "JavaScript",
+  py: "Python", go: "Go", rs: "Rust", swift: "Swift", java: "Java", kt: "Kotlin", c: "C", h: "C",
+  cc: "C++", cpp: "C++", hpp: "C++", cs: "C#", rb: "Ruby", php: "PHP", lua: "Lua", sql: "SQL",
+  css: "CSS", scss: "CSS", vue: "Vue", svelte: "Svelte", dart: "Dart", zig: "Zig", sh: "Shell",
+};
+
+/** The language of the most file changes in the year's commits. */
+export function topLanguageOf(commits: Array<{ files: string[] }>): string | null {
+  const counts = new Map<string, number>();
+  for (const commit of commits) {
+    for (const file of commit.files) {
+      const language = LANGUAGE_OF[file.slice(file.lastIndexOf(".") + 1).toLowerCase()];
+      if (language) counts.set(language, (counts.get(language) ?? 0) + 1);
+    }
+  }
+  let best: string | null = null;
+  for (const [language, count] of counts) if (!best || count > counts.get(best)!) best = language;
+  return best;
 }
 
 export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedReport {
@@ -180,6 +276,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
       byTool: tokensByTool,
       byMonth: tokensByMonth,
       topModels: [...models.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 8),
+      modelCount: models.size,
       peakDay: tokenPeak ? { day: tokenPeak[0], tokens: tokenPeak[1] } : null,
     },
     sessions: {
@@ -201,7 +298,9 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
       byMonth: codeByMonth,
       byHour: codeByHour,
       peakDay: codePeak ? { day: codePeak[0], added: codePeak[1] } : null,
+      topLanguage: topLanguageOf(data.commits),
     },
+    projectCount: projects.size,
     projects: [...projects.entries()]
       .map(([name, entry]) => ({ name, ...entry }))
       .sort((a, b) => b.tokens - a.tokens || b.added - a.added)
@@ -211,5 +310,6 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     longestStreak,
     insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
     warnings: data.warnings,
+    ...(devicesOf(data) ?? {}),
   };
 }

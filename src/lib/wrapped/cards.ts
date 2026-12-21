@@ -3,6 +3,8 @@ import type { Tool } from "./collect";
 import type { WrappedReport } from "./analyze";
 import { buildStory, coverageNotes, promoOf, shareText, type Card, type Lang, type Viz } from "./story";
 import { BRAND, fileStem, installUrl, REPO_URL, WRAPPED_COMMAND } from "./brand";
+import { buildShareSource } from "./share/share";
+import { STUDIO_CSS, studioMarkup, studioScript } from "./share/studio";
 
 // Draws the story: every card is a 1080×1350 SVG (4:5, fits X, Instagram,
 // 小红书 and WeChat Moments), so a card saves as an exact PNG in any browser.
@@ -50,7 +52,11 @@ export function wrapText(text: string, maxEm: number): string[] {
   return lines;
 }
 
+/** While set, names are drawn already replaced (PNG export without project names). */
+let drawAnon = false;
+
 function text(x: number, y: number, content: string, attrs: string, anon?: string): string {
+  if (anon && drawAnon) return `<text x="${x}" y="${y}" ${attrs}>${esc(anon)}</text>`;
   const anonAttr = anon ? ` data-anon="${esc(anon)}"` : "";
   return `<text x="${x}" y="${y}" ${attrs}${anonAttr}>${esc(content)}</text>`;
 }
@@ -264,7 +270,16 @@ function footer(year: number, accent: string): string {
   ].join("");
 }
 
-export function renderCardSvg(card: Card, index: number, total: number, lang: Lang, year: number): string {
+export function renderCardSvg(card: Card, index: number, total: number, lang: Lang, year: number, options: { anon?: boolean } = {}): string {
+  drawAnon = options.anon === true;
+  try {
+    return drawCard(card, index, total, lang, year);
+  } finally {
+    drawAnon = false;
+  }
+}
+
+function drawCard(card: Card, index: number, total: number, lang: Lang, year: number): string {
   const parts: string[] = [];
   const gradient = `g${index}`;
   parts.push(
@@ -290,13 +305,17 @@ export function renderCardSvg(card: Card, index: number, total: number, lang: La
   const isPersona = card.viz?.kind === "persona";
   const headlineSize = card.id === "cover" ? 50 : isPersona ? 54 : lang === "zh" ? 74 : 70;
   // Heavy weights run wider than textUnits' estimate, so headlines wrap a little early.
-  const lines = wrapText(card.headline, (W - 2 * PAD) / headlineSize / 1.08);
+  const maxEm = (W - 2 * PAD) / headlineSize / 1.08;
   const lineH = Math.round(headlineSize * 1.24);
-  lines.forEach((line, i) => {
-    parts.push(`<g class="a" style="--d:${1 + i * 0.4}">`,
-      text(PAD, y + headlineSize, line, `font-size="${headlineSize}" font-weight="${card.id === "cover" ? 500 : 800}" fill="#fff"${card.id === "cover" ? ` fill-opacity="0.88"` : ""}`), "</g>");
-    y += lineH;
-  });
+  const drawHeadline = (headline: string, top: number) => wrapText(headline, maxEm).map((line, i) =>
+    `<g class="a" style="--d:${1 + i * 0.4}">${text(PAD, top + i * lineH + headlineSize, line, `font-size="${headlineSize}" font-weight="${card.id === "cover" ? 500 : 800}" fill="#fff"${card.id === "cover" ? ` fill-opacity="0.88"` : ""}`)}</g>`).join("");
+  const lineCount = Math.max(wrapText(card.headline, maxEm).length, card.headlineAnon ? wrapText(card.headlineAnon, maxEm).length : 0);
+  if (card.headlineAnon && drawAnon) parts.push(drawHeadline(card.headlineAnon, y));
+  else if (card.headlineAnon) {
+    // Both versions; the page's "hide project names" switch shows one.
+    parts.push(`<g data-headline="real">${drawHeadline(card.headline, y)}</g>`, `<g data-headline="anon" display="none">${drawHeadline(card.headlineAnon, y)}</g>`);
+  } else parts.push(drawHeadline(card.headline, y));
+  y += lineCount * lineH;
 
   // Bottom up: footer, data note, body, and the figure fills what is left.
   const note = card.note ? wrapText(card.note, (W - 2 * PAD) / 24).slice(0, 2) : [];
@@ -314,7 +333,7 @@ export function renderCardSvg(card: Card, index: number, total: number, lang: La
   if (card.viz) parts.push(drawViz(card.viz, { x: PAD, y: vizTop, w: W - 2 * PAD, h: Math.max(160, vizBottom - vizTop) }, card.accent));
   parts.push(footer(year, card.accent));
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family='${FONT}' role="img" aria-label="${esc(card.headline)}">${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family='${FONT}' role="img" aria-label="${esc(card.headlineAnon ?? card.headline)}">${parts.join("")}</svg>`;
 }
 
 /** A made-up `claudex-switch list`, labelled as an example: never the reader's accounts. */
@@ -347,14 +366,14 @@ export function renderHtml(report: WrappedReport, lang: Lang): string {
       hint: "点击右侧或按 → 翻页", copied: "已复制", copyFailed: "浏览器不允许自动复制，请手动复制下面的文字", close: "关闭",
       endKicker: "看完了", shareTitle: "把报告分享出去", copyCmd: "复制命令", cmdHint: "朋友运行这条命令，就能在本地生成自己的报告",
       learn: "了解 Claudex Switch ↗", install: "查看安装方式", star: "Star on GitHub", demo: "示例数据，不是你的账号",
-      local: "本地生成 · 无需注册 · 不上传任何编程记录",
+      local: "本地生成 · 无需注册 · 不上传任何编程记录", studio: "制作我的年度名片",
     }
     : {
       prev: "Back", next: "Next", save: "Save card", saveAll: "Save all", anon: "Hide project names", copyShare: "Copy share text",
       hint: "Tap right or press → to continue", copied: "Copied", copyFailed: "Your browser blocked copying. Copy the text below by hand.", close: "Close",
       endKicker: "That's your year", shareTitle: "Share your Wrapped", copyCmd: "Copy command", cmdHint: "Anyone who runs this gets their own report, made locally",
       learn: "Explore Claudex Switch ↗", install: "How to install", star: "Star on GitHub", demo: "Example data, not your accounts",
-      local: "Made on your machine · no sign-up · nothing uploaded",
+      local: "Made on your machine · no sign-up · nothing uploaded", studio: "Make my card",
     };
   const stem = fileStem(report.year);
   return `<!DOCTYPE html>
@@ -403,6 +422,7 @@ label.toggle input { margin-right: 6px; vertical-align: -1px; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #fff; color: #05060a; padding: 8px 18px; border-radius: 999px; font-weight: 700; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.show { opacity: 1; }
 dialog { background: #11131c; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 14px; width: min(92vw, 520px); }
+${STUDIO_CSS}
 dialog textarea { width: 100%; height: 220px; background: #05060a; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 10px; font: 13px/1.5 ${FONT}; }
 </style>
 </head>
@@ -426,13 +446,14 @@ ${figures}
       <h3>${esc(t.shareTitle)}</h3>
       <div class="cmdline"><code>${esc(WRAPPED_COMMAND)}</code><button id="copyCmd">${esc(t.copyCmd)}</button></div>
       <div class="small">${esc(t.cmdHint)} · ${esc(t.local)}</div>
-      <div class="links"><button id="copyShareEnd" class="primary">${esc(t.copyShare)}</button><button id="saveAllEnd">${esc(t.saveAll)}</button></div>
+      <div class="links"><button id="openStudioEnd" class="primary">${esc(t.studio)}</button><button id="copyShareEnd">${esc(t.copyShare)}</button><button id="saveAllEnd">${esc(t.saveAll)}</button></div>
     </div>
   </section>
   </div>
   <div class="controls">
     <button id="prev">${t.prev}</button>
-    <button id="save" class="primary">${t.save}</button>
+    <button id="openStudio" class="primary">${t.studio}</button>
+    <button id="save">${t.save}</button>
     <button id="saveAll">${t.saveAll}</button>
     <button id="copyShare">${t.copyShare}</button>
     <label class="toggle"><input type="checkbox" id="anon">${t.anon}</label>
@@ -442,6 +463,7 @@ ${figures}
   ${notes.length ? `<div class="notes">${notes.map(esc).join(" ")}</div>` : ""}
 </div>
 <div class="toast" id="toast"></div>
+${studioMarkup(lang)}
 <dialog id="manual"><p>${esc(t.copyFailed)}</p><textarea id="manualText" readonly></textarea><p><button id="closeManual">${esc(t.close)}</button></p></dialog>
 <script>
 (() => {
@@ -466,14 +488,15 @@ ${figures}
   document.getElementById("prev").onclick = () => show(current - 1);
   document.getElementById("next").onclick = () => show(current + 1);
   document.addEventListener("keydown", (e) => {
-    if (document.getElementById("manual").open) return;
+    if (document.getElementById("manual").open || document.getElementById("studio").classList.contains("open")) return;
+    if (e.target.closest && e.target.closest("input, textarea")) return;
     if (e.key === "ArrowRight" || e.key === " ") show(current + 1);
     if (e.key === "ArrowLeft") show(current - 1);
   });
   let touchX = null;
   document.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; });
   document.addEventListener("touchend", (e) => {
-    if (touchX === null) return;
+    if (touchX === null || document.getElementById("studio").classList.contains("open")) return;
     const dx = e.changedTouches[0].clientX - touchX;
     if (Math.abs(dx) > 40) show(current + (dx < 0 ? 1 : -1));
     touchX = null;
@@ -482,6 +505,10 @@ ${figures}
     for (const node of document.querySelectorAll("[data-anon]")) {
       if (!node.dataset.real) node.dataset.real = node.textContent;
       node.textContent = e.target.checked ? node.dataset.anon : node.dataset.real;
+    }
+    for (const g of document.querySelectorAll("[data-headline]")) {
+      const show = (g.dataset.headline === "anon") === e.target.checked;
+      if (show) g.removeAttribute("display"); else g.setAttribute("display", "none");
     }
   });
   const toast = (message) => {
@@ -545,7 +572,11 @@ ${figures}
   };
   document.getElementById("saveAll").onclick = saveAll;
   document.getElementById("saveAllEnd").onclick = saveAll;
+  window.__wrappedUi = { copy, toast, download };
 })();
+</script>
+<script>
+${studioScript(buildShareSource(report), lang)}
 </script>
 </body>
 </html>
