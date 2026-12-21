@@ -1,14 +1,14 @@
 import chalk from "chalk";
 import type { Tool } from "./collect";
 import type { WrappedReport } from "./analyze";
-import { buildStory, coverageNotes, type Card, type Lang, type Viz } from "./story";
+import { buildStory, coverageNotes, promoOf, shareText, type Card, type Lang, type Viz } from "./story";
+import { BRAND, fileStem, installUrl, REPO_URL, WRAPPED_COMMAND } from "./brand";
 
 // Draws the story: every card is a 1080×1350 SVG (4:5, fits X, Instagram,
 // 小红书 and WeChat Moments), so a card saves as an exact PNG in any browser.
 // Entrance animations live in the page stylesheet, outside the SVG, so a saved
 // image shows each card's finished state. No network, no external assets.
 
-export const PROMO_COMMAND = "npx claudex-wrapped";
 const W = 1080;
 const H = 1350;
 const PAD = 80;
@@ -211,30 +211,60 @@ function drawViz(viz: Viz, box: Box, accent: string): string {
       viz.items.forEach((item, index) => {
         const cx = x + (index % cols) * (cellW + gap);
         const cy = y + Math.floor(index / cols) * (cellH + gap);
-        const size = fit(item.value, cellW - 60, 84);
+        // Value, label and sub line, centred in the tile whatever its height.
+        const size = Math.max(48, Math.min(fit(item.value, cellW - 60, 84), cellH - (item.sub ? 130 : 90)));
+        const contentH = size * 0.86 + 46 + (item.sub ? 40 : 0);
+        const base = cy + (cellH - contentH) / 2 + size * 0.86;
         parts.push(`<g class="a" style="--d:${2 + index * 0.6}">`,
           `<rect x="${cx}" y="${cy}" width="${cellW}" height="${cellH}" rx="28" fill="#fff" fill-opacity="0.08"/>`,
-          text(cx + 32, cy + 40 + size, item.value, `font-size="${size}" font-weight="800" fill="${accent}"`),
-          text(cx + 32, cy + 40 + size + 50, item.label, `font-size="32" fill="#fff" fill-opacity="0.9"`),
-          ...(item.sub ? [text(cx + 32, cy + 40 + size + 92, item.sub.length > 26 ? `${item.sub.slice(0, 25)}…` : item.sub, `font-size="27" fill="#fff" fill-opacity="0.55"`, item.anon)] : []),
+          text(cx + 32, base, item.value, `font-size="${size}" font-weight="800" fill="${accent}"`),
+          text(cx + 32, base + 46, item.label, `font-size="32" fill="#fff" fill-opacity="0.9"`),
+          ...(item.sub ? [text(cx + 32, base + 86, item.sub.length > 26 ? `${item.sub.slice(0, 25)}…` : item.sub, `font-size="27" fill="#fff" fill-opacity="0.55"`, item.anon)] : []),
           "</g>");
       });
       break;
     }
     case "persona": {
+      // The name card: title, one line about the year, then the figures.
       const size = fit(viz.title, w, 150);
       parts.push(`<g class="a" style="--d:2">`, text(x, y + size, viz.title, `font-size="${size}" font-weight="900" fill="${accent}"`), "</g>");
-      const lines = wrapText(viz.tagline, w / 46);
+      const lines = wrapText(viz.tagline, w / 44).slice(0, 3);
       lines.forEach((line, index) => {
-        parts.push(`<g class="a" style="--d:${3 + index * 0.5}">`, text(x, y + size + 110 + index * 64, line, `font-size="46" fill="#fff" fill-opacity="0.92"`), "</g>");
+        parts.push(`<g class="a" style="--d:${3 + index * 0.5}">`, text(x, y + size + 90 + index * 60, line, `font-size="44" fill="#fff" fill-opacity="0.92"`), "</g>");
       });
+      const factsTop = y + size + 90 + lines.length * 60 + 20;
+      if (viz.facts.length) parts.push(drawViz({ kind: "tiles", items: viz.facts }, { x, y: factsTop, w, h: y + h - factsTop }, accent));
       break;
     }
   }
   return parts.join("");
 }
 
-export function renderCardSvg(card: Card, index: number, total: number, lang: Lang): string {
+const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
+/** Top of the footer band that carries the brand and the command on every card. */
+const FOOTER_TOP = H - 170;
+
+/** Two overlapping discs in the tool colours: one switch between many tools. */
+function brandMark(x: number, cy: number, r: number): string {
+  return `<circle cx="${x + r}" cy="${cy}" r="${r}" fill="${TOOL_COLORS.codex}"/>`
+    + `<circle cx="${x + r * 2.3}" cy="${cy}" r="${r}" fill="${TOOL_COLORS.claude}" fill-opacity="0.92"/>`;
+}
+
+/** The brand row and the command to type, identical on every card. */
+function footer(year: number, accent: string): string {
+  const brandY = H - 118;
+  const chipY = H - 98;
+  const chipW = Math.round(WRAPPED_COMMAND.length * 28 * 0.6 + 48);
+  return [
+    `<line x1="${PAD}" x2="${W - PAD}" y1="${FOOTER_TOP}" y2="${FOOTER_TOP}" stroke="#fff" stroke-opacity="0.16"/>`,
+    brandMark(PAD, brandY - 12, 15),
+    `<text x="${PAD + 56}" y="${brandY}" font-size="34"><tspan font-weight="800" fill="#fff">${esc(BRAND)}</tspan><tspan fill="#fff" fill-opacity="0.72"> · ${year} Wrapped</tspan></text>`,
+    `<rect x="${PAD}" y="${chipY}" width="${chipW}" height="52" rx="14" fill="#000" fill-opacity="0.34" stroke="${accent}" stroke-opacity="0.55" stroke-width="2"/>`,
+    text(PAD + 24, chipY + 36, WRAPPED_COMMAND, `font-size="28" font-weight="600" fill="#fff" font-family="${MONO}"`),
+  ].join("");
+}
+
+export function renderCardSvg(card: Card, index: number, total: number, lang: Lang, year: number): string {
   const parts: string[] = [];
   const gradient = `g${index}`;
   parts.push(
@@ -242,61 +272,100 @@ export function renderCardSvg(card: Card, index: number, total: number, lang: La
     `<rect width="100%" height="100%" fill="url(#${gradient})"/>`,
     `<circle cx="${W - 60}" cy="140" r="260" fill="${card.accent}" fill-opacity="0.08"/>`,
     `<circle cx="60" cy="${H - 120}" r="200" fill="${card.accent}" fill-opacity="0.06"/>`,
-    text(PAD, 110, card.kicker, `font-size="28" font-weight="700" letter-spacing="5" fill="${card.accent}"`),
-    text(W - PAD, 110, `${index + 1} / ${total}`, `font-size="28" text-anchor="end" fill="#fff" fill-opacity="0.6"`),
+    text(PAD, 100, card.kicker, `font-size="28" font-weight="700" letter-spacing="5" fill="${card.accent}"`),
+    text(W - PAD, 100, `${index + 1} / ${total}`, `font-size="28" text-anchor="end" fill="#fff" fill-opacity="0.6"`),
   );
 
+  let y = 180;
+  if (card.id === "cover") {
+    // The cover's title is the brand: Claudex Switch / 2026 Wrapped / subtitle.
+    parts.push(`<g class="a" style="--d:1">`, brandMark(PAD, y + 62, 22),
+      text(PAD + 82, y + 80, BRAND, `font-size="60" font-weight="800" fill="#fff"`), "</g>");
+    const title = `${year} Wrapped`;
+    const size = fit(title, W - 2 * PAD, 150);
+    parts.push(`<g class="a" style="--d:1.4">`, text(PAD, y + 120 + size, title, `font-size="${size}" font-weight="900" fill="${card.accent}" letter-spacing="-3"`), "</g>");
+    y += 120 + size + 30;
+  }
+
   const isPersona = card.viz?.kind === "persona";
-  const headlineSize = card.id === "summary" ? 96 : isPersona ? 54 : lang === "zh" ? 74 : 70;
-  const lines = wrapText(card.headline, (W - 2 * PAD) / headlineSize);
+  const headlineSize = card.id === "cover" ? 50 : isPersona ? 54 : lang === "zh" ? 74 : 70;
+  // Heavy weights run wider than textUnits' estimate, so headlines wrap a little early.
+  const lines = wrapText(card.headline, (W - 2 * PAD) / headlineSize / 1.08);
   const lineH = Math.round(headlineSize * 1.24);
-  let y = 210;
   lines.forEach((line, i) => {
     parts.push(`<g class="a" style="--d:${1 + i * 0.4}">`,
-      text(PAD, y + headlineSize, line, `font-size="${headlineSize}" font-weight="800" fill="#fff"`), "</g>");
+      text(PAD, y + headlineSize, line, `font-size="${headlineSize}" font-weight="${card.id === "cover" ? 500 : 800}" fill="#fff"${card.id === "cover" ? ` fill-opacity="0.88"` : ""}`), "</g>");
     y += lineH;
   });
 
+  // Bottom up: footer, data note, body, and the figure fills what is left.
+  const note = card.note ? wrapText(card.note, (W - 2 * PAD) / 24).slice(0, 2) : [];
+  const noteLast = FOOTER_TOP - 28;
+  note.forEach((line, i) => parts.push(text(PAD, noteLast - (note.length - 1 - i) * 32, line, `font-size="24" fill="#fff" fill-opacity="0.55"`)));
+  const noteTop = note.length ? noteLast - (note.length - 1) * 32 - 24 : FOOTER_TOP;
   const bodyLines = card.body.flatMap((line) => wrapText(line, (W - 2 * PAD) / 36));
-  const bodyH = bodyLines.length * 56;
-  const noteTop = H - 150;
-  const vizTop = y + (isPersona ? 40 : 90);
-  const vizBottom = noteTop - bodyH - (bodyLines.length ? 50 : 20);
-  if (card.viz) parts.push(drawViz(card.viz, { x: PAD, y: vizTop, w: W - 2 * PAD, h: Math.max(160, vizBottom - vizTop) }, card.accent));
+  const bodyLast = noteTop - 34;
   bodyLines.forEach((line, i) => {
     parts.push(`<g class="a" style="--d:${5 + i * 0.5}">`,
-      text(PAD, noteTop - bodyH + 40 + i * 56 - 20, line, `font-size="36" fill="#fff" fill-opacity="0.88"`), "</g>");
+      text(PAD, bodyLast - (bodyLines.length - 1 - i) * 56, line, `font-size="36" fill="#fff" fill-opacity="0.88"`), "</g>");
   });
-
-  const note = wrapText(card.note, (W - 2 * PAD) / 24).slice(0, 2);
-  note.forEach((line, i) => parts.push(text(PAD, noteTop + 40 + i * 34, line, `font-size="24" fill="#fff" fill-opacity="0.5"`)));
-  parts.push(
-    `<line x1="${PAD}" x2="${W - PAD}" y1="${H - 66}" y2="${H - 66}" stroke="#fff" stroke-opacity="0.15"/>`,
-    text(PAD, H - 30, "claudex-switch", `font-size="24" font-weight="700" fill="#fff" fill-opacity="0.7"`),
-    text(W - PAD, H - 30, PROMO_COMMAND, `font-size="24" text-anchor="end" fill="${card.accent}" font-family="ui-monospace,Menlo,monospace"`),
-  );
+  const vizTop = y + (isPersona ? 40 : card.id === "cover" ? 60 : 80);
+  const vizBottom = bodyLines.length ? bodyLast - (bodyLines.length - 1) * 56 - 36 - 44 : noteTop - 30;
+  if (card.viz) parts.push(drawViz(card.viz, { x: PAD, y: vizTop, w: W - 2 * PAD, h: Math.max(160, vizBottom - vizTop) }, card.accent));
+  parts.push(footer(year, card.accent));
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family='${FONT}' role="img" aria-label="${esc(card.headline)}">${parts.join("")}</svg>`;
+}
+
+/** A made-up `claudex-switch list`, labelled as an example: never the reader's accounts. */
+function listDemo(zh: boolean): string {
+  const rows = [
+    ["$ claudex-switch list", "cmd"],
+    ["", ""],
+    ["  Claude", "sec"],
+    ["  ● work       max    5h 89% · wk 61% Wed16", ""],
+    ["    personal   pro    5h 42% · wk 18% Fri09", ""],
+    ["  Codex", "sec"],
+    ["  ● team       plus   5h 100% · wk 73% Mon10", ""],
+    ["", ""],
+    [zh ? "  近 30 天 · token ▁▂▅▃▇█▆ · 代码 +12.4K" : "  last 30 days · tokens ▁▂▅▃▇█▆ · code +12.4K", "dim"],
+  ];
+  return rows.map(([line, cls]) => `<span class="${cls}">${esc(line!)}</span>`).join("\n");
 }
 
 export function renderHtml(report: WrappedReport, lang: Lang): string {
   const cards = buildStory(report, lang);
   const zh = lang === "zh";
   const figures = cards.map((card, index) =>
-    `<figure class="card${index === 0 ? " active" : ""}" data-id="${card.id}">${renderCardSvg(card, index, cards.length, lang)}</figure>`).join("\n");
+    `<figure class="card${index === 0 ? " active" : ""}" data-id="${card.id}">${renderCardSvg(card, index, cards.length, lang, report.year)}</figure>`).join("\n");
   const notes = coverageNotes(report, lang);
+  const promo = promoOf(report, lang);
+  const share = shareText(report, lang);
   const t = zh
-    ? { prev: "上一张", next: "下一张", save: "保存这张", saveAll: "全部保存", anon: "隐藏项目名", hint: "点击右侧或按 → 翻页" }
-    : { prev: "Back", next: "Next", save: "Save card", saveAll: "Save all", anon: "Hide project names", hint: "Tap right or press → to continue" };
+    ? {
+      prev: "上一张", next: "下一张", save: "保存这张", saveAll: "全部保存", anon: "隐藏项目名", copyShare: "复制分享文案",
+      hint: "点击右侧或按 → 翻页", copied: "已复制", copyFailed: "浏览器不允许自动复制，请手动复制下面的文字", close: "关闭",
+      endKicker: "看完了", shareTitle: "把报告分享出去", copyCmd: "复制命令", cmdHint: "朋友运行这条命令，就能在本地生成自己的报告",
+      learn: "了解 Claudex Switch ↗", install: "查看安装方式", star: "Star on GitHub", demo: "示例数据，不是你的账号",
+      local: "本地生成 · 无需注册 · 不上传任何编程记录",
+    }
+    : {
+      prev: "Back", next: "Next", save: "Save card", saveAll: "Save all", anon: "Hide project names", copyShare: "Copy share text",
+      hint: "Tap right or press → to continue", copied: "Copied", copyFailed: "Your browser blocked copying. Copy the text below by hand.", close: "Close",
+      endKicker: "That's your year", shareTitle: "Share your Wrapped", copyCmd: "Copy command", cmdHint: "Anyone who runs this gets their own report, made locally",
+      learn: "Explore Claudex Switch ↗", install: "How to install", star: "Star on GitHub", demo: "Example data, not your accounts",
+      local: "Made on your machine · no sign-up · nothing uploaded",
+    };
+  const stem = fileStem(report.year);
   return `<!DOCTYPE html>
 <html lang="${zh ? "zh-CN" : "en"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Claudex Wrapped ${report.year}</title>
+<title>${esc(BRAND)} · ${report.year} Wrapped</title>
 <style>
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: #05060a; color: #fff; font: 15px/1.4 ${FONT}; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: #05060a; color: #fff; font: 15px/1.45 ${FONT}; overflow: hidden; }
 .stage { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 14px; }
 .progress { display: flex; gap: 6px; width: min(92vw, calc((100vh - 220px) * 0.8)); }
 .progress i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.2); overflow: hidden; }
@@ -309,47 +378,95 @@ html, body { margin: 0; height: 100%; background: #05060a; color: #fff; font: 15
 .card.active .a { animation: rise .7s cubic-bezier(.2,.7,.2,1) forwards; animation-delay: calc(var(--d) * 110ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card.active .a { animation: none; opacity: 1; } }
+.end { background: linear-gradient(160deg, #0b1026, #1d1440 60%, #2a1650); padding: clamp(16px, 4.5%, 34px); overflow-y: auto; cursor: default; display: flex; flex-direction: column; gap: 12px; }
+.end .kicker { color: #c4b5fd; font-weight: 700; letter-spacing: .18em; font-size: 11px; text-transform: uppercase; }
+.end h2 { margin: 0; font-size: clamp(18px, 3.4vh, 26px); line-height: 1.25; }
+.end p { margin: 0; color: rgba(255,255,255,.82); }
+.end pre { margin: 0; padding: 10px 12px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; font: 11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color: #e5e7eb; overflow-x: auto; }
+.end pre .cmd { color: #fff; font-weight: 700; } .end pre .sec { color: #fdba74; } .end pre .dim { color: rgba(255,255,255,.5); }
+.end .demo { font-size: 11px; color: rgba(255,255,255,.5); margin-top: -6px; }
+.end .links { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.end a { color: #c4b5fd; }
+.end a.primary { background: #fff; color: #05060a; font-weight: 700; padding: 8px 16px; border-radius: 999px; text-decoration: none; }
+.end .share { border-top: 1px solid rgba(255,255,255,.14); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.end .share h3 { margin: 0; font-size: 15px; }
+.cmdline { display: flex; gap: 8px; align-items: center; }
+.cmdline code { flex: 1; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.45); border: 1px solid rgba(196,181,253,.45); font: 600 13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; white-space: nowrap; overflow-x: auto; }
+.small { font-size: 12px; color: rgba(255,255,255,.55); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
 button, label.toggle { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 8px 16px; font: inherit; cursor: pointer; }
 button:hover, label.toggle:hover { background: rgba(255,255,255,.18); }
 button.primary { background: #fff; color: #05060a; font-weight: 700; }
+button:disabled { opacity: .35; cursor: default; }
 label.toggle input { margin-right: 6px; vertical-align: -1px; }
 .hint, .notes { color: rgba(255,255,255,.5); font-size: 12px; text-align: center; max-width: 720px; }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #fff; color: #05060a; padding: 8px 18px; border-radius: 999px; font-weight: 700; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.show { opacity: 1; }
+dialog { background: #11131c; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 14px; width: min(92vw, 520px); }
+dialog textarea { width: 100%; height: 220px; background: #05060a; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 10px; font: 13px/1.5 ${FONT}; }
 </style>
 </head>
 <body>
 <div class="stage">
-  <div class="progress">${cards.map((_, index) => `<i class="${index === 0 ? "done" : ""}"></i>`).join("")}</div>
+  <div class="progress">${[...cards, null].map((_, index) => `<i class="${index === 0 ? "done" : ""}"></i>`).join("")}</div>
   <div class="deck" id="deck">
 ${figures}
+  <section class="card end" data-id="end">
+    <div class="kicker">${esc(t.endKicker)}</div>
+    <h2>${esc(promo.title)}</h2>
+    ${promo.lines.map((line) => `<p>${esc(line)}</p>`).join("\n    ")}
+    <pre>${listDemo(zh)}</pre>
+    <div class="demo">${esc(t.demo)}</div>
+    <div class="links">
+      <a class="primary" href="${REPO_URL}" target="_blank" rel="noopener">${esc(t.learn)}</a>
+      <a href="${installUrl(lang)}" target="_blank" rel="noopener">${esc(t.install)}</a>
+      <a href="${REPO_URL}" target="_blank" rel="noopener">★ ${esc(t.star)}</a>
+    </div>
+    <div class="share">
+      <h3>${esc(t.shareTitle)}</h3>
+      <div class="cmdline"><code>${esc(WRAPPED_COMMAND)}</code><button id="copyCmd">${esc(t.copyCmd)}</button></div>
+      <div class="small">${esc(t.cmdHint)} · ${esc(t.local)}</div>
+      <div class="links"><button id="copyShareEnd" class="primary">${esc(t.copyShare)}</button><button id="saveAllEnd">${esc(t.saveAll)}</button></div>
+    </div>
+  </section>
   </div>
   <div class="controls">
     <button id="prev">${t.prev}</button>
     <button id="save" class="primary">${t.save}</button>
     <button id="saveAll">${t.saveAll}</button>
+    <button id="copyShare">${t.copyShare}</button>
     <label class="toggle"><input type="checkbox" id="anon">${t.anon}</label>
     <button id="next">${t.next}</button>
   </div>
   <div class="hint">${esc(t.hint)}</div>
   ${notes.length ? `<div class="notes">${notes.map(esc).join(" ")}</div>` : ""}
 </div>
+<div class="toast" id="toast"></div>
+<dialog id="manual"><p>${esc(t.copyFailed)}</p><textarea id="manualText" readonly></textarea><p><button id="closeManual">${esc(t.close)}</button></p></dialog>
 <script>
 (() => {
-  const cards = [...document.querySelectorAll(".card")];
+  const slides = [...document.querySelectorAll(".card")];
+  const cards = slides.filter((slide) => slide.tagName === "FIGURE");
   const bars = [...document.querySelectorAll(".progress i")];
+  const shareText = ${JSON.stringify(share).replace(/</g, "\\u003c")};
+  const command = ${JSON.stringify(WRAPPED_COMMAND)};
   let current = 0;
   const show = (index) => {
-    current = Math.max(0, Math.min(cards.length - 1, index));
-    cards.forEach((card, i) => card.classList.toggle("active", i === current));
+    current = Math.max(0, Math.min(slides.length - 1, index));
+    slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
     bars.forEach((bar, i) => bar.classList.toggle("done", i <= current));
+    const onCard = current < cards.length;
+    document.getElementById("save").disabled = !onCard;
   };
   document.getElementById("deck").addEventListener("click", (e) => {
+    if (e.target.closest("a, button, code, pre, textarea")) return;
     const rect = e.currentTarget.getBoundingClientRect();
     show(current + (e.clientX - rect.left < rect.width * 0.35 ? -1 : 1));
   });
   document.getElementById("prev").onclick = () => show(current - 1);
   document.getElementById("next").onclick = () => show(current + 1);
   document.addEventListener("keydown", (e) => {
+    if (document.getElementById("manual").open) return;
     if (e.key === "ArrowRight" || e.key === " ") show(current + 1);
     if (e.key === "ArrowLeft") show(current - 1);
   });
@@ -367,6 +484,35 @@ ${figures}
       node.textContent = e.target.checked ? node.dataset.anon : node.dataset.real;
     }
   });
+  const toast = (message) => {
+    const el = document.getElementById("toast");
+    el.textContent = message;
+    el.classList.add("show");
+    setTimeout(() => el.classList.remove("show"), 1800);
+  };
+  const copy = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return toast(${JSON.stringify(t.copied)});
+    } catch {}
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed"; area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    area.remove();
+    if (ok) return toast(${JSON.stringify(t.copied)});
+    const dialog = document.getElementById("manual");
+    document.getElementById("manualText").value = text;
+    dialog.showModal();
+    document.getElementById("manualText").select();
+  };
+  document.getElementById("closeManual").onclick = () => document.getElementById("manual").close();
+  document.getElementById("copyShare").onclick = () => copy(shareText);
+  document.getElementById("copyShareEnd").onclick = () => copy(shareText);
+  document.getElementById("copyCmd").onclick = () => copy(command);
   const png = (card) => new Promise((resolve, reject) => {
     const svg = card.querySelector("svg").cloneNode(true);
     const xml = new XMLSerializer().serializeToString(svg);
@@ -380,6 +526,7 @@ ${figures}
     img.onerror = reject;
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
   });
+  window.__wrappedPng = png;
   const download = (blob, name) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -388,14 +535,16 @@ ${figures}
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
-  const name = (i) => "claudex-wrapped-${report.year}-" + String(i + 1).padStart(2, "0") + "-" + cards[i].dataset.id + ".png";
-  document.getElementById("save").onclick = async () => download(await png(cards[current]), name(current));
-  document.getElementById("saveAll").onclick = async () => {
+  const name = (i) => ${JSON.stringify(stem)} + "-" + String(i + 1).padStart(2, "0") + ".png";
+  document.getElementById("save").onclick = async () => { if (current < cards.length) download(await png(cards[current]), name(current)); };
+  const saveAll = async () => {
     for (let i = 0; i < cards.length; i++) {
       download(await png(cards[i]), name(i));
       await new Promise((r) => setTimeout(r, 350));
     }
   };
+  document.getElementById("saveAll").onclick = saveAll;
+  document.getElementById("saveAllEnd").onclick = saveAll;
 })();
 </script>
 </body>
@@ -403,13 +552,14 @@ ${figures}
 `;
 }
 
+/** One line per card, for the terminal. */
 export function renderTerminal(report: WrappedReport, lang: Lang): string[] {
   const cards = buildStory(report, lang);
-  const lines = ["", `  ${chalk.bold(`Claudex Wrapped ${report.year}`)}`, ""];
+  const lines: string[] = [""];
   cards.forEach((card, index) => {
-    if (card.id === "summary") return;
+    if (card.id === "cover") return;
     if (card.id === "persona" && card.viz?.kind === "persona") {
-      lines.push(`  ${chalk.dim(String(index + 1).padStart(2))}  ${card.headline} ${chalk.bold.yellow(card.viz.title)}`);
+      lines.push(`  ${chalk.dim(String(index + 1).padStart(2))}  ${card.headline}${lang === "zh" ? "：" : ": "}${chalk.bold.yellow(card.viz.title)}`);
       lines.push(`      ${chalk.dim(card.viz.tagline)}`);
       return;
     }

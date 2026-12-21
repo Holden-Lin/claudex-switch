@@ -1,7 +1,7 @@
 {
-  "name": "claudex-wrapped",
+  "name": "@claudex-switch/wrapped",
   "version": "1.39.0",
-  "description": "Your year in code and AI tokens: Claude Code, Codex and OpenCode usage plus git, from local history. Run with npx.",
+  "description": "Claudex Switch Wrapped: your year of coding with AI as shareable cards, made locally from Claude Code, Codex, OpenCode and git history. Run with npx.",
   "type": "module",
   "bin": {
     "claudex-wrapped": "cli.js"
@@ -9,6 +9,9 @@
   "files": ["cli.js", "LICENSE", "README.md"],
   "engines": {
     "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "prepublishOnly": "cd ../.. && bun run build:wrapped"
@@ -18,7 +21,10 @@
     "url": "git+https://github.com/Holden-Lin/claudex-switch.git",
     "directory": "packages/claudex-wrapped"
   },
-  "homepage": "https://github.com/Holden-Lin/claudex-switch",
-  "keywords": ["claude-code", "codex", "opencode", "wrapped", "year-in-review", "tokens", "git-stats"],
+  "homepage": "https://github.com/Holden-Lin/claudex-switch#readme",
+  "bugs": {
+    "url": "https://github.com/Holden-Lin/claudex-switch/issues"
+  },
+  "keywords": ["claudex-switch", "wrapped", "year-in-review", "claude-code", "codex", "opencode", "ai-coding", "tokens", "git-stats", "cli"],
   "license": "SEE LICENSE IN LICENSE"
 }

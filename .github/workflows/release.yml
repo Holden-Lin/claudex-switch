@@ -59,24 +59,6 @@ jobs:
             gh release create "${GITHUB_REF_NAME}" ./release/*.tar.gz ./release/checksums.txt ./release/claudex-switch.rb --generate-notes
           fi
 
-      - name: Publish claudex-wrapped to npm
-        # Runs once the NPM_TOKEN secret exists (an npm token that can publish
-        # claudex-wrapped); until then releases skip it.
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        if: env.NPM_TOKEN != ''
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          cd packages/claudex-wrapped
-          if npm view "claudex-wrapped@${version}" version >/dev/null 2>&1; then
-            echo "claudex-wrapped@${version} is already on npm"
-            exit 0
-          fi
-          npm version "${version}" --no-git-tag-version --allow-same-version
-          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
-          npm publish --access public
-          git checkout -- package.json
-
       - name: Update formula on main
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -93,3 +75,56 @@ jobs:
           fi
           git commit -m "release: update Homebrew formula for ${GITHUB_REF_NAME}"
           git push origin HEAD:main
+
+  npm:
+    # Publishes @claudex-switch/wrapped in its own job after the release, so an
+    # npm problem never blocks the GitHub release or the Homebrew formula.
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC): no long-lived token needed
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Publish @claudex-switch/wrapped
+        env:
+          # Optional fallback. Without it, npm authenticates through this
+          # workflow's OIDC identity, once npmjs.com lists it as the package's
+          # trusted publisher.
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          pkg="@claudex-switch/wrapped"
+          version="${GITHUB_REF_NAME#v}"
+          if npm view "${pkg}@${version}" version >/dev/null 2>&1; then
+            echo "${pkg}@${version} is already on npm"
+            exit 0
+          fi
+          if ! npm view "${pkg}" name >/dev/null 2>&1; then
+            echo "::warning::${pkg} is not on npm yet. Publish the first version by hand, then add this workflow as its trusted publisher on npmjs.com (see docs/TODO.md)."
+            exit 0
+          fi
+          # Trusted publishing needs npm 11.5.1 or later.
+          npm install -g npm@^11.5.1
+          cd packages/claudex-wrapped
+          npm version "${version}" --no-git-tag-version --allow-same-version
+          if [ -n "${NPM_TOKEN}" ]; then
+            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
+          fi
+          npm publish --access public
