@@ -2,11 +2,15 @@
 
 ## Now
 
+- [x] 2026-12-21：v1.40.0 年度报告改为 Claudex Switch Wrapped，npm 包改名为 `@claudex-switch/wrapped`（命令 `npx @claudex-switch/wrapped`，所有命令和链接集中在 `src/lib/wrapped/brand.ts`）。每张卡底部固定显示「Claudex Switch · 2026 Wrapped」和命令；封面以品牌作标题；年度称号卡与汇总卡合并为可单独分享的年度名片。报告末页按报告自身数据推荐主项目（多工具 / 单工具重度 / 一般），不读任何配置或凭据；提供示例 `list` 效果、复制命令、复制分享文案（含三项核心数据，不含项目名、路径和提示词原文）。图片存为 `Claudex-Switch-Wrapped-2026-NN.png`。终端开头显示品牌，结尾显示三项核心数据；只有 npx 运行时才推荐主项目。README 首屏加入 Wrapped 入口和三张示例数据预览图。npm 发布拆成独立 job，用 Trusted Publishing（OIDC），`NPM_TOKEN` 作为备用。多账号推荐未做：现有数据无法在不读账号文件的前提下可靠识别多账号。验证：全量测试、文档检查、构建通过；真实数据中文、英文、隐藏项目名各导出 12 张 PNG 并逐张检查；`npm pack` 产物共 4 个文件，在只有 Node、没有 Bun 的环境下用空 HOME 和真实 HOME 各跑通一次，真实 HOME 的结果与 Bun 版一致。
+
 - [x] 2026-12-20：v1.38.0 年度总结改为 Wrapped 式故事卡：每张卡讲一个发现，标题即结论（爆发月、主力工具与模型、主线项目、每次提问 AI 自主步数、同时运行的会话数、你和 AI 的作息、缓存占比、年度口头禅、极端瞬间、年度称号、分享总结卡）。每张都是 1080×1350 的 SVG，可在浏览器单张或全部存成 PNG，可一键隐藏项目名；中英两套文案，默认跟随系统语言，`--lang` 可指定。数据不足的卡自动略过。顺带修复：Codex 等 WAL 数据库在写入方退出后（无 -shm）只读打开失败，导致 Codex 用量被悄悄少算一半以上；现在失败时以 immutable 方式重读，仍读不到就在报告里提示。验证：全量测试、类型 / 文档检查、构建通过；真实数据生成 13 张卡，中英文截图检查，无头 Chrome 实测 SVG→PNG 导出成功。
 
 - [x] 2026-12-20：v1.37.0 新增年度总结 `claudex-switch wrapped`，未安装也能 `npx claudex-wrapped`（独立 npm 包，单文件零依赖，Node 18+）。只用新用户本机已有的数据：git 全年代码量、Codex 线程数据库（全部历史）、OpenCode 数据库、Claude Code 会话日志（默认 30 天）与提问历史；报告注明每项覆盖的日期。代码量口径同时用于 `list` 走势：只算本地与远程分支（不算 attic 等备份引用、stash），rebase / cherry-pick 副本按“标题+逐文件行数”去重，单文件一次超 2000 行、单次提交超 1 万行不计。本机实测 19 秒，Node 下 `npm pack` 后经 npx 运行结果一致；全量 780 项测试、类型 / 文档检查与构建通过。
 
-- [ ] 2026-12-20：把 `claudex-wrapped` 发到 npm（名字已确认无人占用；npm 上的 `claudex-switch` 属于他人，不能用）。做法二选一：在 npm 建可发布该包的 token，存为 GitHub 仓库 secret `NPM_TOKEN`，之后每次打 tag 由 release 工作流自动发布；或本机 `npm login` 后在 `packages/claudex-wrapped` 里 `npm publish --access public` 先发一次。完成信号：另一台机器上 `npx claudex-wrapped --no-open` 输出年度摘要。
+- [ ] 2026-12-21：首发 `@claudex-switch/wrapped` 到 npm 并接上自动发布（包名改用已注册的 `@claudex-switch` 组织；旧的 `claudex-wrapped` 不再发布）。步骤：① 本机 `npm login`（需本人，含 2FA），在 `packages/claudex-wrapped` 里 `npm publish --access public` 发首版；② 在 npmjs.com 该包 Settings → Trusted publishing 添加 GitHub Actions：仓库 `Holden-Lin/claudex-switch`、工作流 `release.yml`（有报道称从未成功发布过的配置 48 小时后失效，未经 npm 官方确认；稳妥起见，配置后紧接着打下一个 tag）。之后每次打 tag，release 工作流的 `npm` job 用 OIDC 自动发布；未配置时该 job 失败，但不影响 GitHub release 与 Homebrew。完成信号：另一台机器上 `npx @claudex-switch/wrapped --no-open` 输出年度摘要，且下一个 tag 的 `npm` job 成功。
+
+- [ ] 2026-12-21：Wrapped 推广复盘：发布后第 3、7、14 天各运行一次 `scripts/promo-metrics.sh`，与基线（仓库外 `~/.local/share/claudex-switch/promo-baseline/2026-12-21.json`：20 star、14 天 40 次访问 / 25 独立访客、806 次 clone、Release 下载 1351、npm 0）对比。完成信号：三次结果都已记录，并判断是否值得继续投入。
 
 - [x] 2026-12-20：v1.36.2 修模型名带 `[1m]` 的第三方 API 账号从不提前压缩（实测涨到 61 万 token 无一次压缩）：默认压缩窗口 500K，并清除继承的百分比；账号自定义 env 优先，Claude 模型不变。
 
