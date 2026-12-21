@@ -287,9 +287,19 @@ describe("add", () => {
     logSpy.mockRestore();
   });
 
+  test("adds Vercel Token Pass through the CLI preset", async () => {
+    const choices = ["claude-apikey", "vercel-token-pass"];
+    selectHandler = async () => choices.shift()!;
+    passwordHandler = async () => "test-gateway-token";
+    inputHandler = async () => "zai/glm-5.3";
+    await add("vercel");
+    const data = await (await import("../src/providers/claude/profiles")).getProfileData("vercel");
+    expect(data).toMatchObject({ type: "api-key", apiKey: "", authToken: "test-gateway-token", model: "zai/glm-5.3" });
+  });
+
   test("adds a claude api key with model mapping config", async () => {
     const promptOrder: string[] = [];
-    const selectValues = ["claude-apikey"];
+    const selectValues = ["claude-apikey", "custom"];
     const inputValues = [
       "https://claude-proxy.example.com",
       "sonnet",
@@ -328,6 +338,7 @@ describe("add", () => {
       },
     ]);
     expect(promptOrder).toEqual([
+      "select",
       "select",
       "password",
       "input",

@@ -127,8 +127,8 @@ async function switchClaude(
   const data = await switchProfile(profileName);
   let label: string;
 
-  if (data.type === "api-key" && data.apiKey) {
-    label = chalk.dim(maskKey(data.apiKey));
+  if (data.type === "api-key" && (data.apiKey || data.authToken)) {
+    label = chalk.dim(maskKey(data.apiKey || data.authToken || ""));
   } else if (data.type === "local-cliproxyapi") {
     label = chalk.dim(
       `local ${CLI_PROXY_API_UPSTREAMS[data.upstream ?? "codex"].label} login`,

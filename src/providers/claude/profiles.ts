@@ -142,8 +142,8 @@ export async function listProfiles(): Promise<ProfileInfo[]> {
     const data = await readProfileData(entry.name);
     let label: string | null = null;
 
-    if (data.type === "api-key" && data.apiKey) {
-      label = maskKey(data.apiKey);
+    if (data.type === "api-key" && (data.apiKey || data.authToken)) {
+      label = maskKey(data.apiKey || data.authToken || "");
     } else if (data.type === "local-cliproxyapi") {
       label = "local provider proxy";
     } else {
@@ -241,8 +241,8 @@ export async function updateClaudeProfileConfig(
         subagentModel: pick("subagentModel", current.subagentModel),
         env,
       });
-      if (!next.apiKey) {
-        throw new Error("API key cannot be empty");
+      if (!next.apiKey && !next.authToken) {
+        throw new Error("API key or auth token cannot be empty");
       }
     } else if (current.type === "local-cliproxyapi") {
       const defaultModel = normalizeOptionalValue(

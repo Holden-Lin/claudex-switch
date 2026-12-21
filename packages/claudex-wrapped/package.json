@@ -1,6 +1,6 @@
 {
   "name": "claudex-wrapped",
-  "version": "1.38.0",
+  "version": "1.39.0",
   "description": "Your year in code and AI tokens: Claude Code, Codex and OpenCode usage plus git, from local history. Run with npx.",
   "type": "module",
   "bin": {

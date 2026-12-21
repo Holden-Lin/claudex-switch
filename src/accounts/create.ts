@@ -82,7 +82,7 @@ export async function createClaudeApiKeyAccount(
   await assertAliasUsable(alias);
 
   const apiKey = input.apiKey.trim();
-  if (!apiKey) throw new Error("API key cannot be empty");
+  if (!apiKey && !input.authToken?.trim()) throw new Error("API key or auth token cannot be empty");
 
   const config: ClaudeApiProfileConfig = {
     apiKey,

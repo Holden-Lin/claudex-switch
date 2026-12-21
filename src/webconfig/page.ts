@@ -204,6 +204,7 @@ const PAGE = `<!doctype html>
     subagentModel: ["子代理模型", "CLAUDE_CODE_SUBAGENT_MODEL"],
     defaultModel: ["默认模型", ""],
     binaryPath: ["本机代理可执行文件", ""],
+    preset: ["服务预设", ""],
     providerType: ["Provider 类型", ""],
     providerName: ["Provider 名称", "model_providers"],
     envKey: ["环境变量名", "env_key"]
@@ -686,20 +687,21 @@ const PAGE = `<!doctype html>
       scope: "new-claude",
       provider: "claude",
       title: "新增 Claude API Key 账号",
-      note: "创建后会立即切为当前生效的 Claude 账号（与 CLI 的 add 一致）。",
+      note: "创建后用别名 --run 启动。Vercel：填写 Auth Token 和套餐模型 ID（例如 zai/glm-5.3）；自动映射所有模型槽。建议套餐专用 Key；普通 Key 额度耗尽后转扣 Gateway 余额。保持 /fast 关闭。",
       secretFields: ["apiKey", "authToken"],
       readonly: [],
       supportsEnv: true,
       fields: [
-        { key: "apiKey" },
-        { key: "baseUrl" },
+        { key: "preset", kind: "select", options: [["custom", "Anthropic / 自定义"], ["vercel-token-pass", "Vercel Token Pass"]] },
+        { key: "apiKey", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "baseUrl", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
         { key: "authToken" },
         { key: "model" },
-        { key: "defaultFableModel" },
-        { key: "defaultOpusModel" },
-        { key: "defaultSonnetModel" },
-        { key: "defaultHaikuModel" },
-        { key: "subagentModel" }
+        { key: "defaultFableModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "defaultOpusModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "defaultSonnetModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "defaultHaikuModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "subagentModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } }
       ]
     },
     codex: {

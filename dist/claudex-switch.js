@@ -2767,7 +2767,8 @@ function apiProfileExtraEnv(config) {
       CLAUDE_CODE_AUTO_MODE_MODEL: "glm-5.3-flash",
       CLAUDE_CODE_AUTO_MODE_SERVER: "0"
     } : {},
-    ...normalizeCustomEnv(config.env)
+    ...normalizeCustomEnv(config.env),
+    ...!config.apiKey && config.authToken ? { ANTHROPIC_API_KEY: "" } : {}
   };
 }
 var CLAUDE_ENV_KEYS = [
@@ -12793,8 +12794,8 @@ async function listProfiles() {
       continue;
     const data = await readProfileData(entry.name);
     let label = null;
-    if (data.type === "api-key" && data.apiKey) {
-      label = maskKey(data.apiKey);
+    if (data.type === "api-key" && (data.apiKey || data.authToken)) {
+      label = maskKey(data.apiKey || data.authToken || "");
     } else if (data.type === "local-cliproxyapi") {
       label = "local provider proxy";
     } else {
@@ -12861,8 +12862,8 @@ async function updateClaudeProfileConfig(name, patch) {
         subagentModel: pick("subagentModel", current.subagentModel),
         env
       });
-      if (!next.apiKey) {
-        throw new Error("API key cannot be empty");
+      if (!next.apiKey && !next.authToken) {
+        throw new Error("API key or auth token cannot be empty");
       }
     } else if (current.type === "local-cliproxyapi") {
       const defaultModel = normalizeOptionalValue(pick("defaultModel", current.defaultModel));
@@ -14303,6 +14304,31 @@ async function removeOpenCodeProfile(profileId) {
   }
 }
 
+// src/providers/claude/vercel.ts
+var VERCEL_CLAUDE_BASE_URL = "https://ai-gateway.vercel.sh/claude-code";
+function vercelTokenPassConfig(token, model) {
+  if (!token.trim())
+    throw new Error("Gateway Key cannot be empty");
+  if (!model.trim())
+    throw new Error("Default model cannot be empty");
+  return {
+    apiKey: "",
+    authToken: token.trim(),
+    baseUrl: VERCEL_CLAUDE_BASE_URL,
+    model: model.trim(),
+    defaultFableModel: model.trim(),
+    defaultOpusModel: model.trim(),
+    defaultSonnetModel: model.trim(),
+    defaultHaikuModel: model.trim(),
+    subagentModel: model.trim(),
+    env: {
+      CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1",
+      ANTHROPIC_SMALL_FAST_MODEL: model.trim(),
+      CLAUDE_CODE_AUTO_MODE_MODEL: model.trim()
+    }
+  };
+}
+
 // src/commands/add.ts
 import { spawnSync as spawnSync8 } from "child_process";
 import { platform as platform5 } from "os";
@@ -14523,8 +14549,8 @@ async function createClaudeApiKeyAccount(input) {
   const alias = input.alias.trim();
   await assertAliasUsable(alias);
   const apiKey = input.apiKey.trim();
-  if (!apiKey)
-    throw new Error("API key cannot be empty");
+  if (!apiKey && !input.authToken?.trim())
+    throw new Error("API key or auth token cannot be empty");
   const config = {
     apiKey,
     baseUrl: input.baseUrl,
@@ -17083,7 +17109,7 @@ async function addClaudeApiKey(alias) {
   const config = await promptClaudeApiConfig();
   await createClaudeApiKeyAccount({ alias, ...config });
   blank();
-  success2(`${source_default.bold(alias)} created  ${source_default.dim(maskKey(config.apiKey))}`);
+  success2(`${source_default.bold(alias)} created  ${source_default.dim(maskKey(config.apiKey || config.authToken || ""))}`);
   hintUseOrRun(alias);
   await maybeSetupRelayBalance(config.baseUrl);
   blank();
@@ -17161,6 +17187,19 @@ async function maybeSetupRelayBalance(baseUrl) {
   }
 }
 async function promptClaudeApiConfig() {
+  const preset = await esm_default5({
+    message: "API provider",
+    choices: [
+      { name: "Anthropic / custom endpoint", value: "custom" },
+      { name: "Vercel Token Pass", value: "vercel-token-pass" }
+    ]
+  });
+  if (preset === "vercel-token-pass") {
+    hint("Use a Token Pass-scoped key to stop when credit runs out. Standard keys fall back to paid Gateway credits. Keep /fast off; choose a featured Token Pass model.");
+    const token = await esm_default4({ message: "AI Gateway Key", mask: "*", validate: (v) => !!v.trim() || "Gateway Key cannot be empty" });
+    const model = await esm_default3({ message: "Token Pass model ID", default: "zai/glm-5.3", validate: (v) => !!v.trim() || "Model cannot be empty" });
+    return vercelTokenPassConfig(token, model);
+  }
   const apiKey = await esm_default4({
     message: "Paste your Anthropic API key",
     mask: "*",
@@ -18252,8 +18291,8 @@ async function switchClaude(alias, profileName) {
   }
   const data = await switchProfile(profileName);
   let label;
-  if (data.type === "api-key" && data.apiKey) {
-    label = source_default.dim(maskKey(data.apiKey));
+  if (data.type === "api-key" && (data.apiKey || data.authToken)) {
+    label = source_default.dim(maskKey(data.apiKey || data.authToken || ""));
   } else if (data.type === "local-cliproxyapi") {
     label = source_default.dim(`local ${CLI_PROXY_API_UPSTREAMS[data.upstream ?? "codex"].label} login`);
   } else {
@@ -20662,8 +20701,8 @@ async function getClaudeAccountInfo(entry, activeProfile, withUsage) {
       }
       if (!status.loggedIn)
         info.status = "login-required";
-    } else if (profileData.type === "api-key" && profileData.apiKey) {
-      info.plan = maskKey(profileData.apiKey);
+    } else if (profileData.type === "api-key" && (profileData.apiKey || profileData.authToken)) {
+      info.plan = maskKey(profileData.apiKey || profileData.authToken || "");
       if (withUsage && profileData.baseUrl) {
         info.balance = await fetchRelayBalance(profileData.baseUrl, profileData.apiKey);
       }
@@ -21627,7 +21666,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.38.0",
+  version: "1.39.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -22433,6 +22472,7 @@ var PAGE = `<!doctype html>
     subagentModel: ["子代理模型", "CLAUDE_CODE_SUBAGENT_MODEL"],
     defaultModel: ["默认模型", ""],
     binaryPath: ["本机代理可执行文件", ""],
+    preset: ["服务预设", ""],
     providerType: ["Provider 类型", ""],
     providerName: ["Provider 名称", "model_providers"],
     envKey: ["环境变量名", "env_key"]
@@ -22915,20 +22955,21 @@ var PAGE = `<!doctype html>
       scope: "new-claude",
       provider: "claude",
       title: "新增 Claude API Key 账号",
-      note: "创建后会立即切为当前生效的 Claude 账号（与 CLI 的 add 一致）。",
+      note: "创建后用别名 --run 启动。Vercel：填写 Auth Token 和套餐模型 ID（例如 zai/glm-5.3）；自动映射所有模型槽。建议套餐专用 Key；普通 Key 额度耗尽后转扣 Gateway 余额。保持 /fast 关闭。",
       secretFields: ["apiKey", "authToken"],
       readonly: [],
       supportsEnv: true,
       fields: [
-        { key: "apiKey" },
-        { key: "baseUrl" },
+        { key: "preset", kind: "select", options: [["custom", "Anthropic / 自定义"], ["vercel-token-pass", "Vercel Token Pass"]] },
+        { key: "apiKey", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "baseUrl", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
         { key: "authToken" },
         { key: "model" },
-        { key: "defaultFableModel" },
-        { key: "defaultOpusModel" },
-        { key: "defaultSonnetModel" },
-        { key: "defaultHaikuModel" },
-        { key: "subagentModel" }
+        { key: "defaultFableModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "defaultOpusModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "defaultSonnetModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "defaultHaikuModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } },
+        { key: "subagentModel", showWhen: function(d) { return d.fields.preset !== "vercel-token-pass"; } }
       ]
     },
     codex: {
@@ -23767,9 +23808,6 @@ function sanitizeFields(fields) {
 function validateClaudeFields(fields) {
   if (fields.baseUrl !== undefined)
     requireValidUrl(fields.baseUrl);
-  if (fields.apiKey !== undefined && !fields.apiKey.trim()) {
-    throw new Error("API Key 不能为空");
-  }
 }
 
 // src/webconfig/create.ts
@@ -23793,9 +23831,18 @@ async function createAccount(request) {
   await createCodex(request, alias, fields);
 }
 async function createClaude(request, alias, fields) {
+  if (fields.preset === "vercel-token-pass") {
+    const config = vercelTokenPassConfig(fields.authToken ?? "", fields.model ?? "");
+    await createClaudeApiKeyAccount({
+      alias,
+      ...config,
+      env: { ...config.env, ...validateCustomEnv(request.env) }
+    });
+    return;
+  }
   const apiKey = (fields.apiKey ?? "").trim();
-  if (!apiKey)
-    throw new Error("API Key 不能为空");
+  if (!apiKey && !fields.authToken?.trim())
+    throw new Error("API Key 或 Auth Token 不能为空");
   const baseUrl = optional(fields.baseUrl);
   if (baseUrl)
     requireValidUrl(baseUrl);

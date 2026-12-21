@@ -803,6 +803,42 @@ describe("webconfig account creation", () => {
     });
   });
 
+  test("Vercel Token Pass saves, launches with bearer auth, edits and cleans up on switch", async () => {
+    await seedAliases([]);
+    await createAccount({ provider: "claude", alias: "vercel", fields: {
+      preset: "vercel-token-pass", authToken: "test-gateway-token", model: "zai/glm-5.3",
+    } });
+    expect(findAccount(await buildSnapshot(), "vercel").isActive).toBe(false);
+    const data = await getProfileData("vercel") as ApiKeyProfileData;
+    expect(data.apiKey).toBe("");
+    const path = await prepareApiProfileClaudeSettings("vercel", data);
+    const settings = JSON.parse(await readFile(path, "utf8"));
+    expect(settings.env).toMatchObject({
+      ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "test-gateway-token",
+      ANTHROPIC_BASE_URL: "https://ai-gateway.vercel.sh/claude-code",
+      CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1",
+      ANTHROPIC_DEFAULT_FABLE_MODEL: "zai/glm-5.3",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "zai/glm-5.3",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "zai/glm-5.3",
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "zai/glm-5.3",
+      CLAUDE_CODE_SUBAGENT_MODEL: "zai/glm-5.3",
+      CLAUDE_CODE_AUTO_MODE_MODEL: "zai/glm-5.3",
+    });
+    const use = (await import("../src/commands/use")).use;
+    await use("vercel");
+    expect((await readSettings()).env?.ANTHROPIC_API_KEY).toBe("");
+    const results = await applyChanges([{ alias: "vercel", fields: { apiKey: "", authToken: "rotated-test-token" } }]);
+    expect(results[0]?.ok).toBe(true);
+    expect((await readSettings()).env?.ANTHROPIC_AUTH_TOKEN).toBe("rotated-test-token");
+    await createAccount({ provider: "claude", alias: "direct", fields: { apiKey: "test-direct-key" } });
+    await use("direct");
+    const env = (await readSettings()).env;
+    expect(env?.ANTHROPIC_API_KEY).toBe("test-direct-key");
+    expect(env?.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+    expect(env?.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY).toBeUndefined();
+    expect(env?.CLAUDE_CODE_AUTO_MODE_MODEL).toBeUndefined();
+  });
+
   test("creates a Codex relay account and writes config.toml", async () => {
     await seedAliases([]);
 

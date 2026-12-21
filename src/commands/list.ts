@@ -698,8 +698,8 @@ async function getClaudeAccountInfo(
         info.plan = result.plan ?? info.plan;
       }
       if (!status.loggedIn) info.status = "login-required";
-    } else if (profileData.type === "api-key" && profileData.apiKey) {
-      info.plan = maskKey(profileData.apiKey);
+    } else if (profileData.type === "api-key" && (profileData.apiKey || profileData.authToken)) {
+      info.plan = maskKey(profileData.apiKey || profileData.authToken || "");
       if (withUsage && profileData.baseUrl) {
         info.balance = await fetchRelayBalance(
           profileData.baseUrl,

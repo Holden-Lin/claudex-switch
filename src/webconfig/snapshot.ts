@@ -386,8 +386,5 @@ function sanitizeFields(
 
 function validateClaudeFields(fields: Record<string, string>): void {
   if (fields.baseUrl !== undefined) requireValidUrl(fields.baseUrl);
-  if (fields.apiKey !== undefined && !fields.apiKey.trim()) {
-    throw new Error("API Key 不能为空");
-  }
 }
 

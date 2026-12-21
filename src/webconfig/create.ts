@@ -1,3 +1,4 @@
+import { vercelTokenPassConfig } from "../providers/claude/vercel";
 import { checkAlias, findAliasByTarget, loadAliases } from "../alias/store";
 import {
   codexApiAccountKey,
@@ -53,8 +54,15 @@ async function createClaude(
   alias: string,
   fields: Record<string, string>,
 ): Promise<void> {
+  if (fields.preset === "vercel-token-pass") {
+    const config = vercelTokenPassConfig(fields.authToken ?? "", fields.model ?? "");
+    await createClaudeApiKeyAccount({
+      alias, ...config, env: { ...config.env, ...validateCustomEnv(request.env) },
+    });
+    return;
+  }
   const apiKey = (fields.apiKey ?? "").trim();
-  if (!apiKey) throw new Error("API Key 不能为空");
+  if (!apiKey && !fields.authToken?.trim()) throw new Error("API Key 或 Auth Token 不能为空");
 
   const baseUrl = optional(fields.baseUrl);
   if (baseUrl) requireValidUrl(baseUrl);

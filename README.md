@@ -63,6 +63,14 @@ claudex-switch work          # 设为默认账号（只有这一步改变全局�
 ```
 > 💡 **已有账号一键迁移**：如果你之前使用过 `claude-switch` 或 `codex-auth`，直接执行 `claudex-switch import` 即可自动导入现有全部 profile。
 
+### Vercel Token Pass
+
+运行 `claudex-switch add vercel`，选择 **Claude API Key → Vercel Token Pass**，填写 AI Gateway Key 和套餐模型 ID（例如 `zai/glm-5.3`），再运行 `claudex-switch vercel --run`。网页新增 Claude API 账号也可选择此预设。
+
+预设直接连接 Vercel，开启 `/model` 模型发现，并将主模型、各档模型和子代理映射到所选模型。请保持 `/fast` 关闭，并选用套餐覆盖的模型。切换 `/model` 只改变主模型，其余模型槽仍使用创建时的映射，可在网页配置中修改。
+
+建议使用 Token Pass 专用 Key：额度用完即停止；普通 Gateway Key 会转扣 Gateway 余额。请求后在 Vercel 控制台确认 provider 为 Token Pass。详见 [官方文档](https://vercel.com/docs/ai-gateway/token-pass/coding-agents#claude-code)。添加账号不会改变全局默认，只有 `claudex-switch vercel` 会切换默认账号。
+
 ### 2. 查看所有账号与实时额度看板
 ```bash
 claudex-switch list

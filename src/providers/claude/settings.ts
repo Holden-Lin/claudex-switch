@@ -76,6 +76,7 @@ export function apiProfileExtraEnv(config: ClaudeApiProfileConfig): CustomEnv {
       CLAUDE_CODE_AUTO_MODE_SERVER: "0",
     } : {}),
     ...normalizeCustomEnv(config.env),
+    ...(!config.apiKey && config.authToken ? { ANTHROPIC_API_KEY: "" } : {}),
   };
 }
 

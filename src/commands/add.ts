@@ -1,3 +1,4 @@
+import { vercelTokenPassConfig } from "../providers/claude/vercel";
 import { spawnSync } from "child_process";
 import { platform } from "os";
 import chalk from "chalk";
@@ -395,7 +396,7 @@ async function addClaudeApiKey(alias: string): Promise<void> {
   await createClaudeApiKeyAccount({ alias, ...config });
   blank();
   success(
-    `${chalk.bold(alias)} created  ${chalk.dim(maskKey(config.apiKey))}`,
+    `${chalk.bold(alias)} created  ${chalk.dim(maskKey(config.apiKey || config.authToken || ""))}`,
   );
   hintUseOrRun(alias);
   await maybeSetupRelayBalance(config.baseUrl);
@@ -504,6 +505,20 @@ async function maybeSetupRelayBalance(
 }
 
 async function promptClaudeApiConfig(): Promise<ClaudeApiProfileConfig> {
+  const preset = await select({
+    message: "API provider",
+    choices: [
+      { name: "Anthropic / custom endpoint", value: "custom" },
+      { name: "Vercel Token Pass", value: "vercel-token-pass" },
+    ],
+  });
+  if (preset === "vercel-token-pass") {
+    hint("Use a Token Pass-scoped key to stop when credit runs out. Standard keys fall back to paid Gateway credits. Keep /fast off; choose a featured Token Pass model.");
+    const token = await password({ message: "AI Gateway Key", mask: "*", validate: v => !!v.trim() || "Gateway Key cannot be empty" });
+    const model = await input({ message: "Token Pass model ID", default: "zai/glm-5.3", validate: v => !!v.trim() || "Model cannot be empty" });
+    return vercelTokenPassConfig(token, model);
+  }
+
   const apiKey = await password({
     message: "Paste your Anthropic API key",
     mask: "*",

@@ -1,3 +1,5 @@
+import { createClaudeApiKeyAccount } from "../src/accounts/create";
+import { vercelTokenPassConfig } from "../src/providers/claude/vercel";
 import {
   afterEach,
   beforeEach,
@@ -654,6 +656,20 @@ describe("run alias session", () => {
 
     const mode = (await stat(settingsFile)).mode & 0o777;
     expect(mode).toBe(0o600);
+  });
+
+  test("Vercel preset reaches the Claude launch with isolated bearer auth", async () => {
+    await createClaudeApiKeyAccount({ alias: "vercel", ...vercelTokenPassConfig("test-token", "zai/glm-5.3") });
+    const calls: SpawnCall[] = [];
+    await runAliasSession("vercel", [], createSpawn(calls));
+    expect(calls[0]?.command).toBe("claude");
+    expect(calls[0]?.env?.ANTHROPIC_API_KEY).toBe("");
+    expect(calls[0]?.env?.ANTHROPIC_AUTH_TOKEN).toBe("test-token");
+    expect(calls[0]?.env?.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY).toBe("1");
+    const settings = JSON.parse(await readFile(claudeProfileClaudeSettingsFile("vercel"), "utf8"));
+    expect(settings.env.ANTHROPIC_BASE_URL).toBe("https://ai-gateway.vercel.sh/claude-code");
+    expect(settings.env.CLAUDE_CODE_SUBAGENT_MODEL).toBe("zai/glm-5.3");
+    expect((await readState()).active).not.toBe("vercel");
   });
 
   test("API-key run keeps full Claude features and pre-approves only its own key in the private config", async () => {
