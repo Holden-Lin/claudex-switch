@@ -26,6 +26,8 @@ export interface Card {
   id: string;
   kicker: string;
   headline: string;
+  /** The headline with project names replaced, when it names one. */
+  headlineAnon?: string;
   viz?: Viz;
   body: string[];
   /** Which data and dates the card stands on. */
@@ -107,8 +109,28 @@ function aiSpan(report: WrappedReport): { from: string; to: string; days: number
   return { from, to, days: dayCount(from, to) };
 }
 
+/** Which machines the data came from and what merging removed. */
+export function multiNote(report: WrappedReport, lang: Lang): string {
+  const devices = report.devices ?? [];
+  if (devices.length < 2) return "";
+  const d = report.multi!.duplicates;
+  const removed = d.sessions + d.commits + d.prompts > 0;
+  return lang === "zh"
+    ? `已合并 ${devices.length} 台设备的数据${removed ? `，排除了重复的 ${d.sessions} 个会话、${d.commits} 次提交` : ""}`
+    : `Merged from ${devices.length} machines${removed ? `; ${d.sessions} duplicate sessions and ${d.commits} duplicate commits left out` : ""}`;
+}
+
 export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
   const notes: string[] = [];
+  const merged = multiNote(report, lang);
+  if (merged) {
+    notes.push(`${merged}${lang === "zh" ? "。口头禅只统计本机。" : ". Catchphrases count this machine only."}`);
+    for (const device of report.devices!) {
+      if (device.from && device.from > `${report.year}-02-28`) {
+        notes.push(lang === "zh" ? `${device.kind} · ${device.label} 的记录从 ${fmtDay(device.from, lang)}开始。` : `${device.kind} · ${device.label} has history from ${fmtDay(device.from, lang)}.`);
+      }
+    }
+  }
   const late = (from: string | null) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
   if (late(claude)) {
@@ -197,6 +219,7 @@ const KICKERS: Record<string, { zh: string; en: string }> = {
   cover: { zh: "年度报告", en: "YEAR IN REVIEW" },
   months: { zh: "代码产量", en: "YOUR OUTPUT" },
   tools: { zh: "工具", en: "YOUR TOOLS" },
+  devices: { zh: "开发集群", en: "YOUR MACHINES" },
   models: { zh: "模型", en: "YOUR MODELS" },
   project: { zh: "年度项目", en: "TOP PROJECT" },
   autonomy: { zh: "放手程度", en: "AUTONOMY" },
@@ -212,6 +235,7 @@ const PALETTE: Record<string, { colors: [string, string]; accent: string }> = {
   cover: { colors: ["#0b1026", "#3b1d6e"], accent: "#c4b5fd" },
   months: { colors: ["#04140f", "#0f5c4a"], accent: "#6ee7b7" },
   tools: { colors: ["#1a0c06", "#6b2a10"], accent: "#fdba74" },
+  devices: { colors: ["#0c0c0c", "#3a3a3a"], accent: "#fde68a" },
   models: { colors: ["#07122a", "#1d4f91"], accent: "#93c5fd" },
   project: { colors: ["#1c0726", "#6b1d5c"], accent: "#f0abfc" },
   autonomy: { colors: ["#04131f", "#0f4c75"], accent: "#7dd3fc" },
@@ -223,13 +247,20 @@ const PALETTE: Record<string, { colors: [string, string]; accent: string }> = {
   persona: { colors: ["#1f1200", "#8a5a00"], accent: "#fde68a" },
 };
 
+/** The report with no catchphrase in it, for cards written to files to share. */
+export function withoutPhrases(report: WrappedReport): WrappedReport {
+  return { ...report, insights: { ...report.insights, phrases: { ...report.insights.phrases, top: [] } } };
+}
+
 export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const zh = lang === "zh";
   const n = (v: number) => fmtNum(v, lang);
   const i = report.insights;
   const ai = aiSpan(report);
   const aiNote = ai
-    ? zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`
+    ? report.devices && report.devices.length >= 2
+      ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`
+      : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`
     : "";
   const gitNote = report.coverage.git.from
     ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}`
@@ -298,6 +329,32 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
     });
   }
 
+  // Machines, when several were merged.
+  const devices = report.devices ?? [];
+  if (devices.length >= 2 && tokens > 0) {
+    const lead = devices[0]!;
+    const multi = report.multi!;
+    // Cards name a machine by its kind only, never its host name: "Mac mini", "MacBook Pro 2".
+    const seen = new Map<string, number>();
+    const names = devices.map((d) => {
+      const nth = (seen.get(d.kind) ?? 0) + 1;
+      seen.set(d.kind, nth);
+      return devices.filter((x) => x.kind === d.kind).length > 1 ? `${d.kind} ${nth}` : d.kind;
+    });
+    push("devices", {
+      headline: zh
+        ? `你的 AI 开发团队分布在 ${devices.length} 台设备上，${pct(lead.share)}% 的算力来自 ${lead.kind}`
+        : `Your AI dev team ran on ${devices.length} machines; ${pct(lead.share)}% of the tokens came from the ${lead.kind}`,
+      viz: { kind: "bars", items: devices.map((d, k) => ({ label: `${names[k]} · ${zh ? `${d.activeDays} 天` : `${d.activeDays} days`}`, value: n(d.tokens), share: d.tokens / lead.tokens })) },
+      body: [multi.peakDevices >= 2
+        ? zh
+          ? `最多 ${multi.peakDevices} 台设备同时有 AI 在工作${multi.firstParallelDay ? `，第一次是 ${fmtDay(multi.firstParallelDay, lang)}` : ""}`
+          : `Up to ${multi.peakDevices} machines had agents working at once${multi.firstParallelDay ? `, first on ${fmtDay(multi.firstParallelDay, lang)}` : ""}`
+        : zh ? "各台设备轮流上阵，没有同时工作过" : "The machines took turns; never two at once"],
+      note: multiNote(report, lang),
+    });
+  }
+
   // Models.
   const models = report.tokens.topModels.filter((m) => m.model !== "unknown").slice(0, 5);
   if (models.length >= 2) {
@@ -319,10 +376,12 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
     const leadShare = (byTokens ? lead.tokens : lead.added) / Math.max(1, total);
     const anon = (index: number) => (zh ? `项目 ${String.fromCharCode(65 + index)}` : `Project ${String.fromCharCode(65 + index)}`);
     const max = Math.max(...projects.map((p) => (byTokens ? p.tokens : p.added)));
+    const leadLine = (name: string) => byTokens
+      ? zh ? `一个 ${name}，吃掉了你 ${pct(leadShare)}% 的 AI 算力` : `${name} ate ${pct(leadShare)}% of your AI`
+      : zh ? `${name} 拿走了你 ${pct(leadShare)}% 的代码` : `${name} took ${pct(leadShare)}% of your code`;
     push("project", {
-      headline: byTokens
-        ? zh ? `一个 ${lead.name}，吃掉了你 ${pct(leadShare)}% 的 AI 算力` : `${lead.name} ate ${pct(leadShare)}% of your AI`
-        : zh ? `${lead.name} 拿走了你 ${pct(leadShare)}% 的代码` : `${lead.name} took ${pct(leadShare)}% of your code`,
+      headline: leadLine(lead.name),
+      headlineAnon: leadLine(anon(0)),
       viz: {
         kind: "bars",
         items: projects.map((p, index) => ({
@@ -449,7 +508,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
         ...(code.added ? [{ value: `+${n(code.added)}`, label: zh ? "行代码" : "lines of code" }] : []),
         ...(tokens ? [{ value: n(tokens), label: "tokens" }] : []),
         { value: String(report.activeDays), label: zh ? "个活跃日" : "active days" },
-        ...(i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个 AI 同时在跑" : "AIs at once" }] : []),
+        ...(i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个会话同时在跑" : "sessions at once" }] : []),
         ...(i.autonomy ? [{ value: String(i.autonomy.stepsMedian), label: zh ? "步 / 每次提问" : "steps per prompt" }] : []),
         ...(p.top[0] ? [{ value: `「${p.top[0].text}」`, label: zh ? "年度口头禅" : "phrase of the year" }] : []),
       ].slice(0, 4),

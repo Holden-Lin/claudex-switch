@@ -30,3 +30,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Wrapped 的分享卡二维码使用 Kazuhiko Arase 的 `qrcode-generator` 2.0.4（MIT License），源码原样收录在 `src/lib/wrapped/share/vendor/qrcode.js`，并打包进 `claudex-switch`、`@claudex-switch/wrapped` 与公开活动页。
+
+来源：https://github.com/kazuhikoarase/qrcode-generator
+
+Copyright (c) 2009 Kazuhiko Arase
+
+Licensed under the MIT license: http://www.opensource.org/licenses/mit-license.php

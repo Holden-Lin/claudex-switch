@@ -6,7 +6,7 @@
 // Set SMOKE_NODE to pick the node binary (default: `node` on PATH).
 import { Database } from "bun:sqlite";
 import { execFileSync, spawnSync } from "child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import * as zlib from "zlib";
@@ -55,8 +55,8 @@ write(join(codex, "sessions", "2026", "01", "01", `rollout-2026-01-01T00-00-00-$
 ]))));
 
 const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: "", CLAUDE_CONFIG_DIR: "", XDG_DATA_HOME: join(home, ".local", "share") };
-const run = (args: string[]) => {
-  const result = spawnSync(node, [cli, "--no-open", ...args], { env, encoding: "utf-8" });
+const run = (args: string[], runEnv = env) => {
+  const result = spawnSync(node, [cli, "--no-open", ...args], { env: runEnv, encoding: "utf-8", timeout: 300_000 });
   if (result.status !== 0) throw new Error(`cli exited ${result.status}\n${result.stderr}`);
   return result.stdout;
 };
@@ -83,6 +83,46 @@ try {
   run(["--out", out, "--lang", "en"]);
   const html = readFileSync(out, "utf-8");
   check("report page written with the brand", html.includes("Claudex Switch") && html.includes("npx @claudex-switch/wrapped"), html.length);
+
+  // The page's card kit runs as plain script.
+  const block = html.split("<script>\n").find((b) => b.includes("function WrappedKit")) ?? "";
+  const kit = new Function(`${block.slice(0, block.indexOf("\n(() => {"))}\nreturn WrappedKit(qrcode);`)();
+  const svg = kit.render({ v: 1, year: 2026, lang: "ja", template: "starter", theme: "festive", ratio: "9:16", nick: "smoke", title: "", qr: true, stats: [{ id: "days", value: 3 }] });
+  check("page kit renders a card", svg.startsWith("<svg") && svg.includes("@smoke"), svg.length);
+
+  // Cards as images, with whatever browser this machine has.
+  const cards = join(home, "cards");
+  run(["--png", cards, "--lang", "zh"]);
+  const summary = JSON.parse(readFileSync(join(cards, "summary.json"), "utf-8"));
+  const first = summary.cards[0].file as string;
+  check("share text written", readFileSync(join(cards, "share.txt"), "utf-8").includes("npx @claudex-switch/wrapped"), summary.shareText.length);
+  if (summary.renderer) {
+    const png = readFileSync(first);
+    const ok = png.subarray(1, 4).toString() === "PNG" && png.readUInt32BE(16) === 1080 && png.readUInt32BE(20) === 1350;
+    check(`card rendered as PNG by ${summary.renderer}`, ok, { file: first, bytes: png.length });
+  } else {
+    check("no renderer: card kept as SVG", first.endsWith(".svg") && existsSync(first), first);
+  }
+
+  // A second machine holding a copy of the same history: merged, every copy counted once.
+  const other = mkdtempSync(join(tmpdir(), "wrapped-smoke-other-"));
+  cpSync(home, other, { recursive: true });
+  const exportFile = join(home, "other.wrapped");
+  run(["--export", exportFile], { ...env, HOME: other, USERPROFILE: other, XDG_DATA_HOME: join(other, ".local", "share") });
+  const merged = JSON.parse(run(["--json", "--import", exportFile]));
+  check("merge keeps totals for copied history", merged.tokens.total === report.tokens.total && merged.code.added === report.code.added, { before: report.tokens.total, after: merged.tokens.total });
+  check("merge names two machines", merged.devices?.length === 2 && merged.multi.duplicates.sessions > 0, merged.multi?.duplicates);
+  // The command --host runs on the other machine, run here through sh with the bundle on stdin.
+  if (process.platform !== "win32") {
+    const { remotePlan } = await import("../src/lib/wrapped/remote");
+    const { parseExport } = await import("../src/lib/wrapped/devices");
+    const plan = await remotePlan(new Date().getFullYear(), "0.0.0", cli);
+    const remote = spawnSync("/bin/sh", ["-c", plan.command], { input: plan.stdin!, env: { ...env, HOME: other, PATH: `${dirname(spawnSync(node, ["-p", "process.execPath"], { encoding: "utf-8" }).stdout.trim())}:${process.env.PATH}` }, maxBuffer: 64 * 1024 * 1024 });
+    let parsed: { usage: unknown[] } | null = null;
+    try { parsed = parseExport(remote.stdout); } catch {}
+    check("remote command runs the piped bundle", remote.status === 0 && !!parsed && parsed.usage.length > 0, { status: remote.status, err: remote.stderr.toString().split("\n").filter((l) => /rror/.test(l)).slice(0, 2) });
+  }
+  try { rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
 } finally {
   // Best effort: Windows can still hold a handle on the fixture for a moment.
   try {

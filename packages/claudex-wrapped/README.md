@@ -17,10 +17,13 @@ Generated locally · no sign-up · your coding history never leaves your machine
 
 It opens a deck of cards in your browser, one finding each: your code burst month, which tool and model carried your tokens, your main project, how many steps your AI takes per prompt, how many agents you ran at once, when you and your agents work, your phrase of the year, your most extreme days, and a name card with your title for the year. Every card is 1080×1350 and saves as a PNG. There is a switch to hide project names, and a button that copies a ready-made post with your top three figures.
 
+At the end, **Make my card** picks the share card that fits your year best (Compute Tycoon, Agent Conductor, One-Person Team, The Engineer and more): choose the figures, a nickname, a theme and a size (1:1, 4:5, 9:16), in Chinese, English or Japanese. **Share from my phone** shows a QR code that opens the same card on the [Wrapped page](https://holden-lin.github.io/claudex-switch/wrapped/), ready to save or share. On a phone without your computer? That page gives you a message for an AI agent that can work on your computer.
+
 ## Privacy
 
 - Reads only what is already on your machine. Nothing is uploaded, and the report page makes no network requests.
 - Does not read credentials or API keys.
+- A share card, its text and its QR link carry only the figures you picked. Project names and your catchphrase are off unless you turn them on. The QR link keeps the card after the `#`, which browsers never send to a server.
 - Cards and the share text never show local paths or full prompts. Project and file names appear on a few cards, and the switch hides them. Phrases appear only if they are 12 characters or fewer and you used them at least 3 times.
 
 ## What it can see
@@ -41,13 +44,34 @@ Lines are counted on local and remote branches, once per change. A rebased or ch
 ## Options
 
 ```
---year <yyyy>   Year to summarize (default: this year)
---scan <dir>    Also count every git repo under <dir> (repeatable)
---lang zh|en    Card language (default: your system language)
---out <file>    Where to write the HTML report (default: a temp file)
---no-open       Do not open the report in a browser
---json          Print the numbers as JSON
+--year <yyyy>        Year to summarize (default: this year)
+--scan <dir>         Also count every git repo under <dir> (repeatable)
+--lang zh|en|ja      Language (default: your system language)
+--out <file>         Where to write the HTML report (default: a temp file)
+--no-open            Do not open the report in a browser
+--json               Print the numbers as JSON
+
+--png [dir]          Save the recommended share cards as PNG, plus share.txt and summary.json
+--all                Also save every story card (project names hidden)
+--template <id>      tokens, conductor, solo, engineer, growth, efficiency, fun, cluster, starter
+--theme <t>          classic, mono, festive
+--ratio <r>          1:1, 4:5, 9:16
+--nick <name>        Name on the card
+--qr                 Add a "make yours" QR code (it links the public page, not your card)
+--show-projects      Allow project names on cards
+--show-phrase        Allow your catchphrase on cards
+--private            Never project names or phrases (the default)
+
+--export <file>      Save this machine's figures for merging elsewhere ("-" for stdout)
+--import <file>      Merge another machine's export (repeatable)
+--host <name>        Read another machine over SSH you already use (repeatable)
+--multi              Pick machines from Tailscale and ~/.ssh/config
+--serve              Show the private report on your phone through Tailscale (tailnet only, 30 min)
 ```
+
+`--png` borrows a Chrome, Edge, Chromium or Brave you already have (or `rsvg-convert`) and never downloads one; without any, cards are saved as SVG.
+
+An export holds figures, times and project names: no prompts, conversations, code, paths or accounts. Merging counts each session, commit and prompt once even when several machines hold a copy. `--host` runs this same version on the other machine through your existing SSH (host keys checked, nothing installed there); that machine needs Node 18+.
 
 Needs Node 18+ and git. Reading the Codex and OpenCode databases uses `sqlite3` when present, otherwise the SQLite built into Node 22.5+.
 
@@ -55,4 +79,4 @@ Needs Node 18+ and git. Reading the Codex and OpenCode databases uses `sqlite3` 
 
 Wrapped is one feature of [Claudex Switch](https://github.com/Holden-Lin/claudex-switch), a local CLI that switches accounts and shows the remaining quota and reset times for Claude Code, Codex and OpenCode from one terminal. Once it is installed, the same report is `claudex-switch wrapped`.
 
-Source-available under MIT with the Commons Clause; see `LICENSE`.
+Source-available under MIT with the Commons Clause; see `LICENSE`. QR codes are drawn with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase (MIT), bundled in `cli.js`.
