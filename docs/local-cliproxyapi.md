@@ -38,7 +38,7 @@ Antigravity（agy / Gemini 订阅）首次运行时先确认代理使用风险�
 
 上下文窗口取自订阅目录：Claude Code 不认识这些模型 ID，默认按 200K 计算，1M 的模型会过早压缩。现在每个模型按订阅报告的窗口压缩（如 WorkBuddy AI 的 deepseek-v4.1-flash 为 1M，kimi-k2.6 为 256K），`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` 等百分比设置按此窗口生效。旧账号在代理空闲时下次启动会自动重启并补齐窗口。
 
-WorkBuddy 按积分计费。目录标出免费（x0.00）模型时，Claude Code 的四个档位以及它自己的模型 ID（包括共享设置里 `/model` 存下的 `claude-opus-5-5`）默认都映射到窗口最大的免费模型，WorkBuddy AI 上是 `deepseek-v4.1-flash`（1M）。此前主档位默认映射到目录第一项 Auto（`default-model`，按实际路由扣积分，窗口 176K），haiku 档映射到 `glm-5.3-flash`（x0.08），不带 `--model` 启动时会悄悄消耗积分。免费计划的积分用完后，这两个模型返回 `14018 Credits exhausted`，免费模型照常可用。已有账号的代理空闲时，下次启动会自动重启；此前自动选中的付费档位迁移一次。之后若在私有 `.env` 里把档位手动改成付费模型，会保留；也可以随时在 `/model` 里选付费模型。
+WorkBuddy 按积分计费。目录标出免费（x0.00）模型时，Claude Code 的四个档位以及它自己的模型 ID（包括共享设置里 `/model` 存下的 `claude-opus-5-6`）默认都映射到窗口最大的免费模型，WorkBuddy AI 上是 `deepseek-v4.1-flash`（1M）。此前主档位默认映射到目录第一项 Auto（`default-model`，按实际路由扣积分，窗口 176K），haiku 档映射到 `glm-5.3-flash`（x0.08），不带 `--model` 启动时会悄悄消耗积分。免费计划的积分用完后，这两个模型返回 `14018 Credits exhausted`，免费模型照常可用。已有账号的代理空闲时，下次启动会自动重启；此前自动选中的付费档位迁移一次。之后若在私有 `.env` 里把档位手动改成付费模型，会保留；也可以随时在 `/model` 里选付费模型。
 
 WorkBuddy（国内版与国际版）的 auto mode 权限分类器默认使用 `deepseek-v4.1-flash`（目录中存在时）；不设置时跟随 sonnet 档位，每次判定工具调用都会请求一次。此设置只写入该账号 `--run` 的私有设置文件，不影响普通 Claude Code 及其他账号；可在账号自定义 env 中设置 `CLAUDE_CODE_AUTO_MODE_MODEL` 覆盖。
 
@@ -209,7 +209,7 @@ v1.25.7 起，每次启动核对代理当前注册的模型 ID，保留仍有效
 v1.25.8 起，新启动的代理会先等待目录稳定。CLIProxyAPI 7.3.20 启动约 2 秒先返回二进制内置的旧目录（只有已停用的 Opus / Sonnet 4.6），约 4 秒后换成远程目录（含 `claude-opus-5-5-high`、`claude-sonnet-5-5-high`）。旧版取第一份目录，于是默认映射停在 Opus 4.6，`claude-opus-5-5` 无对应项。若共享 `settings.json` 用 `/model` 存了该默认值，就报 `400 unknown provider for model claude-opus-5-5`。现在最多等 12 秒，目录变化即继续；已运行的代理不再等待。此外：
 - 有新版本时，旧 Claude 版本的档位映射改到同系列最新版；Gemini 等其它系列仍按原设定。
 - `/model` 菜单隐藏已被取代的 Claude 版本，因为它们只回复 "no longer available"。
-- `modelOverrides` 把 Claude Code 自己的 ID（`claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`、`claude-fable-5-2`、`claude-fable-5-1`、已保存的 `/model` 默认值）映射到代理的真实 ID。
+- `modelOverrides` 把 Claude Code 自己的 ID（`claude-opus-5-6`、`claude-opus-5-5`、`claude-sonnet-5-6`、`claude-sonnet-5-5`、`claude-haiku-5-5`、`claude-fable-5-2`、`claude-fable-5-1`、已保存的 `/model` 默认值）映射到代理的真实 ID。
 
 Claude Code ≥2.1.242 的 `/model` 菜单由本次目录生成，显示完整 ID、去除重复的 Fable→Opus 项，并列出 Gemini 等文本模型。图片模型不放入编码会话菜单。更早客户端仍使用四档环境变量映射。目录表示代理注册情况，不保证账号对每个模型都有使用资格；上游权限及额度错误仍保留。
 

@@ -15,17 +15,17 @@ describe("Claude opus default", () => {
   beforeEach(resetTestHome);
   afterEach(resetTestHome);
 
-  test("supplies Opus 5.5 for OAuth even with clean global settings", async () => {
+  test("supplies Opus 5.6 for OAuth even with clean global settings", async () => {
     const override = await readJson<Settings>(await prepareOAuthProfileClaudeSettings("plain", { type: "oauth" }), { env: {} });
-    expect(override.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
+    expect(override.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6");
     const file = await prepareOAuthProfileClaudeSettings("oauth", {
       type: "oauth", env: { CUSTOM_SETTING: "keep" },
     });
     const settings = await readJson<Settings>(file, { env: {} });
-    expect(settings.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
+    expect(settings.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6");
     expect(settings.env.CUSTOM_SETTING).toBe("keep");
     await applyOAuthConfig("opus");
-    expect((await readJson<Settings>(SETTINGS_FILE(), { env: {} })).env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
+    expect((await readJson<Settings>(SETTINGS_FILE(), { env: {} })).env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6");
   });
 
   test.each([undefined, "relay-opus"])("uses default while preserving explicit API mapping %s", async (defaultOpusModel) => {
@@ -34,7 +34,7 @@ describe("Claude opus default", () => {
     const file = await prepareApiProfileClaudeSettings("api", config);
     for (const path of [SETTINGS_FILE(), file]) {
       const settings = await readJson<Settings>(path, { env: {} });
-      expect(settings.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe(defaultOpusModel ?? "claude-opus-5-5");
+      expect(settings.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe(defaultOpusModel ?? "claude-opus-5-6");
     }
   });
 });

@@ -153,8 +153,8 @@ OpenCode 会话的上下文上限是 40 万 token（v1.36.0 起）：更大的�
 ### 1. 启动时指定模型与思考力度（Effort）
 支持直观简写，启动即生效，并自动保存为该账号的偏好：
 ```bash
-# Claude 示例：裸数字直接映射 Opus（5.5 → claude-opus-5-5）
-claudex-switch work --run --model 5.5 max
+# Claude 示例：裸数字直接映射 Opus（5.6 → claude-opus-5-6）
+claudex-switch work --run --model 5.6 max
 
 # Codex 示例：支持 astra / sol / luna / terra（astra → gpt-6.3-astra，sol → gpt-6.2-sol，terra → gpt-6.1-terra）
 claudex-switch cx --run --model sol xhigh

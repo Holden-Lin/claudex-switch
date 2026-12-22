@@ -20,7 +20,7 @@ import type {
 type Settings = Record<string, unknown>;
 type SettingsEnv = Record<string, string>;
 
-export const CLAUDE_DEFAULT_OPUS_MODEL = "claude-opus-5-5";
+export const CLAUDE_DEFAULT_OPUS_MODEL = "claude-opus-5-6";
 
 export interface LocalCLIProxyAPISettings {
   apiKey: string;

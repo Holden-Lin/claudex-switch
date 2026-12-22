@@ -723,6 +723,8 @@ describe("upstream model picking", () => {
     expect(ids.filter((id) => isSupersededAntigravityClaude(id, ids))).toEqual(["claude-opus-4-6-thinking", "claude-sonnet-4-6"]);
     const tiers = { fableModel: "claude-opus-5-5-high", opusModel: "claude-opus-5-5-high", sonnetModel: "claude-sonnet-5-5-high", haikuModel: "gemini-3.8-flash-high" };
     expect(antigravityModelOverrides(ids, tiers, "claude-opus-5-6")["claude-opus-5-6"]).toBe("claude-opus-5-5-high");
+    expect(antigravityModelOverrides(ids, tiers)["claude-opus-5-6"]).toBe("claude-opus-5-5-high");
+    expect(antigravityModelOverrides(ids, tiers)["claude-sonnet-5-6"]).toBe("claude-sonnet-5-5-high");
     expect(antigravityModelOverrides(ids, tiers, "opus").opus).toBeUndefined();
     expect(antigravityModelOverrides(ids, tiers, "gemini-3-flash")["gemini-3-flash"]).toBeUndefined();
   });

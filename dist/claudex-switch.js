@@ -6147,7 +6147,7 @@ function gatewayError() {
 }
 
 // src/providers/claude/settings.ts
-var CLAUDE_DEFAULT_OPUS_MODEL = "claude-opus-5-5";
+var CLAUDE_DEFAULT_OPUS_MODEL = "claude-opus-5-6";
 function localCLIProxyAPIAuthEnv(apiKey) {
   return { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: apiKey };
 }
@@ -13632,7 +13632,7 @@ async function getLocalCLIProxyAPISettings(profile, runtime, modelOverride) {
     subagentModel: config.upstream === "codex" ? CLI_PROXY_API_DEFAULTS.subagentModel : null
   };
 }
-var CLAUDE_CODE_MODEL_IDS = ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"];
+var CLAUDE_CODE_MODEL_IDS = ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"];
 function antigravityModelOverrides(ids, tiers, savedModel) {
   const overrides = {};
   for (const id of ids) {
@@ -23454,7 +23454,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.41.1",
+  version: "1.42.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -30840,7 +30840,7 @@ var HELP = `
     claudex-switch use <alias> --force  Switch Codex even while a default-account --run session is open (that session follows the switch)
     claudex-switch list [--json] [--no-usage] [--cached]  List accounts with remaining quota (--cached: instant, for shell startup)
     claudex-switch rename <from> <to>  Rename an alias
-    claudex-switch model <alias> <model>  Update an account's default model (Claude: 5.5, sonnet5, fable; Codex: astra → gpt-6.3-astra, sol → gpt-6.2-sol, terra → gpt-6.1-terra, luna; OpenCode: provider/model)
+    claudex-switch model <alias> <model>  Update an account's default model (Claude: 5.6, sonnet5, fable; Codex: astra → gpt-6.3-astra, sol → gpt-6.2-sol, terra → gpt-6.1-terra, luna; OpenCode: provider/model)
     claudex-switch remove <alias>      Remove an alias only
     claudex-switch purge <alias>       Delete an account and all linked aliases
     claudex-switch refresh <alias> [--cliproxy claudecode]  Refresh a login (AGY defaults to native)

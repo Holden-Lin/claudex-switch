@@ -337,7 +337,7 @@ describe("run alias session", () => {
     const override = JSON.parse(await readFile(calls[0]!.args[settingsIndex + 1]!, "utf-8"));
     expect(override.env.ANTHROPIC_API_KEY).toBe("");
     expect(override.env.ANTHROPIC_MODEL).toBe("");
-    expect(override.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
+    expect(override.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6");
   });
 
   test.each(["oauth", "api-key"] as const)("%s settings writes stay private while shared skills and hooks load", async (type) => {
@@ -545,7 +545,7 @@ describe("run alias session", () => {
         "https://proxy.example.com",
       );
       expect(calls[0]?.env?.ANTHROPIC_MODEL).toBe("claude-opus-4-6");
-      expect(calls[0]?.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
+      expect(calls[0]?.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6");
     } finally {
       if (oldApiKey === undefined) {
         delete process.env.ANTHROPIC_API_KEY;
@@ -639,7 +639,7 @@ describe("run alias session", () => {
     expect(override.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(
       "deepseek-v4-flash",
     );
-    expect(override.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
+    expect(override.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6");
     // Other keys this profile does not own are blanked, not inherited.
     expect(override.env?.ANTHROPIC_DEFAULT_FABLE_MODEL).toBe("");
     expect(override.env?.CLAUDE_CODE_SUBAGENT_MODEL).toBe("");

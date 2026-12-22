@@ -46,7 +46,7 @@ describe("RelayRouter GLM profile settings", () => {
     expect(astra.env.ANTHROPIC_MODEL).toBe("gpt-6-astra");
     for (const key of keys) expect(astra.env[key]).toBeUndefined();
     await applyOAuthConfig();
-    expect((await readJson<Settings>(SETTINGS_FILE(), { env: {} })).env).toEqual({ ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5" });
+    expect((await readJson<Settings>(SETTINGS_FILE(), { env: {} })).env).toEqual({ ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-6" });
   });
 
   test.each([

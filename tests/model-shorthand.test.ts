@@ -40,6 +40,7 @@ describe("resolveModelShorthand", () => {
     expect(resolveModelShorthand("claude", "5.5")).toBe("claude-opus-5-5");
     expect(resolveModelShorthand("claude", "opus5.5")).toBe("claude-opus-5-5");
     expect(resolveModelShorthand("claude", "opus-5.5")).toBe("claude-opus-5-5");
+    expect(resolveModelShorthand("claude", "5.6")).toBe("claude-opus-5-6");
   });
 
   test("maps a bare fable alias to the latest fable", () => {

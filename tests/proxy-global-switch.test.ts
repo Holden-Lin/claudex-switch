@@ -98,7 +98,7 @@ describe("proxy accounts switch global Claude without redirecting isolated runs"
     expect(await readFile(CREDENTIALS_FILE(), "utf-8")).toBe(credentials);
     expect(JSON.parse(await readFile(CLAUDE_JSON(), "utf-8")).oauthAccount).toEqual({ accountUuid: "fixture-account" });
     expect(JSON.parse(await readFile(SETTINGS_FILE(), "utf-8"))).toEqual({
-      model: "claude-opus-5-5", env: { KEEP: "yes", ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5" },
+      model: "claude-opus-5-5", env: { KEEP: "yes", ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-6" },
     });
     expect(JSON.parse(await readFile(MANAGED_ENV_FILE(), "utf-8")).keys).toEqual([]);
   });
