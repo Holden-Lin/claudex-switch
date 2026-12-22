@@ -41,8 +41,10 @@ import {
   apiProfileExtraEnv,
   applyOAuthConfig,
   applyLocalCLIProxyAPIConfig,
+  CLAUDE_DEFAULT_OPUS_MODEL,
   clearApiConfig,
   getApiConfig,
+  getConfiguredDefaultOpusModel,
   getConfiguredModel,
   normalizeCustomEnv,
 } from "./settings";
@@ -855,6 +857,9 @@ async function isProfileApplied(
     normalizeOptionalValue(targetData.defaultModel) !==
       normalizeOptionalValue(await getConfiguredModel())
   ) {
+    return false;
+  }
+  if ((await getConfiguredDefaultOpusModel()) !== CLAUDE_DEFAULT_OPUS_MODEL) {
     return false;
   }
   if (!(await readCredentials(CREDENTIALS_FILE()))) return false;

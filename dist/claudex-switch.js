@@ -6393,6 +6393,10 @@ async function getConfiguredModel() {
   const settings = await read();
   return normalizeModelValue(settings.model);
 }
+async function getConfiguredDefaultOpusModel() {
+  const settings = await read();
+  return normalizeModelValue(normalizeEnv(settings).ANTHROPIC_DEFAULT_OPUS_MODEL);
+}
 async function getClaudeRunEnvOverrides() {
   const keys = new Set([
     ...CLAUDE_ENV_KEYS,
@@ -15233,6 +15237,9 @@ async function isProfileApplied(name, targetData) {
   if (await getApiConfig())
     return false;
   if (normalizeOptionalValue(targetData.defaultModel) !== normalizeOptionalValue(await getConfiguredModel())) {
+    return false;
+  }
+  if (await getConfiguredDefaultOpusModel() !== CLAUDE_DEFAULT_OPUS_MODEL) {
     return false;
   }
   if (!await readCredentials(CREDENTIALS_FILE()))

@@ -106,6 +106,41 @@ describe("claude profiles", () => {
     });
   });
 
+  test("refreshes the active oauth profile's default Opus mapping after an upgrade", async () => {
+    const creds: CredentialsFile = {
+      claudeAiOauth: {
+        accessToken: "upgrade-access",
+        refreshToken: "upgrade-refresh",
+        expiresAt: 4_102_444_800_000,
+        scopes: ["org:read"],
+        subscriptionType: "max",
+      },
+    };
+    const account: OAuthAccount = {
+      accountUuid: "acct-upgrade",
+      emailAddress: "upgrade@example.com",
+      organizationUuid: "org-upgrade",
+    };
+    await mkdir(dirname(CREDENTIALS_FILE()), { recursive: true });
+    await writeCredentials(creds, CREDENTIALS_FILE());
+    await writeFile(
+      CLAUDE_JSON(),
+      JSON.stringify({ oauthAccount: account }, null, 2),
+    );
+    await addOAuthProfile("holden");
+
+    // Settings left by an older release: same account and model, old default Opus id.
+    await writeFile(
+      SETTINGS_FILE(),
+      JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5" } }, null, 2),
+    );
+
+    await switchProfile("holden");
+
+    expect(await readJson<{ env?: Record<string, string> }>(SETTINGS_FILE(), {}))
+      .toEqual({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-6" } });
+  });
+
   test("seeds an isolated run with the freshest tokens of the active profile", async () => {
     const snapshotCreds: CredentialsFile = {
       claudeAiOauth: {

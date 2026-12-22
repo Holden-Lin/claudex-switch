@@ -434,6 +434,11 @@ export async function getConfiguredModel(): Promise<string | undefined> {
   return normalizeModelValue(settings.model);
 }
 
+export async function getConfiguredDefaultOpusModel(): Promise<string | undefined> {
+  const settings = await read();
+  return normalizeModelValue(normalizeEnv(settings).ANTHROPIC_DEFAULT_OPUS_MODEL);
+}
+
 // Env vars in the global settings.json override a spawned session's process
 // env, so an isolated OAuth `--run` must neutralize any Anthropic API config
 // the active API-key profile wrote there. `--settings` env entries deep-merge
