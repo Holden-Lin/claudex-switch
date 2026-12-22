@@ -60,6 +60,7 @@ const HELP = `
     claudex-switch import              Import existing accounts
     claudex-switch update              Upgrade to the latest release
     claudex-switch sync-check [--apply] [--json] [--health]  Compare agent CLIs and model aliases with what was published
+    claudex-switch sync-check --hold <cli>[@<version>] | --unhold <cli>  Keep claude, codex or opencode at one version / resume upgrades
     claudex-switch --version           Show version and auto-update to the latest release
     claudex-switch help                Show this help
 

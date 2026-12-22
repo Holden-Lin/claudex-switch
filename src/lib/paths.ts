@@ -45,6 +45,8 @@ export const MANAGED_ENV_FILE = (): string => join(CLAUDEX_DIR(), "managed-env.j
 // `list --refresh-cache` process is the only writer and does the network work.
 export const USAGE_CACHE_FILE = (): string => join(CLAUDEX_DIR(), "usage-cache.json");
 export const USAGE_REFRESH_LOCK = (): string => join(CLAUDEX_DIR(), "usage-refresh.lock");
+// Agent CLIs `sync-check --apply` must leave at a fixed version: {"codex": "0.177.4"}.
+export const CLI_HOLDS_FILE = (): string => join(CLAUDEX_DIR(), "cli-holds.json");
 // Last-30-days token / committed-code trend for `list`, written by the same
 // detached refresher from local session logs and git history.
 export const ACTIVITY_CACHE_FILE = (): string => join(CLAUDEX_DIR(), "activity-cache.json");

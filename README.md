@@ -247,6 +247,7 @@ npx @claudex-switch/wrapped --serve                      # 通过 Tailscale 在�
 | `claudex-switch remove <alias>` | `rm` | 仅删除别名映射（保留底层登录凭证） |
 | `claudex-switch purge <alias>` | - | 彻底删除底层账号及其所有关联别名 |
 | `claudex-switch update` | - | 检查并升级到最新版本 |
+| `claudex-switch sync-check --hold codex@0.177.4` | - | 让 `sync-check --apply` 把某个 CLI（claude / codex / opencode）停在指定版本、不再升级；恢复用 `claudex-switch sync-check --unhold codex` |
 | `claudex-switch wrapped` | - | 年度总结：今年的代码量与 AI token 用量（未安装可用 `npx @claudex-switch/wrapped`） |
 
 Codex 和 OpenCode 会话的 autoreview 默认关闭；需要时用 `claudex-switch <alias> --run --autoreview on` 为本次会话开启。

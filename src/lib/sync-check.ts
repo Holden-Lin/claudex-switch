@@ -100,6 +100,18 @@ export function checkAliases(pins: AliasPin[], catalog: Set<string>, usable: Set
   return findings;
 }
 
+/**
+ * While the codex CLI is held, an alias may only move to a model the held version itself lists. models_cache.json
+ * is rewritten by whichever codex ran last (an older session, the desktop app), so a list fetched by any other
+ * version proves nothing: keep the alias where it is and say so.
+ */
+export function holdModelBumps(findings: ModelFinding[], held: string, listVersion: string | null): ModelFinding[] {
+  if (listVersion === held) return findings;
+  return findings.map(({ to, ...finding }) => to
+    ? { ...finding, status: "OK", note: `newer ${to} published; not switched: codex is held at ${held} and the model list is from ${listVersion ?? "an unknown version"}` }
+    : finding);
+}
+
 /** Families published in the catalog that no alias follows (e.g. a new gpt-*-nova). */
 export function newFamilies(provider: "codex" | "claude", catalog: Set<string>, known: string[], since: string, released: Map<string, string>): string[] {
   const out: string[] = [];
@@ -117,12 +129,23 @@ export interface CliStatus {
   latest: string | null;
   running: number;          // processes using this binary
   updater: "self" | "in-place" | "none";
-  status: "OK" | "UPGRADE" | "DEFERRED" | "ESCALATE" | "UNKNOWN";
+  status: "OK" | "UPGRADE" | "DEFERRED" | "HELD" | "ESCALATE" | "UNKNOWN";
+  held?: string;            // version set by sync-check --hold
   note?: string;
 }
 
 /** self = versioned install dir (running sessions keep their binary) → safe any time; in-place → only when idle. */
 export function planCli(cli: Omit<CliStatus, "status" | "note">): CliStatus {
+  if (cli.held) {
+    if (!cli.installed) return { ...cli, status: "UNKNOWN", note: `version unreadable; held at ${cli.held}, not upgraded` };
+    if (cli.installed === cli.held) return { ...cli, status: "HELD", note: `held at ${cli.held}; resume with claudex-switch sync-check --unhold ${cli.name}` };
+    return {
+      ...cli,
+      status: "ESCALATE",
+      note: `held at ${cli.held} but ${cli.installed} is installed: something else changed it. Reinstall ${cli.held}, `
+        + `or accept it with claudex-switch sync-check --hold ${cli.name}@${cli.installed}, or resume with --unhold ${cli.name}`,
+    };
+  }
   if (!cli.installed || !cli.latest) return { ...cli, status: "UNKNOWN", note: "version unreadable" };
   const have = parseVersion(cli.installed);
   const want = parseVersion(cli.latest);
@@ -168,6 +191,7 @@ export function renderReport(report: SyncReport): string {
   }
   const bumps = report.models.filter((m) => m.status === "AUTO_BUMP").length;
   lines.push(`result: ${bumps} auto bump(s), ${report.cli.filter((c) => c.status === "UPGRADE").length} CLI upgrade(s), `
-    + `${report.cli.filter((c) => c.status === "DEFERRED").length} deferred, ${report.escalations.length} escalation(s)`);
+    + `${report.cli.filter((c) => c.status === "DEFERRED").length} deferred, `
+    + `${report.cli.filter((c) => c.status === "HELD").length} held, ${report.escalations.length} escalation(s)`);
   return lines.join("\n");
 }

@@ -229,6 +229,7 @@ It only reads what is already on your machine, uploads nothing, and needs no set
 | `claudex-switch remove <alias>` | `rm` | Remove alias only (preserves underlying credentials) |
 | `claudex-switch purge <alias>` | - | Delete account data and all associated aliases |
 | `claudex-switch update` | - | Check and update to latest release |
+| `claudex-switch sync-check --hold codex@0.177.4` | - | Keep one CLI (claude / codex / opencode) at a version so `sync-check --apply` stops upgrading it; resume with `claudex-switch sync-check --unhold codex` |
 
 Autoreview defaults to off for Codex and OpenCode sessions. Use `claudex-switch <alias> --run --autoreview on` to enable it for one session.
 

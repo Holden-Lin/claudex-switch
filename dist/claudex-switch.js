@@ -203,7 +203,7 @@ function codexAccountAuthFile(accountKey) {
 function codexRunHome(accountKey) {
   return join(CLAUDEX_DIR(), "codex-run", codexAccountFileKey(accountKey));
 }
-var CLAUDE_DIR = () => join(homeDir(), ".claude"), CLAUDE_JSON = () => join(homeDir(), ".claude.json"), CREDENTIALS_FILE = () => join(CLAUDE_DIR(), ".credentials.json"), SETTINGS_FILE = () => join(CLAUDE_DIR(), "settings.json"), CLAUDE_PROFILES_DIR = () => join(homeDir(), ".claude-profiles"), CLAUDE_STATE_FILE = () => join(CLAUDE_PROFILES_DIR(), "state.json"), CODEX_DIR = () => join(homeDir(), ".codex"), CODEX_AUTH_FILE = () => join(CODEX_DIR(), "auth.json"), CODEX_CONFIG_FILE = () => join(CODEX_DIR(), "config.toml"), CODEX_ACCOUNTS_DIR = () => join(CODEX_DIR(), "accounts"), CODEX_REGISTRY_FILE = () => join(CODEX_ACCOUNTS_DIR(), "registry.json"), CLAUDEX_DIR = () => join(homeDir(), ".claudex-switch"), ALIAS_REGISTRY_FILE = () => join(CLAUDEX_DIR(), "aliases.json"), ALIAS_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "aliases"), CODEX_REGISTRY_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "codex-registry"), RELAYS_FILE = () => join(CLAUDEX_DIR(), "relays.json"), MANAGED_ENV_FILE = () => join(CLAUDEX_DIR(), "managed-env.json"), USAGE_CACHE_FILE = () => join(CLAUDEX_DIR(), "usage-cache.json"), USAGE_REFRESH_LOCK = () => join(CLAUDEX_DIR(), "usage-refresh.lock"), ACTIVITY_CACHE_FILE = () => join(CLAUDEX_DIR(), "activity-cache.json"), CLI_PROXY_API_DIR = () => join(CLAUDEX_DIR(), "cliproxyapi"), CLI_PROXY_API_LINKS_FILE = () => join(CLAUDEX_DIR(), "cliproxy-links.json"), CLI_PROXY_API_LOGIN_LOCK = () => join(CLI_PROXY_API_DIR(), "login.lock"), OPENCODE_PROFILES_DIR = () => join(CLAUDEX_DIR(), "opencode", "profiles"), OPENCODE_STATE_FILE = () => join(CLAUDEX_DIR(), "opencode", "state.json"), OPENCODE_LOCKS_DIR = () => join(CLAUDEX_DIR(), "opencode", "locks"), OPENCODE_GLOBAL_DATA_DIR = () => join(process.env.XDG_DATA_HOME ?? join(homeDir(), ".local", "share"), "opencode"), OPENCODE_GLOBAL_AUTH_FILE = () => join(OPENCODE_GLOBAL_DATA_DIR(), "auth.json");
+var CLAUDE_DIR = () => join(homeDir(), ".claude"), CLAUDE_JSON = () => join(homeDir(), ".claude.json"), CREDENTIALS_FILE = () => join(CLAUDE_DIR(), ".credentials.json"), SETTINGS_FILE = () => join(CLAUDE_DIR(), "settings.json"), CLAUDE_PROFILES_DIR = () => join(homeDir(), ".claude-profiles"), CLAUDE_STATE_FILE = () => join(CLAUDE_PROFILES_DIR(), "state.json"), CODEX_DIR = () => join(homeDir(), ".codex"), CODEX_AUTH_FILE = () => join(CODEX_DIR(), "auth.json"), CODEX_CONFIG_FILE = () => join(CODEX_DIR(), "config.toml"), CODEX_ACCOUNTS_DIR = () => join(CODEX_DIR(), "accounts"), CODEX_REGISTRY_FILE = () => join(CODEX_ACCOUNTS_DIR(), "registry.json"), CLAUDEX_DIR = () => join(homeDir(), ".claudex-switch"), ALIAS_REGISTRY_FILE = () => join(CLAUDEX_DIR(), "aliases.json"), ALIAS_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "aliases"), CODEX_REGISTRY_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "codex-registry"), RELAYS_FILE = () => join(CLAUDEX_DIR(), "relays.json"), MANAGED_ENV_FILE = () => join(CLAUDEX_DIR(), "managed-env.json"), USAGE_CACHE_FILE = () => join(CLAUDEX_DIR(), "usage-cache.json"), USAGE_REFRESH_LOCK = () => join(CLAUDEX_DIR(), "usage-refresh.lock"), CLI_HOLDS_FILE = () => join(CLAUDEX_DIR(), "cli-holds.json"), ACTIVITY_CACHE_FILE = () => join(CLAUDEX_DIR(), "activity-cache.json"), CLI_PROXY_API_DIR = () => join(CLAUDEX_DIR(), "cliproxyapi"), CLI_PROXY_API_LINKS_FILE = () => join(CLAUDEX_DIR(), "cliproxy-links.json"), CLI_PROXY_API_LOGIN_LOCK = () => join(CLI_PROXY_API_DIR(), "login.lock"), OPENCODE_PROFILES_DIR = () => join(CLAUDEX_DIR(), "opencode", "profiles"), OPENCODE_STATE_FILE = () => join(CLAUDEX_DIR(), "opencode", "state.json"), OPENCODE_LOCKS_DIR = () => join(CLAUDEX_DIR(), "opencode", "locks"), OPENCODE_GLOBAL_DATA_DIR = () => join(process.env.XDG_DATA_HOME ?? join(homeDir(), ".local", "share"), "opencode"), OPENCODE_GLOBAL_AUTH_FILE = () => join(OPENCODE_GLOBAL_DATA_DIR(), "auth.json");
 var init_paths = __esm(() => {
   init_home_guard();
 });
@@ -23461,7 +23461,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.42.0",
+  version: "1.43.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -23802,6 +23802,7 @@ async function update() {
 
 // src/commands/sync-check.ts
 init_fs();
+init_paths();
 import { spawnSync as spawnSync11 } from "child_process";
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4 } from "fs";
 import { homedir as homedir5 } from "os";
@@ -23870,6 +23871,11 @@ function checkAliases(pins, catalog, usable) {
   }
   return findings;
 }
+function holdModelBumps(findings, held, listVersion) {
+  if (listVersion === held)
+    return findings;
+  return findings.map(({ to, ...finding }) => to ? { ...finding, status: "OK", note: `newer ${to} published; not switched: codex is held at ${held} and the model list is from ${listVersion ?? "an unknown version"}` } : finding);
+}
 function newFamilies(provider, catalog, known, since, released) {
   const out = [];
   for (const [family, newest] of newestByFamily(provider, catalog)) {
@@ -23882,6 +23888,17 @@ function newFamilies(provider, catalog, known, since, released) {
   return out.sort();
 }
 function planCli(cli) {
+  if (cli.held) {
+    if (!cli.installed)
+      return { ...cli, status: "UNKNOWN", note: `version unreadable; held at ${cli.held}, not upgraded` };
+    if (cli.installed === cli.held)
+      return { ...cli, status: "HELD", note: `held at ${cli.held}; resume with claudex-switch sync-check --unhold ${cli.name}` };
+    return {
+      ...cli,
+      status: "ESCALATE",
+      note: `held at ${cli.held} but ${cli.installed} is installed: something else changed it. Reinstall ${cli.held}, ` + `or accept it with claudex-switch sync-check --hold ${cli.name}@${cli.installed}, or resume with --unhold ${cli.name}`
+    };
+  }
   if (!cli.installed || !cli.latest)
     return { ...cli, status: "UNKNOWN", note: "version unreadable" };
   const have = parseVersion(cli.installed);
@@ -23920,7 +23937,7 @@ function renderReport(report) {
       lines.push(`  - ${e}`);
   }
   const bumps = report.models.filter((m) => m.status === "AUTO_BUMP").length;
-  lines.push(`result: ${bumps} auto bump(s), ${report.cli.filter((c) => c.status === "UPGRADE").length} CLI upgrade(s), ` + `${report.cli.filter((c) => c.status === "DEFERRED").length} deferred, ${report.escalations.length} escalation(s)`);
+  lines.push(`result: ${bumps} auto bump(s), ${report.cli.filter((c) => c.status === "UPGRADE").length} CLI upgrade(s), ` + `${report.cli.filter((c) => c.status === "DEFERRED").length} deferred, ` + `${report.cli.filter((c) => c.status === "HELD").length} held, ${report.escalations.length} escalation(s)`);
   return lines.join(`
 `);
 }
@@ -23954,6 +23971,60 @@ function runningUsers(binary) {
   return ps.out.split(`
 `).filter((line) => line.includes(root) && !line.includes("sync-check")).length;
 }
+var HOLD_VERSION = /^\d+\.\d+\.\d+$/;
+function readHolds() {
+  const path = CLI_HOLDS_FILE();
+  let text;
+  try {
+    text = readFileSync3(path, "utf-8");
+  } catch (error) {
+    if (error.code === "ENOENT")
+      return { holds: {} };
+    return { holds: {}, error: `${path} is unreadable` };
+  }
+  try {
+    const data = JSON.parse(text);
+    if (!data || typeof data !== "object" || Array.isArray(data))
+      throw new Error("not an object");
+    for (const [name, version] of Object.entries(data)) {
+      if (!CLIS.some((c) => c.name === name))
+        throw new Error(`unknown CLI "${name}"`);
+      if (typeof version !== "string" || !HOLD_VERSION.test(version))
+        throw new Error(`${name} needs a version like 1.2.3`);
+    }
+    return { holds: data };
+  } catch (error) {
+    return { holds: {}, error: `${path} is invalid (${error.message})` };
+  }
+}
+function changeHold(flag, value) {
+  const [name, wanted, ...extra] = (value ?? "").split("@");
+  if (!CLIS.some((c) => c.name === name) || extra.length || flag === "--unhold" && wanted !== undefined) {
+    throw new Error(`Usage: claudex-switch sync-check --hold <cli>[@<version>] | --unhold <cli>  (cli: ${CLIS.map((c) => c.name).join(", ")})`);
+  }
+  const { holds, error } = readHolds();
+  if (error)
+    throw new Error(`${error}; fix or delete the file, then retry.`);
+  if (flag === "--unhold") {
+    if (!holds[name]) {
+      console.log(`${name} is not held.`);
+      return;
+    }
+    delete holds[name];
+  } else {
+    const installed = firstVersion(run2(name, ["--version"], 15000).out);
+    const version = wanted ?? installed;
+    if (!version || !HOLD_VERSION.test(version))
+      throw new Error(`${name} needs a version like 1.2.3: claudex-switch sync-check --hold ${name}@<version>`);
+    holds[name] = version;
+    if (installed !== version)
+      console.log(`Note: ${name} ${installed ?? "?"} is installed. --hold does not install ${version}; until you do, sync-check reports the mismatch.`);
+  }
+  mkdirSync2(dirname12(CLI_HOLDS_FILE()), { recursive: true });
+  writeTextAtomicSync(CLI_HOLDS_FILE(), JSON.stringify(holds, null, 2) + `
+`);
+  console.log(flag === "--hold" ? `${name} held at ${holds[name]}: sync-check will not upgrade it. Resume: claudex-switch sync-check --unhold ${name}` : `${name} released: the next sync-check --apply upgrades it again.`);
+}
 function stateDir(env = process.env) {
   return env.CLAUDEX_SYNC_STATE_DIR || join30(homedir5(), ".local", "state", "claudex-switch", "sync");
 }
@@ -23983,7 +24054,7 @@ function codexModelList() {
     const data = JSON.parse(readFileSync3(join30(homedir5(), ".codex", "models_cache.json"), "utf-8"));
     const models = Array.isArray(data) ? data : data.models ?? [];
     const ids = new Set(models.map((m) => m.slug ?? m.id ?? "").filter(Boolean));
-    return ids.size ? { ids, fetched: String(data.fetched_at ?? "?") } : null;
+    return ids.size ? { ids, fetched: String(data.fetched_at ?? "?"), version: firstVersion(String(data.client_version ?? "")) } : null;
   } catch {
     return null;
   }
@@ -23992,11 +24063,16 @@ async function buildReport(apply, env = process.env) {
   const now = new Date;
   const sourceErrors = [];
   const sources = {};
+  const { holds, error: holdsError } = readHolds();
+  if (holdsError)
+    sourceErrors.push(`${holdsError}; no CLI upgraded and no codex alias moved until it is fixed or deleted`);
   const cli = [];
   for (const spec of CLIS) {
     const installed = firstVersion(run2(spec.name, ["--version"], 15000).out);
     const latest = firstVersion(run2("npm", ["view", spec.pkg, "version"], 60000).out);
-    let status = planCli({ name: spec.name, installed, latest, running: runningUsers(spec.name), updater: spec.updater });
+    let status = planCli({ name: spec.name, installed, latest, running: runningUsers(spec.name), updater: spec.updater, ...holds[spec.name] ? { held: holds[spec.name] } : {} });
+    if (holdsError && status.status === "UPGRADE")
+      status = { ...status, status: "DEFERRED", note: "hold file invalid; not upgraded" };
     if (apply && status.status === "UPGRADE") {
       const [command, ...args] = spec.update.map((part) => part.replace("{latest}", latest ?? "latest"));
       const result = run2(command, args, 600000);
@@ -24014,7 +24090,9 @@ async function buildReport(apply, env = process.env) {
     sourceErrors.push("public model catalog unreachable; model aliases not checked");
   const codexPins = Object.entries(CODEX_NAMED_ALIASES).map(([alias, target]) => ({ provider: "codex", alias, target }));
   const claudePins = [{ provider: "claude", alias: "fable", target: CLAUDE_LATEST_FABLE }];
-  const models = catalog ? [...checkAliases(codexPins, catalog.openai, codexList?.ids ?? null), ...checkAliases(claudePins, catalog.anthropic, null)] : [];
+  const codexFindings = catalog ? checkAliases(codexPins, catalog.openai, codexList?.ids ?? null) : [];
+  const codexHold = holdsError ? "an unreadable version" : holds.codex;
+  const models = catalog ? [...codexHold ? holdModelBumps(codexFindings, codexHold, codexList?.version ?? null) : codexFindings, ...checkAliases(claudePins, catalog.anthropic, null)] : [];
   const since = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
   const families = catalog ? [
     ...newFamilies("codex", catalog.openai, Object.keys(CODEX_NAMED_ALIASES), since, catalog.released),
@@ -24044,9 +24122,20 @@ report is ${Math.round(age)}h old (> ${MAX_AGE_HOURS}h): the daily run is not ru
   if (report.escalations.length)
     return { code: 1, text: [head, ...report.escalations.map((e) => `  - ${e}`), `report: ${path}`].join(`
 `) };
-  return { code: 0, text: `${head} OK` };
+  const held = report.cli.filter((c) => c.status === "HELD").map((c) => `${c.name} ${c.held}`);
+  return { code: 0, text: `${head} OK${held.length ? ` (held: ${held.join(", ")})` : ""}` };
 }
 async function syncCheck(args) {
+  const holdFlag = args.find((arg) => arg === "--hold" || arg === "--unhold");
+  if (holdFlag) {
+    try {
+      changeHold(holdFlag, args[args.indexOf(holdFlag) + 1]);
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (args.includes("--health")) {
     const result = health();
     console.log(result.text);
@@ -30858,6 +30947,7 @@ var HELP = `
     claudex-switch import              Import existing accounts
     claudex-switch update              Upgrade to the latest release
     claudex-switch sync-check [--apply] [--json] [--health]  Compare agent CLIs and model aliases with what was published
+    claudex-switch sync-check --hold <cli>[@<version>] | --unhold <cli>  Keep claude, codex or opencode at one version / resume upgrades
     claudex-switch --version           Show version and auto-update to the latest release
     claudex-switch help                Show this help
 
