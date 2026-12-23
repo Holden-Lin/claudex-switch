@@ -23495,7 +23495,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.43.2",
+  version: "1.43.3",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -30229,10 +30229,14 @@ function renderHtml(report, lang) {
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #05060a; color: #fff; font: 15px/1.45 ${FONT}; overflow: hidden; }
 .stage { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 14px; }
-.progress { display: flex; gap: 6px; width: min(92vw, calc((100vh - 220px) * 0.8)); }
-.progress i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.2); overflow: hidden; }
-.progress i.done { background: rgba(255,255,255,.85); }
-.deck { position: relative; width: min(92vw, calc((100vh - 220px) * 0.8)); aspect-ratio: 4 / 5; cursor: pointer; }
+.progress { display: flex; width: min(92vw, calc((100vh - 280px) * 0.8)); }
+/* The bar is thin; the button around it is tall enough to hit. */
+.progress button { flex: 1; min-width: 0; padding: 10px 3px; background: none; border: 0; border-radius: 6px; }
+.progress button::before { content: ""; display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.2); transition: transform .15s; }
+.progress button.done::before { background: rgba(255,255,255,.85); }
+.progress button:hover { background: none; }
+.progress button:hover::before { transform: scaleY(2); background: #fff; }
+.deck { position: relative; width: min(92vw, calc((100vh - 280px) * 0.8)); aspect-ratio: 4 / 5; cursor: pointer; }
 .card { position: absolute; inset: 0; margin: 0; opacity: 0; pointer-events: none; transition: opacity .35s ease; border-radius: 18px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
 .card.active { opacity: 1; pointer-events: auto; }
 .card svg { width: 100%; height: 100%; display: block; }
@@ -30271,7 +30275,10 @@ dialog textarea { width: 100%; height: 220px; background: #05060a; color: #fff; 
 </head>
 <body>
 <div class="stage">
-  <div class="progress">${[...cards, null].map((_, index) => `<i class="${index === 0 ? "done" : ""}"></i>`).join("")}</div>
+  <div class="progress">${[...cards, null].map((card, index) => {
+    const label = esc(`${index + 1} · ${card ? card.headlineAnon ?? card.headline : t.endKicker}`);
+    return `<button type="button"${index === 0 ? ` class="done" aria-current="true"` : ""} title="${label}" aria-label="${label}"></button>`;
+  }).join("")}</div>
   <div class="deck" id="deck">
 ${figures}
   <section class="card end" data-id="end">
@@ -30296,12 +30303,14 @@ ${figures}
   </div>
   <div class="controls">
     <button id="prev">${t.prev}</button>
+    <button id="next">${t.next}</button>
+  </div>
+  <div class="controls">
     <button id="openStudio" class="primary">${t.studio}</button>
     <button id="save">${t.save}</button>
     <button id="saveAll">${t.saveAll}</button>
     <button id="copyShare">${t.copyShare}</button>
     <label class="toggle"><input type="checkbox" id="anon">${t.anon}</label>
-    <button id="next">${t.next}</button>
   </div>
   <div class="hint">${esc(t.hint)}</div>
   ${notes.length ? `<div class="notes">${notes.map(esc).join(" ")}</div>` : ""}
@@ -30313,14 +30322,17 @@ ${studioMarkup(lang)}
 (() => {
   const slides = [...document.querySelectorAll(".card")];
   const cards = slides.filter((slide) => slide.tagName === "FIGURE");
-  const bars = [...document.querySelectorAll(".progress i")];
+  const bars = [...document.querySelectorAll(".progress button")];
   const shareText = ${JSON.stringify(share).replace(/</g, "\\u003c")};
   const command = ${JSON.stringify(WRAPPED_COMMAND)};
   let current = 0;
   const show = (index) => {
     current = Math.max(0, Math.min(slides.length - 1, index));
     slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
-    bars.forEach((bar, i) => bar.classList.toggle("done", i <= current));
+    bars.forEach((bar, i) => {
+      bar.classList.toggle("done", i <= current);
+      if (i === current) bar.setAttribute("aria-current", "true"); else bar.removeAttribute("aria-current");
+    });
     const onCard = current < cards.length;
     document.getElementById("save").disabled = !onCard;
   };
@@ -30329,12 +30341,17 @@ ${studioMarkup(lang)}
     const rect = e.currentTarget.getBoundingClientRect();
     show(current + (e.clientX - rect.left < rect.width * 0.35 ? -1 : 1));
   });
-  document.getElementById("prev").onclick = () => show(current - 1);
-  document.getElementById("next").onclick = () => show(current + 1);
+  // A mouse click leaves the button focused, and Space would then press it again: let the focus go.
+  const go = (button, target) => {
+    button.onclick = (e) => { if (e.detail) button.blur(); show(target()); };
+  };
+  go(document.getElementById("prev"), () => current - 1);
+  go(document.getElementById("next"), () => current + 1);
+  bars.forEach((bar, i) => go(bar, () => i));
   document.addEventListener("keydown", (e) => {
     if (document.getElementById("manual").open || document.getElementById("studio").classList.contains("open")) return;
     if (e.target.closest && e.target.closest("input, textarea")) return;
-    if (e.key === "ArrowRight" || e.key === " ") show(current + 1);
+    if (e.key === "ArrowRight" || (e.key === " " && !e.target.closest("button"))) show(current + 1);
     if (e.key === "ArrowLeft") show(current - 1);
   });
   let touchX = null;

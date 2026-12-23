@@ -310,6 +310,10 @@ describe("wrapped report", () => {
     expect(html).not.toMatch(/<script[^>]+src=/);
     expect(html.match(/<\/script>/g)!.length).toBe(2);
     expect(html).toContain('data-anon="项目 A"');
+    // One jump button per slide (the closing page included); hovering one never shows a project name.
+    const jumps = /<div class="progress">([\s\S]*?)<\/div>/.exec(html)![1]!;
+    expect(jumps.match(/<button /g)!.length).toBe(buildStory(report, "zh").length + 1);
+    for (const project of report.projects) expect(jumps).not.toContain(project.name);
     expect(html).toContain("Claudex-Switch-Wrapped-2026");
     // Every card is its own SVG with an explicit size, so it saves as a PNG on its own.
     const cards = buildStory(report, "en");
