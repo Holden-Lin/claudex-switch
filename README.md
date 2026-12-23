@@ -204,6 +204,15 @@ claudex-switch wrapped --scan ~/code  # 把某个目录下所有 git 仓库都�
 claudex-switch wrapped --lang en      # 英文卡片（默认跟随系统语言；ja 为日文名片）
 ```
 
+npm 首发前也可直接从 GitHub 运行（需要 Node.js 18+）：
+
+```bash
+curl -fL https://raw.githubusercontent.com/Holden-Lin/claudex-switch/main/dist/claudex-switch.js -o claudex-switch.js
+node ./claudex-switch.js wrapped
+```
+
+分享名片默认带生成入口二维码，可用 `--no-qr` 关闭。推荐顺序优先考虑并发相对平时的反差、增长等个人特征。
+
 **年度名片**：看完故事卡后点「制作我的年度名片」，从「算力富豪」「Agent 指挥家」「超级个体」「硬核工程师」等模板里挑一张（系统按你的数据推荐 2–3 个），选 3–5 个数字、填昵称、换主题（品牌 / 极简 / 庆典）和尺寸（1:1、4:5、9:16），再保存图片或复制文案。点「在手机上分享」会出一个二维码：手机扫码打开 [活动页](https://holden-lin.github.io/claudex-switch/wrapped/) 就能看到同一张卡，保存或用系统分享发出去。卡片数据只在链接的 `#` 之后，不经过服务器存储；项目名、口头禅默认不进入图片、文案和二维码。
 
 **直接出图（给 Agent 或远程终端用）**：

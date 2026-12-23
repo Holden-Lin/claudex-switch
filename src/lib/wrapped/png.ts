@@ -93,6 +93,8 @@ export async function renderPngs(jobs: PngJob[], renderer: Renderer): Promise<bo
         const page = join(work, `card-${index}.html`);
         await writeFile(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
         await run(renderer.path, [
+          // Each browser uses a disposable profile and renders local cards only.
+          ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
           "--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio", "--no-first-run", "--no-default-browser-check",
           "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-sync",
           "--force-device-scale-factor=1", `--user-data-dir=${join(work, `profile-${index}`)}`,

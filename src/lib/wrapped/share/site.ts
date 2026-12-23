@@ -1,4 +1,4 @@
-import { INSTALLED_COMMAND, REPO_URL, WRAPPED_COMMAND } from "../brand";
+import { DIRECT_COMMAND, INSTALLED_COMMAND, REPO_URL, WRAPPED_COMMAND } from "../brand";
 import { KIT_SCRIPT, type ShareData } from "./share";
 
 // The public page, served from GitHub Pages at /claudex-switch/wrapped/.
@@ -13,20 +13,23 @@ export const PNG_COMMAND = `npx -y @claudex-switch/wrapped --png`;
 export const AGENT_PROMPTS = {
   zh: `请在我的开发电脑上生成我的 AI 编程年度报告（Claudex Switch Wrapped）。
 项目：${REPO_URL}（npm 包 @claudex-switch/wrapped）
-1. 先核实这个 npm 包来自上面的 GitHub 项目。
-2. 在那台电脑上运行：${PNG_COMMAND}
+1. 核实程序来自上面的 GitHub 项目。
+2. 若 npm 包尚未发布，运行：${DIRECT_COMMAND} --png
+   npm 发布后可运行：${PNG_COMMAND}
 3. 把输出里列出的年度名片 PNG，通过我们现在的私聊发给我。
 不要上传原始日志、代码、密钥或完整的私人报告，只发名片图片。`,
   en: `Please make my AI coding year-in-review (Claudex Switch Wrapped) on my development machine.
 Project: ${REPO_URL} (npm package @claudex-switch/wrapped)
-1. First check that the npm package comes from that GitHub project.
-2. On that machine, run: ${PNG_COMMAND}
+1. First check that the program comes from that GitHub project.
+2. If npm is not published yet, run: ${DIRECT_COMMAND} --png
+   After publication: ${PNG_COMMAND}
 3. Send me the card PNGs it lists, in this private chat.
 Do not upload raw logs, code, keys or the full private report. Only send the card images.`,
   ja: `私の開発用PCで、AIコーディングの年間レポート（Claudex Switch Wrapped）を作ってください。
 プロジェクト：${REPO_URL}（npm パッケージ @claudex-switch/wrapped）
 1. まず、この npm パッケージが上の GitHub プロジェクトのものか確認してください。
-2. そのPCで実行：${PNG_COMMAND}
+2. npm公開前は直接実行：${DIRECT_COMMAND} --png
+   公開後：${PNG_COMMAND}
 3. 出力に表示された年間カードの PNG を、このプライベートチャットで送ってください。
 生のログ、コード、キー、レポート全体はアップロードしないでください。送るのはカード画像だけです。`,
 };
@@ -47,7 +50,7 @@ const T = {
     title: "2026 AI 编程年度报告 · Claudex Switch Wrapped", hero: "What did you build with AI in 2026?",
     sub: "生成属于你的 AI 编程年度报告。", sub2: "无需注册，在你自己的电脑上分析编程历史，不上传任何记录。",
     cta: "生成我的年度报告", samples: "看看别人能生成什么", sampleNote: "示例数据，不是真实用户",
-    desktopTitle: "在电脑上：一条命令", copy: "复制", copied: "已复制",
+    metrics: "本浏览器统计", metricsNote: "仅保存在本浏览器，不上传。计数是访问和按钮操作，不代表成功生成或安装。", metricsExport: "导出统计 JSON", direct: "直接从 GitHub 下载并运行（需要 Node.js 18+）；npm 发布后也可用下方命令。", desktopTitle: "在电脑上：一条命令", copy: "复制", copied: "已复制",
     steps: ["打开终端（macOS「终端」、Windows「PowerShell」）", "粘贴并运行上面的命令（需要 Node.js 18+）", "浏览器里会打开你的报告，挑一张年度名片保存或分享"],
     sources: "统计来源：Claude Code、Codex、OpenCode 的本地记录，以及 git 提交。",
     privacy: "隐私：只读本机记录，不读密钥和账号凭据，不联网上传。分享出去的只有你选中的数字。",
@@ -67,7 +70,7 @@ const T = {
     title: "2026 AI Coding Wrapped · Claudex Switch", hero: "What did you build with AI in 2026?",
     sub: "Make your own AI coding year in review.", sub2: "No sign-up. It reads your coding history on your own computer and uploads nothing.",
     cta: "Make my Wrapped", samples: "See what people get", sampleNote: "Sample data, not a real person",
-    desktopTitle: "On a computer: one command", copy: "Copy", copied: "Copied",
+    metrics: "This browser’s metrics", metricsNote: "Stored only in this browser. Actions do not confirm a successful report or installation.", metricsExport: "Export metrics JSON", direct: "Download and run from GitHub (Node.js 18+). After npm publication, the command below also works.", desktopTitle: "On a computer: one command", copy: "Copy", copied: "Copied",
     steps: ["Open a terminal (Terminal on macOS, PowerShell on Windows)", "Paste and run the command above (needs Node.js 18+)", "Your report opens in the browser: pick a card to save or share"],
     sources: "Counts: local history of Claude Code, Codex and OpenCode, plus your git commits.",
     privacy: "Privacy: reads only local history, never keys or account credentials, uploads nothing. Only the figures you pick are shared.",
@@ -87,7 +90,7 @@ const T = {
     title: "2026 AIコーディング年間レポート · Claudex Switch Wrapped", hero: "What did you build with AI in 2026?",
     sub: "あなただけのAIコーディング年間レポートを。", sub2: "登録不要。自分のPCでコーディング履歴を分析し、何もアップロードしません。",
     cta: "年間レポートを作る", samples: "どんなカードができる？", sampleNote: "サンプルデータです",
-    desktopTitle: "PCで：コマンドひとつ", copy: "コピー", copied: "コピーしました",
+    metrics: "このブラウザの統計", metricsNote: "ブラウザ内のみ保存。操作回数は生成やインストールの成功を示しません。", metricsExport: "統計JSONを保存", direct: "GitHubから直接実行できます（Node.js 18+）。npm公開後は下のコマンドも利用できます。", desktopTitle: "PCで：コマンドひとつ", copy: "コピー", copied: "コピーしました",
     steps: ["ターミナルを開く（macOS は「ターミナル」、Windows は PowerShell）", "上のコマンドを貼り付けて実行（Node.js 18 以上）", "ブラウザでレポートが開くので、カードを選んで保存・共有"],
     sources: "集計対象：Claude Code・Codex・OpenCode のローカル履歴と git コミット。",
     privacy: "プライバシー：ローカルの履歴だけを読み、キーや認証情報は読まず、何もアップロードしません。共有されるのは選んだ数字だけです。",
@@ -197,6 +200,7 @@ textarea.manual { width: 100%; height: 140px; background: #05060a; color: #fff; 
       </section>
       <section class="desktop-first">
         <h2 data-t="desktopTitle"></h2>
+        <p data-t="direct"></p><div class="cmd"><code id="directCmd">${DIRECT_COMMAND}</code><button class="btn primary" id="copyDirect" data-t="copy"></button></div>
         <div class="cmd"><code id="cmd">${WRAPPED_COMMAND}</code><button class="btn primary" id="copyCmd" data-t="copy"></button></div>
         <ol id="steps"></ol>
         <p class="note" data-t="sources"></p>
@@ -206,11 +210,11 @@ textarea.manual { width: 100%; height: 140px; background: #05060a; color: #fff; 
       <section class="box" style="display:block;order:3">
         <h2 data-t="projectTitle"></h2>
         <ul class="pitch" id="pitch"></ul>
-        <a class="btn primary" href="${REPO_URL}" rel="noopener" data-t="github"></a>
+        <a class="btn primary" id="productLink" href="${REPO_URL}#-极速安装" rel="noopener" data-t="github"></a>
       </section>
     </div>
   </div>
-</main>
+<details><summary data-t="metrics"></summary><p data-t="metricsNote"></p><button class="btn" id="exportMetrics" data-t="metricsExport"></button></details></main>
 <div class="toast" id="toast"></div>
 <script>
 ${KIT_SCRIPT}
@@ -220,6 +224,10 @@ ${KIT_SCRIPT}
   const PROMPTS = ${json(AGENT_PROMPTS)};
   const SAMPLES = ${json(SAMPLE_CARDS)};
   const COMMAND = ${json(WRAPPED_COMMAND)};
+  const count = (event) => {
+    try { const key = "wrapped-funnel-v1"; const counts = JSON.parse(localStorage.getItem(key) || "{}"); counts[event] = (counts[event] || 0) + 1; localStorage.setItem(key, JSON.stringify(counts)); } catch {}
+  };
+  count(location.hash ? "cardView" : "landingView");
   const $ = (id) => document.getElementById(id);
   const pickLang = () => {
     const asked = new URLSearchParams(location.search).get("lang");
@@ -292,10 +300,13 @@ ${KIT_SCRIPT}
     chips($("langs"), [["zh", "中文"], ["en", "EN"], ["ja", "日本語"]], lang, (l) => { lang = l; if (card) card.lang = l; fill(); if (card) showCard(); });
   };
 
-  $("copyCmd").onclick = () => copy(COMMAND);
-  $("copyPrompt").onclick = () => copy(PROMPTS[lang]);
+  $("productLink").onclick = () => count("productClick");
+  $("exportMetrics").onclick = () => { const blob = new Blob([localStorage.getItem("wrapped-funnel-v1") || "{}"], {type:"application/json"}); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href=url; a.download="wrapped-local-metrics.json"; a.click(); URL.revokeObjectURL(url); };
+  $("copyDirect").onclick = () => { count("directCopy"); return copy(${json(DIRECT_COMMAND)}); };
+  $("copyCmd").onclick = () => { count("commandCopy"); return copy(COMMAND); };
+  $("copyPrompt").onclick = () => { count("agentCopy"); return copy(PROMPTS[lang]); };
   $("sendSelf").onclick = async () => {
-    const text = T[lang].sendText + "\\n" + COMMAND + "\\n" + K.SITE;
+    const text = T[lang].sendText + "\\n" + ${json(DIRECT_COMMAND)} + "\\n" + K.SITE;
     if (navigator.share) { try { await navigator.share({ title: "Claudex Switch Wrapped", text }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
     copy(text);
   };
@@ -318,7 +329,7 @@ ${KIT_SCRIPT}
     download(blob, K.fileName(card));
     copy(K.shareText(card));
   };
-  $("vMine").onclick = (e) => { e.preventDefault(); card = null; history.replaceState(null, "", location.pathname + location.search); route(); scrollTo(0, 0); };
+  $("vMine").onclick = (e) => { e.preventDefault(); count("makeMine"); card = null; history.replaceState(null, "", location.pathname + location.search); route(); scrollTo(0, 0); };
 
   const route = () => {
     const hash = location.hash.slice(1);

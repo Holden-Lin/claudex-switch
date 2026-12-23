@@ -116,12 +116,12 @@ export function buildShareSource(report: WrappedReport): ShareSource {
   const phrase = i.phrases.top[0] ?? null;
   const v = (id: string) => values[id] ?? 0;
   const scores: Record<TemplateId, number | null> = {
-    cluster: v("devices") >= 2 ? 4 + v("devices") : null,
+    cluster: v("devices") >= 2 ? 3 + Math.log2(v("devices")) : null,
     tokens: v("tokens") >= 1e7 ? Math.log10(v("tokens")) - 6 : null,
-    conductor: v("peakAgents") >= 3 ? 1 + v("peakAgents") / 3 : null,
+    conductor: v("peakAgents") >= 3 ? 4 + Math.log2(v("peakAgents") / Math.max(1, (i.concurrency?.typical ?? 1))) : null,
     engineer: v("lines") >= 2000 ? Math.log10(v("lines")) - 2.2 : null,
-    solo: v("projects") >= 5 && v("commits") >= 30 ? 1 + v("projects") / 12 : null,
-    growth: v("growth") >= 2 ? 1 + v("growth") / 2 : null,
+    solo: v("projects") >= 5 && v("commits") >= 30 ? 1 + Math.log2(v("projects") / 5) : null,
+    growth: v("growth") >= 2 ? 3 + Math.log2(v("growth")) : null,
     efficiency: v("steps") >= 5 && v("turns") >= 20 ? 1 + v("steps") / 6 : null,
     fun: v("prompts") >= 50 ? (phrase && phrase.count >= 10 ? 2.4 : 1.4) + (v("lateNight") >= 0.2 ? 1 : 0) : null,
     starter: 0.5,
@@ -172,7 +172,7 @@ export function shareFor(source: ShareSource, template: TemplateId, choices: Sha
     nick: choices.nick ?? "",
     title: choices.title ?? "",
     stats: ids.map((id) => ({ id, value: source.values[id] })),
-    qr: choices.qr === true,
+    qr: choices.qr !== false,
     phrase: choices.showPhrase && template === "fun" && source.phrase ? source.phrase : undefined,
     projects: choices.showProjects ? source.projects : undefined,
     topLang: template === "engineer" ? source.topLang ?? undefined : undefined,

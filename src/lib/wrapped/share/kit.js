@@ -68,7 +68,7 @@ function WrappedKit(qrcode) {
     conductor: {
       stats: ["peakAgents", "steps", "longestRun", "sessions", "devices"], colors: ["#04131f", "#0f4c75"], accent: "#7dd3fc",
       name: { zh: "Agent 指挥家", en: "Agent Conductor", ja: "エージェント指揮者" },
-      lead: { zh: "最忙的时候，我同时指挥着", en: "At my busiest, I was conducting", ja: "いちばん忙しい時、同時に指揮していたのは" },
+      lead: { zh: "最忙的时候，我有", en: "At my busiest, I was conducting", ja: "いちばん忙しい時、同時に指揮していたのは" },
     },
     solo: {
       stats: ["projects", "commits", "days", "newProjects", "streak"], colors: ["#1c0726", "#6b1d5c"], accent: "#f0abfc",
@@ -336,7 +336,7 @@ function WrappedKit(qrcode) {
     for (const s of d.stats) lines.push(`· ${format(s.id, s.value, L)} ${label(s.id, L, d.estimated)}`);
     if (d.topLang) lines.push(`· ${UI[L].lang}: ${d.topLang}`);
     lines.push("", { zh: "在本机生成你自己的（无需注册，不上传编程记录）：", en: "Make yours on your own machine (no sign-up, nothing uploaded):", ja: "自分のPCで作れます（登録不要・履歴はアップロードされません）：" }[L]);
-    lines.push(SITE, COMMAND);
+    lines.push(SITE);
     return lines.join("\n");
   }
 
@@ -535,9 +535,10 @@ function WrappedKit(qrcode) {
     parts.push(brandMark(PAD, brandY - 12, 15));
     parts.push(`<text x="${PAD + 56}" y="${brandY}" font-size="34"><tspan font-weight="800" fill="${s.ink}">${esc(BRAND)}</tspan><tspan fill="${s.ink}" fill-opacity="0.72"> · ${d.year} Wrapped</tspan></text>`);
     const chipY = footerTop + 72;
-    const chipW = Math.round(COMMAND.length * 28 * 0.6 + 48);
+    const footerLink = "github.com/Holden-Lin/claudex-switch";
+    const chipW = Math.round(footerLink.length * 22 * 0.6 + 48);
     parts.push(`<rect x="${PAD}" y="${chipY}" width="${chipW}" height="52" rx="14" fill="${s.chip}" fill-opacity="${s.chipOp}" stroke="${s.accent}" stroke-opacity="0.55" stroke-width="2"/>`);
-    parts.push(txt(PAD + 24, chipY + 36, COMMAND, `font-size="28" font-weight="600" fill="${d.theme === "mono" ? "#f4f1ea" : "#fff"}" font-family="${MONO}"`));
+    parts.push(txt(PAD + 24, chipY + 36, footerLink, `font-size="22" font-weight="600" fill="${d.theme === "mono" ? "#f4f1ea" : "#fff"}" font-family="${MONO}"`));
     if (d.qr) {
       const size = 150;
       const qx = W - PAD - size + 10;

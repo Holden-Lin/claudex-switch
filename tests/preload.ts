@@ -27,6 +27,8 @@ for (const key of Object.keys(process.env)) {
 }
 // Running from inside an OpenCode `<alias> --run` shell inherits that alias's
 // OPENCODE_DB / config / models path; CI starts clean, so clear them here too.
+// A surrounding Codex agent can pass its real history directory into a test.
+delete process.env.CODEX_HOME;
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("OPENCODE")) delete process.env[key];
 }

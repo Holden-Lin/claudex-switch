@@ -20,3 +20,6 @@ export function installUrl(lang: "zh" | "en"): string {
 export function fileStem(year: number): string {
   return `Claudex-Switch-Wrapped-${year}`;
 }
+
+/** Standalone bundle also works before the npm first publication. */
+export const DIRECT_COMMAND = "curl -fL https://raw.githubusercontent.com/Holden-Lin/claudex-switch/main/dist/claudex-switch.js -o claudex-switch.js && node ./claudex-switch.js wrapped";

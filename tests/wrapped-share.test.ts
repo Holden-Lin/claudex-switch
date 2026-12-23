@@ -98,7 +98,7 @@ describe("share kit", () => {
           const [w, h] = { "1:1": [1080, 1080], "4:5": [1080, 1350], "9:16": [1080, 1920] }[ratio];
           expect(svg).toStartWith(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"`);
           expect(svg).toContain("Claudex Switch");
-          expect(svg).toContain("npx @claudex-switch/wrapped");
+          expect(svg).toContain("github.com/Holden-Lin/claudex-switch");
         }
       }
     }
@@ -143,6 +143,13 @@ describe("share source", () => {
     expect(picks.length).toBeLessThanOrEqual(3);
     expect(picks).not.toContain("starter");
     expect(picks[0]).toBe("tokens");
+
+    const unusual = heavyReport();
+    unusual.insights.concurrency = { peakSessions: 19, typical: 2, peakAt: at(12, 1), peakProjects: 3, peakProjectsAt: at(12, 1) };
+    const personal = buildShareSource(unusual);
+    expect(recommended(personal)[0]).toBe("conductor");
+    expect(shareFor(personal, "conductor", { lang: "zh" }).qr).toBe(true);
+    expect(shareFor(personal, "conductor", { lang: "zh", qr: false }).qr).toBe(false);
 
     const light = emptyData();
     light.usage.push(usage("only", at(3, 2), 12_000));
@@ -401,7 +408,7 @@ describe("--png", () => {
     expect(summary.cards[0].lang).toBe("ja");
     expect(summary.cards[0].file).toEndWith(".svg");
     expect(await readFile(summary.cards[0].file, "utf-8")).toContain("@tester");
-    expect(await readFile(join(dir, "share.txt"), "utf-8")).toContain("npx @claudex-switch/wrapped");
+    expect(await readFile(join(dir, "share.txt"), "utf-8")).toContain("https://holden-lin.github.io/claudex-switch/wrapped/");
     await mkdir(dir, { recursive: true });
   });
 });

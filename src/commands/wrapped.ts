@@ -53,7 +53,7 @@ const TEMPLATES: TemplateId[] = ["tokens", "conductor", "solo", "engineer", "gro
 export function parseWrappedArgs(args: string[], now = new Date(), lang: Lang = detectLang()): WrappedOptions {
   const options: WrappedOptions = {
     year: now.getFullYear(), open: true, json: false, scan: [], lang, shareLang: lang, all: false, theme: "classic", ratio: "4:5",
-    nick: "", qr: false, showProjects: false, showPhrase: false, imports: [], hosts: [], multi: false, serve: false, serveMinutes: 30,
+    nick: "", qr: true, showProjects: false, showPhrase: false, imports: [], hosts: [], multi: false, serve: false, serveMinutes: 30,
   };
   let isPrivate = false;
   for (let i = 0; i < args.length; i++) {
@@ -93,6 +93,7 @@ export function parseWrappedArgs(args: string[], now = new Date(), lang: Lang = 
     else if (arg === "--nick") options.nick = value();
     else if (arg === "--note") options.note = value().replace(/\s+/g, " ").trim().slice(0, 160);
     else if (arg === "--qr") options.qr = true;
+    else if (arg === "--no-qr") options.qr = false;
     else if (arg === "--show-projects") options.showProjects = true;
     else if (arg === "--show-phrase") options.showPhrase = true;
     else if (arg === "--private") isPrivate = true;

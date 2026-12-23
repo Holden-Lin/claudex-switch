@@ -82,7 +82,7 @@ export function studioMarkup(lang: UiLang): string {
       <fieldset><div class="row">
         <label><input type="checkbox" id="stProjects"> ${t.showProjects}</label>
         <label id="stPhraseRow"><input type="checkbox" id="stPhrase"> ${t.showPhrase}</label>
-        <label><input type="checkbox" id="stQr"> ${t.qr}</label>
+        <label><input type="checkbox" id="stQr" checked> ${t.qr}</label>
       </div></fieldset>
       <div class="actions"><button class="primary" id="stSave">${t.save}</button><button id="stCopy">${t.copyText}</button><button id="stPhone">${t.phone}</button></div>
       <div class="privacy">${t.privacy}</div>
@@ -109,7 +109,7 @@ export function studioScript(source: ShareSource, lang: UiLang): string {
   const REC = ${json(recommended(source))};
   const T = ${json(t)};
   const $ = (id) => document.getElementById(id);
-  const state = { template: REC[0], stats: DEFAULTS[REC[0]].slice(), lang: ${json(lang)}, theme: "classic", ratio: "4:5", nick: "", title: "", projects: false, phrase: false, qr: false };
+  const state = { template: REC[0], stats: DEFAULTS[REC[0]].slice(), lang: ${json(lang)}, theme: "classic", ratio: "4:5", nick: "", title: "", projects: false, phrase: false, qr: true };
   const data = () => K.sanitize({
     v: 1, year: SRC.year, lang: state.lang, template: state.template, theme: state.theme, ratio: state.ratio,
     nick: state.nick, title: state.title, qr: state.qr,

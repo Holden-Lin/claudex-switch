@@ -95,7 +95,7 @@ try {
   run(["--png", cards, "--lang", "zh"]);
   const summary = JSON.parse(readFileSync(join(cards, "summary.json"), "utf-8"));
   const first = summary.cards[0].file as string;
-  check("share text written", readFileSync(join(cards, "share.txt"), "utf-8").includes("npx @claudex-switch/wrapped"), summary.shareText.length);
+  check("share text written", readFileSync(join(cards, "share.txt"), "utf-8").includes("https://holden-lin.github.io/claudex-switch/wrapped/"), summary.shareText.length);
   if (summary.renderer) {
     const png = readFileSync(first);
     const ok = png.subarray(1, 4).toString() === "PNG" && png.readUInt32BE(16) === 1080 && png.readUInt32BE(20) === 1350;
