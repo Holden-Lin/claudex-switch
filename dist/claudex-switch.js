@@ -203,7 +203,7 @@ function codexAccountAuthFile(accountKey) {
 function codexRunHome(accountKey) {
   return join(CLAUDEX_DIR(), "codex-run", codexAccountFileKey(accountKey));
 }
-var CLAUDE_DIR = () => join(homeDir(), ".claude"), CLAUDE_JSON = () => join(homeDir(), ".claude.json"), CREDENTIALS_FILE = () => join(CLAUDE_DIR(), ".credentials.json"), SETTINGS_FILE = () => join(CLAUDE_DIR(), "settings.json"), CLAUDE_PROFILES_DIR = () => join(homeDir(), ".claude-profiles"), CLAUDE_STATE_FILE = () => join(CLAUDE_PROFILES_DIR(), "state.json"), CODEX_DIR = () => join(homeDir(), ".codex"), CODEX_AUTH_FILE = () => join(CODEX_DIR(), "auth.json"), CODEX_CONFIG_FILE = () => join(CODEX_DIR(), "config.toml"), CODEX_ACCOUNTS_DIR = () => join(CODEX_DIR(), "accounts"), CODEX_REGISTRY_FILE = () => join(CODEX_ACCOUNTS_DIR(), "registry.json"), CLAUDEX_DIR = () => join(homeDir(), ".claudex-switch"), ALIAS_REGISTRY_FILE = () => join(CLAUDEX_DIR(), "aliases.json"), ALIAS_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "aliases"), CODEX_REGISTRY_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "codex-registry"), RELAYS_FILE = () => join(CLAUDEX_DIR(), "relays.json"), MANAGED_ENV_FILE = () => join(CLAUDEX_DIR(), "managed-env.json"), USAGE_CACHE_FILE = () => join(CLAUDEX_DIR(), "usage-cache.json"), USAGE_REFRESH_LOCK = () => join(CLAUDEX_DIR(), "usage-refresh.lock"), CLI_HOLDS_FILE = () => join(CLAUDEX_DIR(), "cli-holds.json"), ACTIVITY_CACHE_FILE = () => join(CLAUDEX_DIR(), "activity-cache.json"), CLI_PROXY_API_DIR = () => join(CLAUDEX_DIR(), "cliproxyapi"), CLI_PROXY_API_LINKS_FILE = () => join(CLAUDEX_DIR(), "cliproxy-links.json"), CLI_PROXY_API_LOGIN_LOCK = () => join(CLI_PROXY_API_DIR(), "login.lock"), OPENCODE_PROFILES_DIR = () => join(CLAUDEX_DIR(), "opencode", "profiles"), OPENCODE_STATE_FILE = () => join(CLAUDEX_DIR(), "opencode", "state.json"), OPENCODE_LOCKS_DIR = () => join(CLAUDEX_DIR(), "opencode", "locks"), OPENCODE_GLOBAL_DATA_DIR = () => join(process.env.XDG_DATA_HOME ?? join(homeDir(), ".local", "share"), "opencode"), OPENCODE_GLOBAL_AUTH_FILE = () => join(OPENCODE_GLOBAL_DATA_DIR(), "auth.json");
+var CLAUDE_DIR = () => join(homeDir(), ".claude"), CLAUDE_JSON = () => join(homeDir(), ".claude.json"), CREDENTIALS_FILE = () => join(CLAUDE_DIR(), ".credentials.json"), SETTINGS_FILE = () => join(CLAUDE_DIR(), "settings.json"), CLAUDE_PROFILES_DIR = () => join(homeDir(), ".claude-profiles"), CLAUDE_STATE_FILE = () => join(CLAUDE_PROFILES_DIR(), "state.json"), CODEX_DIR = () => join(homeDir(), ".codex"), CODEX_AUTH_FILE = () => join(CODEX_DIR(), "auth.json"), CODEX_CONFIG_FILE = () => join(CODEX_DIR(), "config.toml"), CODEX_ACCOUNTS_DIR = () => join(CODEX_DIR(), "accounts"), CODEX_REGISTRY_FILE = () => join(CODEX_ACCOUNTS_DIR(), "registry.json"), CLAUDEX_DIR = () => join(homeDir(), ".claudex-switch"), ALIAS_REGISTRY_FILE = () => join(CLAUDEX_DIR(), "aliases.json"), ALIAS_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "aliases"), CODEX_REGISTRY_BACKUP_DIR = () => join(CLAUDEX_DIR(), "backups", "codex-registry"), RELAYS_FILE = () => join(CLAUDEX_DIR(), "relays.json"), MANAGED_ENV_FILE = () => join(CLAUDEX_DIR(), "managed-env.json"), USAGE_CACHE_FILE = () => join(CLAUDEX_DIR(), "usage-cache.json"), USAGE_REFRESH_LOCK = () => join(CLAUDEX_DIR(), "usage-refresh.lock"), CLI_HOLDS_FILE = () => join(CLAUDEX_DIR(), "cli-holds.json"), ACTIVITY_CACHE_FILE = () => join(CLAUDEX_DIR(), "activity-cache.json"), USAGE_LEDGER_DIR = () => join(CLAUDEX_DIR(), "usage-ledger"), CLI_PROXY_API_DIR = () => join(CLAUDEX_DIR(), "cliproxyapi"), CLI_PROXY_API_LINKS_FILE = () => join(CLAUDEX_DIR(), "cliproxy-links.json"), CLI_PROXY_API_LOGIN_LOCK = () => join(CLI_PROXY_API_DIR(), "login.lock"), OPENCODE_PROFILES_DIR = () => join(CLAUDEX_DIR(), "opencode", "profiles"), OPENCODE_STATE_FILE = () => join(CLAUDEX_DIR(), "opencode", "state.json"), OPENCODE_LOCKS_DIR = () => join(CLAUDEX_DIR(), "opencode", "locks"), OPENCODE_GLOBAL_DATA_DIR = () => join(process.env.XDG_DATA_HOME ?? join(homeDir(), ".local", "share"), "opencode"), OPENCODE_GLOBAL_AUTH_FILE = () => join(OPENCODE_GLOBAL_DATA_DIR(), "auth.json");
 var init_paths = __esm(() => {
   init_home_guard();
 });
@@ -3695,6 +3695,495 @@ var init_esm9 = __esm(() => {
   init_esm8();
 });
 
+// node_modules/chalk/source/vendor/ansi-styles/index.js
+function assembleStyles() {
+  const codes = new Map;
+  for (const [groupName, group] of Object.entries(styles)) {
+    for (const [styleName, style] of Object.entries(group)) {
+      styles[styleName] = {
+        open: `\x1B[${style[0]}m`,
+        close: `\x1B[${style[1]}m`
+      };
+      group[styleName] = styles[styleName];
+      codes.set(style[0], style[1]);
+    }
+    Object.defineProperty(styles, groupName, {
+      value: group,
+      enumerable: false
+    });
+  }
+  Object.defineProperty(styles, "codes", {
+    value: codes,
+    enumerable: false
+  });
+  styles.color.close = "\x1B[39m";
+  styles.bgColor.close = "\x1B[49m";
+  styles.color.ansi = wrapAnsi16();
+  styles.color.ansi256 = wrapAnsi256();
+  styles.color.ansi16m = wrapAnsi16m();
+  styles.bgColor.ansi = wrapAnsi16(ANSI_BACKGROUND_OFFSET);
+  styles.bgColor.ansi256 = wrapAnsi256(ANSI_BACKGROUND_OFFSET);
+  styles.bgColor.ansi16m = wrapAnsi16m(ANSI_BACKGROUND_OFFSET);
+  Object.defineProperties(styles, {
+    rgbToAnsi256: {
+      value(red, green, blue) {
+        if (red === green && green === blue) {
+          if (red < 8) {
+            return 16;
+          }
+          if (red > 248) {
+            return 231;
+          }
+          return Math.round((red - 8) / 247 * 24) + 232;
+        }
+        return 16 + 36 * Math.round(red / 255 * 5) + 6 * Math.round(green / 255 * 5) + Math.round(blue / 255 * 5);
+      },
+      enumerable: false
+    },
+    hexToRgb: {
+      value(hex) {
+        const matches = /[a-f\d]{6}|[a-f\d]{3}/i.exec(hex.toString(16));
+        if (!matches) {
+          return [0, 0, 0];
+        }
+        let [colorString] = matches;
+        if (colorString.length === 3) {
+          colorString = [...colorString].map((character) => character + character).join("");
+        }
+        const integer = Number.parseInt(colorString, 16);
+        return [
+          integer >> 16 & 255,
+          integer >> 8 & 255,
+          integer & 255
+        ];
+      },
+      enumerable: false
+    },
+    hexToAnsi256: {
+      value: (hex) => styles.rgbToAnsi256(...styles.hexToRgb(hex)),
+      enumerable: false
+    },
+    ansi256ToAnsi: {
+      value(code) {
+        if (code < 8) {
+          return 30 + code;
+        }
+        if (code < 16) {
+          return 90 + (code - 8);
+        }
+        let red;
+        let green;
+        let blue;
+        if (code >= 232) {
+          red = ((code - 232) * 10 + 8) / 255;
+          green = red;
+          blue = red;
+        } else {
+          code -= 16;
+          const remainder = code % 36;
+          red = Math.floor(code / 36) / 5;
+          green = Math.floor(remainder / 6) / 5;
+          blue = remainder % 6 / 5;
+        }
+        const value = Math.max(red, green, blue) * 2;
+        if (value === 0) {
+          return 30;
+        }
+        let result = 30 + (Math.round(blue) << 2 | Math.round(green) << 1 | Math.round(red));
+        if (value === 2) {
+          result += 60;
+        }
+        return result;
+      },
+      enumerable: false
+    },
+    rgbToAnsi: {
+      value: (red, green, blue) => styles.ansi256ToAnsi(styles.rgbToAnsi256(red, green, blue)),
+      enumerable: false
+    },
+    hexToAnsi: {
+      value: (hex) => styles.ansi256ToAnsi(styles.hexToAnsi256(hex)),
+      enumerable: false
+    }
+  });
+  return styles;
+}
+var ANSI_BACKGROUND_OFFSET = 10, wrapAnsi16 = (offset = 0) => (code) => `\x1B[${code + offset}m`, wrapAnsi256 = (offset = 0) => (code) => `\x1B[${38 + offset};5;${code}m`, wrapAnsi16m = (offset = 0) => (red, green, blue) => `\x1B[${38 + offset};2;${red};${green};${blue}m`, styles, modifierNames, foregroundColorNames, backgroundColorNames, colorNames, ansiStyles, ansi_styles_default;
+var init_ansi_styles = __esm(() => {
+  styles = {
+    modifier: {
+      reset: [0, 0],
+      bold: [1, 22],
+      dim: [2, 22],
+      italic: [3, 23],
+      underline: [4, 24],
+      overline: [53, 55],
+      inverse: [7, 27],
+      hidden: [8, 28],
+      strikethrough: [9, 29]
+    },
+    color: {
+      black: [30, 39],
+      red: [31, 39],
+      green: [32, 39],
+      yellow: [33, 39],
+      blue: [34, 39],
+      magenta: [35, 39],
+      cyan: [36, 39],
+      white: [37, 39],
+      blackBright: [90, 39],
+      gray: [90, 39],
+      grey: [90, 39],
+      redBright: [91, 39],
+      greenBright: [92, 39],
+      yellowBright: [93, 39],
+      blueBright: [94, 39],
+      magentaBright: [95, 39],
+      cyanBright: [96, 39],
+      whiteBright: [97, 39]
+    },
+    bgColor: {
+      bgBlack: [40, 49],
+      bgRed: [41, 49],
+      bgGreen: [42, 49],
+      bgYellow: [43, 49],
+      bgBlue: [44, 49],
+      bgMagenta: [45, 49],
+      bgCyan: [46, 49],
+      bgWhite: [47, 49],
+      bgBlackBright: [100, 49],
+      bgGray: [100, 49],
+      bgGrey: [100, 49],
+      bgRedBright: [101, 49],
+      bgGreenBright: [102, 49],
+      bgYellowBright: [103, 49],
+      bgBlueBright: [104, 49],
+      bgMagentaBright: [105, 49],
+      bgCyanBright: [106, 49],
+      bgWhiteBright: [107, 49]
+    }
+  };
+  modifierNames = Object.keys(styles.modifier);
+  foregroundColorNames = Object.keys(styles.color);
+  backgroundColorNames = Object.keys(styles.bgColor);
+  colorNames = [...foregroundColorNames, ...backgroundColorNames];
+  ansiStyles = assembleStyles();
+  ansi_styles_default = ansiStyles;
+});
+
+// node_modules/chalk/source/vendor/supports-color/index.js
+import process4 from "node:process";
+import os from "node:os";
+import tty from "node:tty";
+function hasFlag(flag, argv = globalThis.Deno ? globalThis.Deno.args : process4.argv) {
+  const prefix = flag.startsWith("-") ? "" : flag.length === 1 ? "-" : "--";
+  const position = argv.indexOf(prefix + flag);
+  const terminatorPosition = argv.indexOf("--");
+  return position !== -1 && (terminatorPosition === -1 || position < terminatorPosition);
+}
+function envForceColor() {
+  if ("FORCE_COLOR" in env2) {
+    if (env2.FORCE_COLOR === "true") {
+      return 1;
+    }
+    if (env2.FORCE_COLOR === "false") {
+      return 0;
+    }
+    return env2.FORCE_COLOR.length === 0 ? 1 : Math.min(Number.parseInt(env2.FORCE_COLOR, 10), 3);
+  }
+}
+function translateLevel(level) {
+  if (level === 0) {
+    return false;
+  }
+  return {
+    level,
+    hasBasic: true,
+    has256: level >= 2,
+    has16m: level >= 3
+  };
+}
+function _supportsColor(haveStream, { streamIsTTY, sniffFlags = true } = {}) {
+  const noFlagForceColor = envForceColor();
+  if (noFlagForceColor !== undefined) {
+    flagForceColor = noFlagForceColor;
+  }
+  const forceColor = sniffFlags ? flagForceColor : noFlagForceColor;
+  if (forceColor === 0) {
+    return 0;
+  }
+  if (sniffFlags) {
+    if (hasFlag("color=16m") || hasFlag("color=full") || hasFlag("color=truecolor")) {
+      return 3;
+    }
+    if (hasFlag("color=256")) {
+      return 2;
+    }
+  }
+  if ("TF_BUILD" in env2 && "AGENT_NAME" in env2) {
+    return 1;
+  }
+  if (haveStream && !streamIsTTY && forceColor === undefined) {
+    return 0;
+  }
+  const min = forceColor || 0;
+  if (env2.TERM === "dumb") {
+    return min;
+  }
+  if (process4.platform === "win32") {
+    const osRelease = os.release().split(".");
+    if (Number(osRelease[0]) >= 10 && Number(osRelease[2]) >= 10586) {
+      return Number(osRelease[2]) >= 14931 ? 3 : 2;
+    }
+    return 1;
+  }
+  if ("CI" in env2) {
+    if (["GITHUB_ACTIONS", "GITEA_ACTIONS", "CIRCLECI"].some((key) => (key in env2))) {
+      return 3;
+    }
+    if (["TRAVIS", "APPVEYOR", "GITLAB_CI", "BUILDKITE", "DRONE"].some((sign) => (sign in env2)) || env2.CI_NAME === "codeship") {
+      return 1;
+    }
+    return min;
+  }
+  if ("TEAMCITY_VERSION" in env2) {
+    return /^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/.test(env2.TEAMCITY_VERSION) ? 1 : 0;
+  }
+  if (env2.COLORTERM === "truecolor") {
+    return 3;
+  }
+  if (env2.TERM === "xterm-kitty") {
+    return 3;
+  }
+  if (env2.TERM === "xterm-ghostty") {
+    return 3;
+  }
+  if (env2.TERM === "wezterm") {
+    return 3;
+  }
+  if ("TERM_PROGRAM" in env2) {
+    const version = Number.parseInt((env2.TERM_PROGRAM_VERSION || "").split(".")[0], 10);
+    switch (env2.TERM_PROGRAM) {
+      case "iTerm.app": {
+        return version >= 3 ? 3 : 2;
+      }
+      case "Apple_Terminal": {
+        return 2;
+      }
+    }
+  }
+  if (/-256(color)?$/i.test(env2.TERM)) {
+    return 2;
+  }
+  if (/^screen|^xterm|^vt100|^vt220|^rxvt|color|ansi|cygwin|linux/i.test(env2.TERM)) {
+    return 1;
+  }
+  if ("COLORTERM" in env2) {
+    return 1;
+  }
+  return min;
+}
+function createSupportsColor(stream, options = {}) {
+  const level = _supportsColor(stream, {
+    streamIsTTY: stream && stream.isTTY,
+    ...options
+  });
+  return translateLevel(level);
+}
+var env2, flagForceColor, supportsColor, supports_color_default;
+var init_supports_color = __esm(() => {
+  ({ env: env2 } = process4);
+  if (hasFlag("no-color") || hasFlag("no-colors") || hasFlag("color=false") || hasFlag("color=never")) {
+    flagForceColor = 0;
+  } else if (hasFlag("color") || hasFlag("colors") || hasFlag("color=true") || hasFlag("color=always")) {
+    flagForceColor = 1;
+  }
+  supportsColor = {
+    stdout: createSupportsColor({ isTTY: tty.isatty(1) }),
+    stderr: createSupportsColor({ isTTY: tty.isatty(2) })
+  };
+  supports_color_default = supportsColor;
+});
+
+// node_modules/chalk/source/utilities.js
+function stringReplaceAll(string, substring, replacer) {
+  let index = string.indexOf(substring);
+  if (index === -1) {
+    return string;
+  }
+  const substringLength = substring.length;
+  let endIndex = 0;
+  let returnValue = "";
+  do {
+    returnValue += string.slice(endIndex, index) + substring + replacer;
+    endIndex = index + substringLength;
+    index = string.indexOf(substring, endIndex);
+  } while (index !== -1);
+  returnValue += string.slice(endIndex);
+  return returnValue;
+}
+function stringEncaseCRLFWithFirstIndex(string, prefix, postfix, index) {
+  let endIndex = 0;
+  let returnValue = "";
+  do {
+    const gotCR = string[index - 1] === "\r";
+    returnValue += string.slice(endIndex, gotCR ? index - 1 : index) + prefix + (gotCR ? `\r
+` : `
+`) + postfix;
+    endIndex = index + 1;
+    index = string.indexOf(`
+`, endIndex);
+  } while (index !== -1);
+  returnValue += string.slice(endIndex);
+  return returnValue;
+}
+
+// node_modules/chalk/source/index.js
+function createChalk(options) {
+  return chalkFactory(options);
+}
+var stdoutColor, stderrColor, GENERATOR, STYLER, IS_EMPTY, levelMapping, styles2, applyOptions = (object, options = {}) => {
+  if (options.level && !(Number.isInteger(options.level) && options.level >= 0 && options.level <= 3)) {
+    throw new Error("The `level` option should be an integer from 0 to 3");
+  }
+  const colorLevel = stdoutColor ? stdoutColor.level : 0;
+  object.level = options.level === undefined ? colorLevel : options.level;
+}, chalkFactory = (options) => {
+  const chalk = (...strings) => strings.join(" ");
+  applyOptions(chalk, options);
+  Object.setPrototypeOf(chalk, createChalk.prototype);
+  return chalk;
+}, getModelAnsi = (model, level, type, ...arguments_) => {
+  if (model === "rgb") {
+    if (level === "ansi16m") {
+      return ansi_styles_default[type].ansi16m(...arguments_);
+    }
+    if (level === "ansi256") {
+      return ansi_styles_default[type].ansi256(ansi_styles_default.rgbToAnsi256(...arguments_));
+    }
+    return ansi_styles_default[type].ansi(ansi_styles_default.rgbToAnsi(...arguments_));
+  }
+  if (model === "hex") {
+    return getModelAnsi("rgb", level, type, ...ansi_styles_default.hexToRgb(...arguments_));
+  }
+  return ansi_styles_default[type][model](...arguments_);
+}, usedModels, proto, createStyler = (open, close, parent) => {
+  let openAll;
+  let closeAll;
+  if (parent === undefined) {
+    openAll = open;
+    closeAll = close;
+  } else {
+    openAll = parent.openAll + open;
+    closeAll = close + parent.closeAll;
+  }
+  return {
+    open,
+    close,
+    openAll,
+    closeAll,
+    parent
+  };
+}, createBuilder = (self, _styler, _isEmpty) => {
+  const builder = (...arguments_) => applyStyle(builder, arguments_.length === 1 ? "" + arguments_[0] : arguments_.join(" "));
+  Object.setPrototypeOf(builder, proto);
+  builder[GENERATOR] = self;
+  builder[STYLER] = _styler;
+  builder[IS_EMPTY] = _isEmpty;
+  return builder;
+}, applyStyle = (self, string) => {
+  if (self.level <= 0 || !string) {
+    return self[IS_EMPTY] ? "" : string;
+  }
+  let styler = self[STYLER];
+  if (styler === undefined) {
+    return string;
+  }
+  const { openAll, closeAll } = styler;
+  if (string.includes("\x1B")) {
+    while (styler !== undefined) {
+      string = stringReplaceAll(string, styler.close, styler.open);
+      styler = styler.parent;
+    }
+  }
+  const lfIndex = string.indexOf(`
+`);
+  if (lfIndex !== -1) {
+    string = stringEncaseCRLFWithFirstIndex(string, closeAll, openAll, lfIndex);
+  }
+  return openAll + string + closeAll;
+}, chalk, chalkStderr, source_default;
+var init_source = __esm(() => {
+  init_ansi_styles();
+  init_supports_color();
+  ({ stdout: stdoutColor, stderr: stderrColor } = supports_color_default);
+  GENERATOR = Symbol("GENERATOR");
+  STYLER = Symbol("STYLER");
+  IS_EMPTY = Symbol("IS_EMPTY");
+  levelMapping = [
+    "ansi",
+    "ansi",
+    "ansi256",
+    "ansi16m"
+  ];
+  styles2 = Object.create(null);
+  Object.setPrototypeOf(createChalk.prototype, Function.prototype);
+  for (const [styleName, style] of Object.entries(ansi_styles_default)) {
+    styles2[styleName] = {
+      get() {
+        const builder = createBuilder(this, createStyler(style.open, style.close, this[STYLER]), this[IS_EMPTY]);
+        Object.defineProperty(this, styleName, { value: builder });
+        return builder;
+      }
+    };
+  }
+  styles2.visible = {
+    get() {
+      const builder = createBuilder(this, this[STYLER], true);
+      Object.defineProperty(this, "visible", { value: builder });
+      return builder;
+    }
+  };
+  usedModels = ["rgb", "hex", "ansi256"];
+  for (const model of usedModels) {
+    styles2[model] = {
+      get() {
+        const { level } = this;
+        return function(...arguments_) {
+          const styler = createStyler(getModelAnsi(model, levelMapping[level], "color", ...arguments_), ansi_styles_default.color.close, this[STYLER]);
+          return createBuilder(this, styler, this[IS_EMPTY]);
+        };
+      }
+    };
+    const bgModel = "bg" + model[0].toUpperCase() + model.slice(1);
+    styles2[bgModel] = {
+      get() {
+        const { level } = this;
+        return function(...arguments_) {
+          const styler = createStyler(getModelAnsi(model, levelMapping[level], "bgColor", ...arguments_), ansi_styles_default.bgColor.close, this[STYLER]);
+          return createBuilder(this, styler, this[IS_EMPTY]);
+        };
+      }
+    };
+  }
+  proto = Object.defineProperties(() => {}, {
+    ...styles2,
+    level: {
+      enumerable: true,
+      get() {
+        return this[GENERATOR].level;
+      },
+      set(level) {
+        this[GENERATOR].level = level;
+      }
+    }
+  });
+  Object.defineProperties(createChalk.prototype, styles2);
+  chalk = createChalk();
+  chalkStderr = createChalk({ level: stderrColor ? stderrColor.level : 0 });
+  source_default = chalk;
+});
+
 // src/providers/opencode/native.ts
 import { execFile as execFile2 } from "child_process";
 import { promisify } from "util";
@@ -4180,6 +4669,136 @@ var init_console_proxy = __esm(() => {
   CONTROL_PATHS = new Set(["/api/v2/config", "/api/user", "/api/orgs"]);
 });
 
+// src/lib/usage-cache.ts
+import { spawn as spawn10 } from "child_process";
+import { mkdir as mkdir23, open as open4, readFile as readFile16, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile11 } from "fs/promises";
+function emptyUsageCache() {
+  return { version: 1, refreshStartedAt: null, refreshFinishedAt: null, entries: {} };
+}
+async function readUsageCache() {
+  try {
+    const parsed = JSON.parse(await readFile16(USAGE_CACHE_FILE(), "utf-8"));
+    if (parsed?.version !== 1 || !parsed.entries || typeof parsed.entries !== "object") {
+      return emptyUsageCache();
+    }
+    return parsed;
+  } catch {
+    return emptyUsageCache();
+  }
+}
+async function writeUsageCache(cache) {
+  await mkdir23(CLAUDEX_DIR(), { recursive: true });
+  const tmp = `${USAGE_CACHE_FILE()}.${process.pid}.tmp`;
+  await writeFile11(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
+  await rename11(tmp, USAGE_CACHE_FILE());
+}
+async function usageCacheMtime() {
+  try {
+    return (await stat8(USAGE_CACHE_FILE())).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+function nextCacheEntry(previous, result, now) {
+  if (result.usage || result.balance) {
+    return {
+      usage: result.usage,
+      balance: result.balance,
+      plan: result.plan ?? previous?.plan ?? null,
+      dataAt: now,
+      note: null,
+      checkedAt: now
+    };
+  }
+  return {
+    usage: previous?.usage ?? null,
+    balance: previous?.balance ?? null,
+    plan: result.plan ?? previous?.plan ?? null,
+    dataAt: previous?.dataAt ?? null,
+    note: result.note,
+    checkedAt: now
+  };
+}
+function quotaFromCache(entry) {
+  if (!entry)
+    return null;
+  const latestOk = entry.note === null && entry.dataAt === entry.checkedAt;
+  const hasData = Boolean(entry.usage || entry.balance);
+  if (latestOk || hasData && (entry.note === null || TRANSIENT_NOTES.has(entry.note))) {
+    return {
+      usage: entry.usage,
+      balance: entry.balance,
+      note: null,
+      plan: entry.plan,
+      dataAt: entry.dataAt
+    };
+  }
+  return { usage: null, balance: null, note: entry.note, plan: entry.plan, dataAt: null };
+}
+function formatAge(ms) {
+  const minutes = Math.floor(ms / 60000);
+  if (minutes < 60)
+    return `${Math.max(1, minutes)}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48)
+    return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+async function acquireRefreshLock() {
+  await mkdir23(CLAUDEX_DIR(), { recursive: true });
+  for (let attempt = 0;attempt < 2; attempt++) {
+    try {
+      const handle = await open4(USAGE_REFRESH_LOCK(), "wx", 384);
+      await handle.writeFile(`${process.pid} ${Date.now()}
+`);
+      await handle.close();
+      return async () => {
+        await unlink7(USAGE_REFRESH_LOCK()).catch(() => {});
+      };
+    } catch {
+      if (!await isRefreshLockStale())
+        return null;
+      await unlink7(USAGE_REFRESH_LOCK()).catch(() => {});
+    }
+  }
+  return null;
+}
+async function isRefreshRunning() {
+  try {
+    await stat8(USAGE_REFRESH_LOCK());
+  } catch {
+    return false;
+  }
+  return !await isRefreshLockStale();
+}
+async function isRefreshLockStale() {
+  try {
+    return Date.now() - (await stat8(USAGE_REFRESH_LOCK())).mtimeMs > LOCK_STALE_MS;
+  } catch {
+    return true;
+  }
+}
+function spawnBackgroundRefresh() {
+  const args = ["list", "--refresh-cache"];
+  const script = process.argv[1];
+  const compiled = !script || script.startsWith("/$bunfs/") || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(script);
+  try {
+    const child = spawn10(process.execPath, compiled ? args : [script, ...args], {
+      detached: true,
+      stdio: "ignore",
+      env: process.env
+    });
+    child.on("error", () => {});
+    child.unref();
+  } catch {}
+}
+var LOCK_STALE_MS, TRANSIENT_NOTES;
+var init_usage_cache = __esm(() => {
+  init_paths();
+  LOCK_STALE_MS = 2 * 60000;
+  TRANSIENT_NOTES = new Set(["usage n/a", "quota unavailable"]);
+});
+
 // src/lib/jsonl-files.ts
 import { createReadStream as createReadStream2 } from "fs";
 import { readdir as readdir10, realpath as realpath4, stat as stat9 } from "fs/promises";
@@ -4429,9 +5048,224 @@ var init_git_lines = __esm(() => {
   GENERATED_PATH = /(\.min\.(js|css)$|(^|\/)(node_modules|dist|build|vendor|\.venv|output|outputs|data|state|journals|logs|fixtures|snapshots|generated)\/)/;
 });
 
+// src/lib/activity.ts
+import { mkdir as mkdir24, readdir as readdir11, readFile as readFile17, rename as rename12, stat as stat11, writeFile as writeFile12 } from "fs/promises";
+import { basename as basename6, join as join26 } from "path";
+function emptyActivityCache() {
+  return { version: 1, startedAt: null, finishedAt: null, repos: 0, days: {} };
+}
+async function readActivityCache() {
+  try {
+    const parsed = JSON.parse(await readFile17(ACTIVITY_CACHE_FILE(), "utf-8"));
+    if (parsed?.version !== 1 || !parsed.days || typeof parsed.days !== "object") {
+      return emptyActivityCache();
+    }
+    return parsed;
+  } catch {
+    return emptyActivityCache();
+  }
+}
+async function writeActivityCache(cache) {
+  await mkdir24(CLAUDEX_DIR(), { recursive: true });
+  const tmp = `${ACTIVITY_CACHE_FILE()}.${process.pid}.tmp`;
+  await writeFile12(tmp, JSON.stringify(cache), { mode: 384 });
+  await rename12(tmp, ACTIVITY_CACHE_FILE());
+}
+function localDay(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function activityWindow(now) {
+  const today = new Date(now);
+  return Array.from({ length: ACTIVITY_DAYS }, (_, i) => {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (ACTIVITY_DAYS - 1 - i), 12);
+    return localDay(d.getTime());
+  });
+}
+async function refreshActivityCache(now = Date.now()) {
+  const cache = await readActivityCache();
+  const started = cache.startedAt ?? 0;
+  const running = started > (cache.finishedAt ?? 0) && now - started < STALE_START_MS;
+  if (running || now - (cache.finishedAt ?? 0) < REFRESH_INTERVAL_MS)
+    return false;
+  await writeActivityCache({ ...cache, startedAt: now });
+  const result = await computeActivity(now);
+  await writeActivityCache({ version: 1, startedAt: now, finishedAt: Date.now(), ...result });
+  return true;
+}
+async function computeActivity(now) {
+  const window = activityWindow(now);
+  const since = new Date(`${window[0]}T00:00:00`).getTime();
+  const days = Object.fromEntries(window.map((day) => [day, { tokens: 0, added: 0, deleted: 0 }]));
+  const addTokens = (ms, tokens) => {
+    const day = days[localDay(ms)];
+    if (day && tokens > 0)
+      day.tokens += tokens;
+  };
+  const cwds = new Set;
+  await Promise.all([
+    collectClaudeTokens(since, addTokens, cwds).catch(() => {}),
+    collectCodexTokens(since, addTokens, cwds).catch(() => {}),
+    collectOpenCodeTokens(since, addTokens, cwds).catch(() => {})
+  ]);
+  const repos = await collectCommittedLines(cwds, since, days).catch(() => 0);
+  return { repos, days };
+}
+async function collectClaudeTokens(since, addTokens, cwds) {
+  const roots = [join26(CLAUDE_DIR(), "projects")];
+  for (const profile of await readdir11(CLAUDE_PROFILES_DIR()).catch(() => [])) {
+    roots.push(join26(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+  }
+  const seen = new Set;
+  for (const file of await recentJsonlFiles(roots, since)) {
+    const text = await readFile17(file, "utf-8").catch(() => "");
+    for (const line of text.split(`
+`)) {
+      if (!line.includes('"usage"'))
+        continue;
+      let record;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const usage = record?.message?.usage;
+      const at = Date.parse(record?.timestamp);
+      if (!usage || !(at >= since))
+        continue;
+      const key = `${record.message.id}:${record.requestId}`;
+      if (seen.has(key))
+        continue;
+      seen.add(key);
+      if (typeof record.cwd === "string")
+        cwds.add(record.cwd);
+      addTokens(at, num2(usage.input_tokens) + num2(usage.output_tokens) + num2(usage.cache_creation_input_tokens) + num2(usage.cache_read_input_tokens));
+    }
+  }
+}
+async function collectCodexTokens(since, addTokens, cwds) {
+  const files = await recentJsonlFiles([join26(CODEX_DIR(), "sessions"), join26(CODEX_DIR(), "archived_sessions")], since, true);
+  const seen = new Set;
+  for (const file of files) {
+    const rollout = basename6(file).replace(/\.jsonl(\.zst)?$/, "");
+    if (seen.has(rollout))
+      continue;
+    seen.add(rollout);
+    let previous = 0;
+    await forEachJsonLine(file, ['"token_count"', '"turn_context"', '"session_meta"'], (record) => {
+      const payload = record?.payload;
+      if (payload?.type === "token_count") {
+        const total = num2(payload.info?.total_token_usage?.total_tokens);
+        if (total <= previous)
+          return;
+        const at = Date.parse(record.timestamp);
+        if (at >= since)
+          addTokens(at, total - previous);
+        previous = total;
+      } else if (typeof payload?.cwd === "string") {
+        cwds.add(payload.cwd);
+      }
+    });
+  }
+}
+async function collectOpenCodeTokens(since, addTokens, cwds) {
+  const dbs = [nativeOpenCodeDatabaseFile()];
+  for (const profileId of await readdir11(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+    dbs.push(openCodeProfileV2DatabaseFile(profileId));
+  }
+  const seen = new Set;
+  for (const db of dbs) {
+    if (!await stat11(db).catch(() => null))
+      continue;
+    const messages = await queryRows(db, `SELECT id, time_created AS at,
+         coalesce(json_extract(data, '$.tokens.input'), 0) + coalesce(json_extract(data, '$.tokens.output'), 0) +
+         coalesce(json_extract(data, '$.tokens.reasoning'), 0) + coalesce(json_extract(data, '$.tokens.cache.read'), 0) +
+         coalesce(json_extract(data, '$.tokens.cache.write'), 0) AS tokens
+       FROM session_message WHERE type = 'assistant' AND time_created >= ${Math.floor(since)}`);
+    for (const row of messages ?? []) {
+      if (typeof row.id !== "string" || seen.has(row.id))
+        continue;
+      seen.add(row.id);
+      addTokens(num2(row.at), num2(row.tokens));
+    }
+    const sessions = await queryRows(db, `SELECT DISTINCT directory FROM session_v2 WHERE time_updated >= ${Math.floor(since)}`);
+    for (const row of sessions ?? []) {
+      if (typeof row.directory === "string")
+        cwds.add(row.directory);
+    }
+  }
+}
+async function collectCommittedLines(cwds, since, days) {
+  const scanned = await Promise.all((await resolveRepos(cwds)).map((top) => scanCommittedLines(top, since)));
+  const perRepo = scanned.filter((changes) => changes !== null);
+  for (const change of dedupeCommits(perRepo)) {
+    const day = days[change.day];
+    if (!day)
+      continue;
+    day.added += change.added;
+    day.deleted += change.deleted;
+  }
+  return perRepo.length;
+}
+function num2(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+function sparkline(values) {
+  const max = Math.max(...values);
+  return values.map((v) => v <= 0 || max <= 0 ? " " : SPARK[Math.min(SPARK.length - 1, Math.ceil(v / max * SPARK.length) - 1)]).join("");
+}
+function formatCompact(n) {
+  const units = [[1e9, "B"], [1e6, "M"], [1000, "K"]];
+  for (const [size, suffix] of units) {
+    if (n >= size) {
+      const value = n / size;
+      return `${value >= 100 ? value.toFixed(0) : value.toFixed(1).replace(/\.0$/, "")}${suffix}`;
+    }
+  }
+  return String(Math.round(n));
+}
+function shortDay(day) {
+  return `${day.slice(5, 7)}/${day.slice(8, 10)}`;
+}
+function renderActivityLines(cache, now = Date.now()) {
+  if (!cache.finishedAt)
+    return [];
+  const window = activityWindow(now);
+  const day = (key) => cache.days[key] ?? { tokens: 0, added: 0, deleted: 0 };
+  const tokens = window.map((key) => day(key).tokens);
+  const added = window.map((key) => day(key).added);
+  const deleted = window.reduce((sum, key) => sum + day(key).deleted, 0);
+  const sum = (values) => values.reduce((a, b) => a + b, 0);
+  const peak = (values, format) => {
+    const max = Math.max(...values);
+    return max > 0 ? source_default.dim(`  peak ${format(max)} ${shortDay(window[values.indexOf(max)])}`) : "";
+  };
+  const age = now - cache.finishedAt >= 60 * 60000 ? source_default.dim(` · ${formatAge(now - cache.finishedAt)}`) : "";
+  const axisGap = " ".repeat(ACTIVITY_DAYS - 10);
+  return [
+    `  ${source_default.dim("──")} ${source_default.bold(`Last ${ACTIVITY_DAYS} days`)} ${source_default.dim("──")}${age}`,
+    `  Tokens  ${source_default.cyan(sparkline(tokens))}  ${formatCompact(sum(tokens))}${peak(tokens, formatCompact)}`,
+    `  Code    ${source_default.green(sparkline(added))}  ${source_default.green(`+${formatCompact(sum(added))}`)} ${source_default.red(`-${formatCompact(deleted)}`)}` + source_default.dim(`  ${cache.repos} ${cache.repos === 1 ? "repo" : "repos"}`) + peak(added, (n) => `+${formatCompact(n)}`),
+    source_default.dim(`          ${shortDay(window[0])}${axisGap}${shortDay(window[window.length - 1])}`)
+  ];
+}
+var ACTIVITY_DAYS = 30, REFRESH_INTERVAL_MS, STALE_START_MS, SPARK = "▁▂▃▄▅▆▇█";
+var init_activity = __esm(() => {
+  init_source();
+  init_paths();
+  init_usage_cache();
+  init_jsonl_files();
+  init_git_lines();
+  init_native();
+  REFRESH_INTERVAL_MS = 10 * 60000;
+  STALE_START_MS = 2 * 60000;
+});
+
 // src/lib/wrapped/collect.ts
-import { readdir as readdir14, readFile as readFile19, realpath as realpath5, stat as stat13 } from "fs/promises";
-import { basename as basename7, join as join31 } from "path";
+import { readdir as readdir13, readFile as readFile19, realpath as realpath5, stat as stat12 } from "fs/promises";
+import { createHash as createHash9 } from "crypto";
+import { basename as basename7, join as join28 } from "path";
 function yearRange(year) {
   return {
     since: new Date(year, 0, 1).getTime(),
@@ -4451,6 +5285,7 @@ async function collectWrappedData(year, options = {}) {
     pings: [],
     dirs: new Set([process.cwd(), ...options.extraDirs ?? []]),
     originOf: new Map,
+    projectNames: {},
     warnings: [],
     codexCache: { tokens: 0, cacheRead: 0, bySession: {} }
   };
@@ -4464,31 +5299,8 @@ async function collectWrappedData(year, options = {}) {
   reading("git 提交历史", "git history");
   if (await git(["--version"]) === null)
     warn2(sink, "git-missing");
-  const projectOf = {};
-  const commonOf = {};
-  const tops = new Map;
-  await Promise.all([...sink.dirs].map(async (dir) => {
-    if (!(await stat13(dir).catch(() => null))?.isDirectory())
-      return;
-    projectOf[dir] = dir === homeDir() ? "~" : basename7(dir);
-    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
-    const [common, top] = out?.trim().split(`
-`) ?? [];
-    if (!common || !top)
-      return;
-    if (!tops.has(common))
-      tops.set(common, top);
-    commonOf[dir] = common;
-  }));
-  const names = new Map;
-  await Promise.all([...tops].map(async ([common, top]) => names.set(common, await repoName(top))));
-  for (const [dir, common] of Object.entries(commonOf))
-    projectOf[dir] = names.get(common);
-  for (const [dir, url] of sink.originOf) {
-    const name = repoNameFromUrl(url);
-    if (name && !projectOf[dir])
-      projectOf[dir] = name;
-  }
+  const { projectOf, tops, names } = await nameProjects(sink.dirs, sink.originOf);
+  Object.assign(projectOf, sink.projectNames);
   const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
   const repoBorn = {};
   const repoRoots = {};
@@ -4521,6 +5333,34 @@ async function collectWrappedData(year, options = {}) {
     projectOf
   };
 }
+async function nameProjects(dirs, originOf = new Map) {
+  const projectOf = {};
+  const commonOf = {};
+  const tops = new Map;
+  await Promise.all([...dirs].map(async (dir) => {
+    if (!(await stat12(dir).catch(() => null))?.isDirectory())
+      return;
+    projectOf[dir] = dir === homeDir() ? "~" : basename7(dir);
+    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
+    const [common, top] = out?.trim().split(`
+`) ?? [];
+    if (!common || !top)
+      return;
+    if (!tops.has(common))
+      tops.set(common, top);
+    commonOf[dir] = common;
+  }));
+  const names = new Map;
+  await Promise.all([...tops].map(async ([common, top]) => names.set(common, await repoName(top))));
+  for (const [dir, common] of Object.entries(commonOf))
+    projectOf[dir] = names.get(common);
+  for (const [dir, url] of originOf) {
+    const name = repoNameFromUrl(url);
+    if (name && !projectOf[dir])
+      projectOf[dir] = name;
+  }
+  return { projectOf, tops, names };
+}
 function warn2(sink, warning) {
   if (!sink.warnings.includes(warning))
     sink.warnings.push(warning);
@@ -4530,7 +5370,7 @@ function claudeConfigDirs() {
   const override = process.env.CLAUDE_CONFIG_DIR?.trim();
   if (override)
     dirs.push(override);
-  return readdir14(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join31(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
+  return readdir13(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join28(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
 }
 async function uniqueExisting(paths) {
   const real = await Promise.all(paths.map((p) => realpath5(p).catch(() => null)));
@@ -4558,15 +5398,16 @@ function claudeHumanText(record) {
     return null;
   return text;
 }
-async function collectClaude(sink) {
-  const configDirs = await claudeConfigDirs();
+async function claudeLogFiles(since) {
+  return recentJsonlFiles((await claudeConfigDirs()).map((d) => join28(d, "projects")), since);
+}
+async function readClaudeLogs(files, onUsage, onTurn) {
   const seen = new Set;
-  const files = await recentJsonlFiles(configDirs.map((d) => join31(d, "projects")), sink.since);
   for (const file of files) {
     let turn = null;
     const closeTurn = () => {
-      if (turn && sink.inYear(turn.at))
-        sink.turns.push(turn);
+      if (turn)
+        onTurn(turn);
       turn = null;
     };
     await forEachJsonLine(file, ['"usage"', '"type":"user"'], (record) => {
@@ -4580,7 +5421,7 @@ async function collectClaude(sink) {
       }
       const message = record?.message;
       const u = message?.usage;
-      if (record?.type !== "assistant" || !u || !sink.inYear(at))
+      if (record?.type !== "assistant" || !u || !Number.isFinite(at))
         return;
       if (turn && !record.isSidechain) {
         const t = turn;
@@ -4592,7 +5433,7 @@ async function collectClaude(sink) {
           t.durationMs = Math.max(t.durationMs, at - t.at);
         }
       }
-      const key = `${message.id}:${record.requestId}`;
+      const key = createHash9("sha256").update(`${message.id}:${record.requestId}`).digest("base64url").slice(0, 12);
       if (seen.has(key))
         return;
       seen.add(key);
@@ -4600,22 +5441,62 @@ async function collectClaude(sink) {
       const tokens = num3(u.input_tokens) + num3(u.output_tokens) + num3(u.cache_creation_input_tokens) + cacheRead;
       if (tokens <= 0)
         return;
-      const cwd = typeof record.cwd === "string" ? record.cwd : null;
-      if (cwd)
-        sink.dirs.add(cwd);
-      sink.usage.push({
+      onUsage({
         tool: "claude",
         at,
         tokens,
         cacheRead,
         model: typeof message.model === "string" && !message.model.startsWith("<") ? message.model : "unknown",
         session: typeof record.sessionId === "string" ? record.sessionId : file,
-        cwd
+        cwd: typeof record.cwd === "string" ? record.cwd : null,
+        key
       });
     }, (line) => !(line.includes('"type":"user"') && line.includes('"tool_use_id"')));
     closeTurn();
   }
-  for (const file of await uniqueExisting(configDirs.map((d) => join31(d, "history.jsonl")))) {
+}
+async function collectClaude(sink) {
+  const configDirs = await claudeConfigDirs();
+  const keys = new Set;
+  const turnsAt = new Set;
+  const loggedDays = new Set;
+  await readClaudeLogs(await claudeLogFiles(sink.since), ({ key, ...event }) => {
+    if (!sink.inYear(event.at))
+      return;
+    keys.add(key);
+    loggedDays.add(localDay(event.at));
+    if (event.cwd)
+      sink.dirs.add(event.cwd);
+    sink.usage.push(event);
+  }, (turn) => {
+    if (!sink.inYear(turn.at))
+      return;
+    turnsAt.add(turn.at);
+    sink.turns.push(turn);
+  });
+  const ledger = await readUsageLedger(sink.since, sink.until);
+  for (const row of ledger.usage) {
+    if (keys.has(row.key))
+      continue;
+    const { key: _key, project, ...event } = row;
+    const cwd = project === null ? null : `@ledger:${project}`;
+    if (cwd)
+      sink.projectNames[cwd] = project;
+    loggedDays.add(localDay(event.at));
+    sink.usage.push({ tool: "claude", ...event, cwd });
+  }
+  for (const turn of ledger.turns)
+    if (!turnsAt.has(turn.at))
+      sink.turns.push({ tool: "claude", ...turn });
+  for (const file of await uniqueExisting(configDirs.map((d) => join28(d, "stats-cache.json")))) {
+    try {
+      for (const event of claudeStatsUsage(JSON.parse(await readFile19(file, "utf-8")))) {
+        if (sink.inYear(event.at) && !loggedDays.has(localDay(event.at)))
+          sink.usage.push(event);
+      }
+    } catch {}
+  }
+  for (const file of await uniqueExisting(configDirs.map((d) => join28(d, "history.jsonl")))) {
     await forEachJsonLine(file, '"timestamp"', (record) => {
       const at = num3(record?.timestamp);
       if (!sink.inYear(at))
@@ -4626,7 +5507,7 @@ async function collectClaude(sink) {
       sink.prompts.push({ tool: "claude", at, cwd, text: typeof record.display === "string" ? record.display : "" });
     });
   }
-  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join31(d, ".claude.json"))])) {
+  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join28(d, ".claude.json"))])) {
     try {
       const projects = JSON.parse(await readFile19(file, "utf-8"))?.projects;
       if (projects && typeof projects === "object")
@@ -4635,13 +5516,42 @@ async function collectClaude(sink) {
     } catch {}
   }
 }
+function claudeStatsUsage(stats) {
+  const daily = (Array.isArray(stats?.dailyModelTokens) ? stats.dailyModelTokens : []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d?.date) && d.tokensByModel && typeof d.tokensByModel === "object");
+  const sums = new Map;
+  for (const day of daily)
+    for (const [model, n] of Object.entries(day.tokensByModel))
+      sums.set(model, (sums.get(model) ?? 0) + num3(n));
+  const offset = parseInt(createHash9("sha256").update(String(stats?.firstSessionDate)).digest("hex").slice(0, 8), 16) % 3600000;
+  const events = [];
+  for (const day of daily) {
+    for (const [model, n] of Object.entries(day.tokensByModel)) {
+      const u = stats.modelUsage?.[model];
+      const share = num3(n) / (sums.get(model) || 1);
+      const cacheRead = num3(u?.cacheReadInputTokens);
+      const total = num3(u?.inputTokens) + num3(u?.outputTokens) + num3(u?.cacheCreationInputTokens) + cacheRead;
+      if (total * share < 1)
+        continue;
+      events.push({
+        tool: "claude",
+        at: new Date(`${day.date}T12:00:00`).getTime() + offset,
+        tokens: Math.round(total * share),
+        cacheRead: Math.round(cacheRead * share),
+        model,
+        session: null,
+        cwd: null
+      });
+    }
+  }
+  return events;
+}
 function codexHome() {
   return process.env.CODEX_HOME?.trim() || CODEX_DIR();
 }
 async function codexStateDatabase() {
-  const names = await readdir14(codexHome()).catch(() => []);
+  const names = await readdir13(codexHome()).catch(() => []);
   const versions = names.map((name) => /^state_(\d+)\.sqlite$/.exec(name)).filter((m) => m !== null).sort((a, b) => Number(b[1]) - Number(a[1]));
-  return versions[0] ? join31(codexHome(), versions[0][0]) : null;
+  return versions[0] ? join28(codexHome(), versions[0][0]) : null;
 }
 async function collectCodex(sink) {
   const covered = new Set;
@@ -4679,7 +5589,7 @@ async function collectCodex(sink) {
       cwd
     });
   }
-  const files = await recentJsonlFiles([join31(codexHome(), "sessions"), join31(codexHome(), "archived_sessions")], sink.since, true);
+  const files = await recentJsonlFiles([join28(codexHome(), "sessions"), join28(codexHome(), "archived_sessions")], sink.since, true);
   const seenIds = new Set;
   for (const file of files.sort()) {
     const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/.exec(file)?.[1];
@@ -4771,7 +5681,7 @@ async function collectCodex(sink) {
       sink.codexCache.bySession[fileId] = [previous, previousCached];
     }
   }
-  await forEachJsonLine(join31(codexHome(), "history.jsonl"), '"ts"', (record) => {
+  await forEachJsonLine(join28(codexHome(), "history.jsonl"), '"ts"', (record) => {
     const at = num3(record?.ts) * 1000;
     if (!sink.inYear(at))
       return;
@@ -4785,7 +5695,7 @@ async function collectCodex(sink) {
 }
 async function collectOpenCode(sink) {
   const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir14(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+  for (const profileId of await readdir13(OPENCODE_PROFILES_DIR()).catch(() => [])) {
     dbs.push(openCodeProfileV2DatabaseFile(profileId));
   }
   const seen = new Set;
@@ -4849,9 +5759,128 @@ var init_collect = __esm(() => {
   init_jsonl_files();
   init_git_lines();
   init_paths();
+  init_activity();
+  init_usage_ledger();
   init_native();
   TOOLS = ["claude", "codex", "opencode"];
   TURN_IDLE_MS = 30 * 60000;
+});
+
+// src/lib/usage-ledger.ts
+import { mkdir as mkdir25, readFile as readFile20, rename as rename13, writeFile as writeFile13 } from "fs/promises";
+import { basename as basename8, join as join29 } from "path";
+import { gunzipSync as gunzipSync2, gzipSync } from "zlib";
+function isRow(row) {
+  if (!Array.isArray(row) || !Number.isFinite(row[1]))
+    return false;
+  return row[0] === "t" ? Number.isFinite(row[2]) && Number.isFinite(row[3]) : row[0] === "u" && typeof row[2] === "string" && Number.isFinite(row[3]) && Number.isFinite(row[4]) && typeof row[5] === "string" && typeof row[6] === "string";
+}
+async function readMonth(month) {
+  let bytes;
+  try {
+    bytes = await readFile20(monthFile(month));
+  } catch (err) {
+    if (err.code === "ENOENT")
+      return [];
+    throw err;
+  }
+  return gunzipSync2(bytes).toString("utf-8").split(`
+`).filter(Boolean).map((line) => JSON.parse(line)).filter(isRow);
+}
+async function replaceFile2(path, content) {
+  const tmp = `${path}.${process.pid}.tmp`;
+  await writeFile13(tmp, content, { mode: 384 });
+  await rename13(tmp, path);
+}
+async function captureUsage(now = Date.now()) {
+  const due = async () => {
+    const last = await readFile20(stateFile2(), "utf-8").then((text) => Number(JSON.parse(text).capturedAt) || 0).catch(() => 0);
+    return { last, due: now - last >= CAPTURE_INTERVAL_MS };
+  };
+  if (!(await due()).due)
+    return false;
+  await mkdir25(USAGE_LEDGER_DIR(), { recursive: true, mode: 448 });
+  const release = await acquireFileLock(join29(USAGE_LEDGER_DIR(), ".lock"), "usage ledger", 1000, "Claude Code");
+  try {
+    const state = await due();
+    if (!state.due)
+      return false;
+    const usage = [];
+    const turns = [];
+    await readClaudeLogs(await claudeLogFiles(Math.max(0, state.last - OVERLAP_MS)), (e) => usage.push({ key: e.key, at: e.at, tokens: e.tokens, cacheRead: e.cacheRead ?? 0, model: e.model, session: basename8(e.session), project: null, cwd: e.cwd }), (t) => {
+      if (Number.isFinite(t.at))
+        turns.push(t);
+    });
+    const { projectOf } = await nameProjects(new Set(usage.flatMap((u) => u.cwd ?? [])));
+    const byMonth = new Map;
+    const add = (row) => {
+      const month = monthOf(row[1]);
+      const rows = byMonth.get(month);
+      if (rows)
+        rows.push(row);
+      else
+        byMonth.set(month, [row]);
+    };
+    for (const u of usage)
+      add(["u", u.at, u.key, u.tokens, u.cacheRead, u.model, u.session, u.cwd ? projectOf[u.cwd] ?? null : null]);
+    for (const t of turns)
+      add(["t", t.at, t.steps, t.durationMs]);
+    for (const [month, rows] of byMonth) {
+      let kept;
+      try {
+        kept = await readMonth(month);
+      } catch {
+        await rename13(monthFile(month), `${monthFile(month)}.damaged-${now}`);
+        kept = [];
+      }
+      const all = new Map(kept.map((row) => [rowId(row), row]));
+      let changed = false;
+      for (const row of rows) {
+        const id = rowId(row);
+        const old = all.get(id);
+        if (old && !(row[0] === "t" && old[0] === "t" && (row[2] > old[2] || row[3] > old[3])))
+          continue;
+        all.set(id, row);
+        changed = true;
+      }
+      if (!changed)
+        continue;
+      const text = [...all.values()].sort((a, b) => a[1] - b[1]).map((row) => JSON.stringify(row)).join(`
+`) + `
+`;
+      await replaceFile2(monthFile(month), gzipSync(text));
+    }
+    await replaceFile2(stateFile2(), JSON.stringify({ version: 1, capturedAt: now }));
+    return true;
+  } finally {
+    await release();
+  }
+}
+async function readUsageLedger(since, until) {
+  const usage = [];
+  const turns = [];
+  for (let d = new Date(new Date(since).getFullYear(), new Date(since).getMonth(), 1);d.getTime() < until; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    for (const row of await readMonth(monthOf(d.getTime())).catch(() => [])) {
+      if (row[1] < since || row[1] >= until)
+        continue;
+      if (row[0] === "u")
+        usage.push({ at: row[1], key: row[2], tokens: row[3], cacheRead: row[4], model: row[5], session: row[6], project: row[7] ?? null });
+      else
+        turns.push({ at: row[1], steps: row[2], durationMs: row[3] });
+    }
+  }
+  return { usage, turns };
+}
+var CAPTURE_INTERVAL_MS, OVERLAP_MS, rowId = (row) => row[0] === "u" ? `u${row[2]}` : `t${row[1]}`, monthOf = (at) => {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}, monthFile = (month) => join29(USAGE_LEDGER_DIR(), `${month}.jsonl.gz`), stateFile2 = () => join29(USAGE_LEDGER_DIR(), "state.json");
+var init_usage_ledger = __esm(() => {
+  init_file_lock();
+  init_paths();
+  init_collect();
+  CAPTURE_INTERVAL_MS = 24 * 60 * 60000;
+  OVERLAP_MS = 60 * 60000;
 });
 
 // src/lib/wrapped/insights.ts
@@ -5171,6 +6200,36 @@ function coverageOf(days) {
   const sorted = [...new Set(days)].sort();
   return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
 }
+function claudeGapOf(data) {
+  const used = new Set;
+  for (const u of data.usage)
+    if (u.tool === "claude")
+      used.add(`${u.device ?? ""}\x00${localDay3(u.at)}`);
+  const machines = new Map;
+  for (const p of data.prompts) {
+    if (p.tool !== "claude")
+      continue;
+    const days = machines.get(p.device ?? "") ?? new Map;
+    machines.set(p.device ?? "", days);
+    const day = localDay3(p.at);
+    days.set(day, (days.get(day) ?? 0) + 1);
+  }
+  const runs = [];
+  for (const [device, days] of machines) {
+    let run = null;
+    for (const day of [...days.keys()].sort()) {
+      if (used.has(`${device}\x00${day}`)) {
+        run = null;
+        continue;
+      }
+      if (!run)
+        runs.push(run = { from: day, to: day, prompts: 0 });
+      run.to = day;
+      run.prompts += days.get(day);
+    }
+  }
+  return runs.filter((r) => r.prompts >= 50).sort((a, b) => b.prompts - a.prompts)[0] ?? null;
+}
 function peak(entries) {
   let best = null;
   for (const entry of entries)
@@ -5316,6 +6375,7 @@ function analyzeWrapped(data, now = Date.now()) {
     longestStreak,
     insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
     warnings: data.warnings,
+    claudeGap: claudeGapOf(data),
     ...devicesOf(data) ?? {}
   };
 }
@@ -5359,10 +6419,10 @@ var init_analyze = __esm(() => {
 
 // src/lib/wrapped/devices.ts
 import { execFileSync } from "child_process";
-import { createHash as createHash9 } from "crypto";
-import { readFile as readFile20, writeFile as writeFile13 } from "fs/promises";
+import { createHash as createHash10 } from "crypto";
+import { readFile as readFile21, writeFile as writeFile14 } from "fs/promises";
 import { homedir as homedir6, hostname } from "os";
-import { gunzipSync as gunzipSync2, gzipSync } from "zlib";
+import { gunzipSync as gunzipSync3, gzipSync as gzipSync2 } from "zlib";
 function machineKind() {
   if (process.platform === "darwin") {
     try {
@@ -5406,19 +6466,19 @@ function exportData(data, device) {
   };
 }
 function encodeExport(file) {
-  return gzipSync(Buffer.from(JSON.stringify(file)));
+  return gzipSync2(Buffer.from(JSON.stringify(file)));
 }
 async function writeExport(path, file) {
   if (path === "-") {
     await new Promise((resolve, reject) => process.stdout.write(encodeExport(file), (err) => err ? reject(err) : resolve()));
   } else {
-    await writeFile13(path, encodeExport(file));
+    await writeFile14(path, encodeExport(file));
   }
 }
 function parseExport(bytes) {
   let raw;
   try {
-    raw = JSON.parse((bytes[0] === 31 && bytes[1] === 139 ? gunzipSync2(bytes) : bytes).toString("utf-8"));
+    raw = JSON.parse((bytes[0] === 31 && bytes[1] === 139 ? gunzipSync3(bytes) : bytes).toString("utf-8"));
   } catch {
     throw new Error("not a Wrapped export file");
   }
@@ -5464,7 +6524,7 @@ function parseExport(bytes) {
   };
 }
 async function readExport(path) {
-  return parseExport(await readFile20(path));
+  return parseExport(await readFile21(path));
 }
 function mergeData(local, here, imports) {
   const skipped = [];
@@ -5595,7 +6655,7 @@ function mergeData(local, here, imports) {
     });
   };
   const ownedBy = (tool, session, device) => !session || (owner.get(`${tool}\x00${session}`) ?? device) === device;
-  const mergedUsage = acrossDevices(usage.filter((u) => ownedBy(u.tool, u.session, u.device)), (u) => u.session ? `s\x00${u.device}\x00${u.tool}\x00${u.session}\x00${u.at}\x00${u.tokens}` : `h\x00${u.tool}\x00${u.at}\x00${u.tokens}\x00${u.model}`, (u) => {
+  const mergedUsage = acrossDevices(usage.filter((u) => ownedBy(u.tool, u.session, u.device)), (u) => u.session ? `s\x00${u.device}\x00${u.tool}\x00${u.session}\x00${u.at}\x00${u.tokens}` : `h\x00${u.tool}\x00${u.at}\x00${u.tool === "claude" ? "" : u.tokens}\x00${u.model}`, (u) => {
     duplicates.tokens += u.tokens;
   });
   const mergedPrompts = acrossDevices(prompts, (p) => `${p.tool}\x00${p.at}`, () => {
@@ -5627,7 +6687,7 @@ function mergeData(local, here, imports) {
     skipped
   };
 }
-var EXPORT_FORMAT = "claudex-wrapped-export", hash2 = (text) => createHash9("sha256").update(text).digest("hex"), str2 = (v, max = 200) => typeof v === "string" && v.length <= max ? v : null, num4 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null, tool = (v) => TOOLS.includes(v) ? v : null, WARNINGS, PROJECT = "@project:";
+var EXPORT_FORMAT = "claudex-wrapped-export", hash2 = (text) => createHash10("sha256").update(text).digest("hex"), str2 = (v, max = 200) => typeof v === "string" && v.length <= max ? v : null, num4 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null, tool = (v) => TOOLS.includes(v) ? v : null, WARNINGS, PROJECT = "@project:";
 var init_devices = __esm(() => {
   init_git_lines();
   init_analyze();
@@ -5638,8 +6698,8 @@ var init_devices = __esm(() => {
 // src/lib/wrapped/remote.ts
 import { execFile as execFile5, spawn as spawn12 } from "child_process";
 import { existsSync as existsSync2 } from "fs";
-import { readFile as readFile21 } from "fs/promises";
-import { join as join32 } from "path";
+import { readFile as readFile22 } from "fs/promises";
+import { join as join33 } from "path";
 import { promisify as promisify4 } from "util";
 function remoteScript(run) {
   return [
@@ -5653,11 +6713,11 @@ function remoteScript(run) {
 async function remotePlan(year, version, script = process.argv[1]) {
   const args = `--export - --year ${Math.trunc(year)}`;
   if (script && /(^|[\\/])cli\.js$/.test(script) && existsSync2(script)) {
-    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile21(script) };
+    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile22(script) };
   }
-  const bundled = script ? join32(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
+  const bundled = script ? join33(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
   if (bundled && existsSync2(bundled))
-    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile21(bundled) };
+    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile22(bundled) };
   if (!/^\d+\.\d+\.\d+$/.test(version))
     throw new Error("unknown version");
   return { command: remoteScript(`npx -y @claudex-switch/wrapped@${version} ${args}`), stdin: null };
@@ -5725,7 +6785,7 @@ async function discoverHosts(home) {
       continue;
     found.push({ host, source: "tailscale", os, online: peer.Online === true });
   }
-  const config = await readFile21(join32(home, ".ssh", "config"), "utf-8").catch(() => "");
+  const config = await readFile22(join33(home, ".ssh", "config"), "utf-8").catch(() => "");
   for (const line of config.split(`
 `)) {
     const m = /^\s*Host\s+(.+)$/i.exec(line);
@@ -12636,496 +13696,8 @@ async function serveSubscriptionBridge(options) {
 // src/providers/cliproxyapi/managed.ts
 init_esm9();
 
-// node_modules/chalk/source/vendor/ansi-styles/index.js
-var ANSI_BACKGROUND_OFFSET = 10;
-var wrapAnsi16 = (offset = 0) => (code) => `\x1B[${code + offset}m`;
-var wrapAnsi256 = (offset = 0) => (code) => `\x1B[${38 + offset};5;${code}m`;
-var wrapAnsi16m = (offset = 0) => (red, green, blue) => `\x1B[${38 + offset};2;${red};${green};${blue}m`;
-var styles = {
-  modifier: {
-    reset: [0, 0],
-    bold: [1, 22],
-    dim: [2, 22],
-    italic: [3, 23],
-    underline: [4, 24],
-    overline: [53, 55],
-    inverse: [7, 27],
-    hidden: [8, 28],
-    strikethrough: [9, 29]
-  },
-  color: {
-    black: [30, 39],
-    red: [31, 39],
-    green: [32, 39],
-    yellow: [33, 39],
-    blue: [34, 39],
-    magenta: [35, 39],
-    cyan: [36, 39],
-    white: [37, 39],
-    blackBright: [90, 39],
-    gray: [90, 39],
-    grey: [90, 39],
-    redBright: [91, 39],
-    greenBright: [92, 39],
-    yellowBright: [93, 39],
-    blueBright: [94, 39],
-    magentaBright: [95, 39],
-    cyanBright: [96, 39],
-    whiteBright: [97, 39]
-  },
-  bgColor: {
-    bgBlack: [40, 49],
-    bgRed: [41, 49],
-    bgGreen: [42, 49],
-    bgYellow: [43, 49],
-    bgBlue: [44, 49],
-    bgMagenta: [45, 49],
-    bgCyan: [46, 49],
-    bgWhite: [47, 49],
-    bgBlackBright: [100, 49],
-    bgGray: [100, 49],
-    bgGrey: [100, 49],
-    bgRedBright: [101, 49],
-    bgGreenBright: [102, 49],
-    bgYellowBright: [103, 49],
-    bgBlueBright: [104, 49],
-    bgMagentaBright: [105, 49],
-    bgCyanBright: [106, 49],
-    bgWhiteBright: [107, 49]
-  }
-};
-var modifierNames = Object.keys(styles.modifier);
-var foregroundColorNames = Object.keys(styles.color);
-var backgroundColorNames = Object.keys(styles.bgColor);
-var colorNames = [...foregroundColorNames, ...backgroundColorNames];
-function assembleStyles() {
-  const codes = new Map;
-  for (const [groupName, group] of Object.entries(styles)) {
-    for (const [styleName, style] of Object.entries(group)) {
-      styles[styleName] = {
-        open: `\x1B[${style[0]}m`,
-        close: `\x1B[${style[1]}m`
-      };
-      group[styleName] = styles[styleName];
-      codes.set(style[0], style[1]);
-    }
-    Object.defineProperty(styles, groupName, {
-      value: group,
-      enumerable: false
-    });
-  }
-  Object.defineProperty(styles, "codes", {
-    value: codes,
-    enumerable: false
-  });
-  styles.color.close = "\x1B[39m";
-  styles.bgColor.close = "\x1B[49m";
-  styles.color.ansi = wrapAnsi16();
-  styles.color.ansi256 = wrapAnsi256();
-  styles.color.ansi16m = wrapAnsi16m();
-  styles.bgColor.ansi = wrapAnsi16(ANSI_BACKGROUND_OFFSET);
-  styles.bgColor.ansi256 = wrapAnsi256(ANSI_BACKGROUND_OFFSET);
-  styles.bgColor.ansi16m = wrapAnsi16m(ANSI_BACKGROUND_OFFSET);
-  Object.defineProperties(styles, {
-    rgbToAnsi256: {
-      value(red, green, blue) {
-        if (red === green && green === blue) {
-          if (red < 8) {
-            return 16;
-          }
-          if (red > 248) {
-            return 231;
-          }
-          return Math.round((red - 8) / 247 * 24) + 232;
-        }
-        return 16 + 36 * Math.round(red / 255 * 5) + 6 * Math.round(green / 255 * 5) + Math.round(blue / 255 * 5);
-      },
-      enumerable: false
-    },
-    hexToRgb: {
-      value(hex) {
-        const matches = /[a-f\d]{6}|[a-f\d]{3}/i.exec(hex.toString(16));
-        if (!matches) {
-          return [0, 0, 0];
-        }
-        let [colorString] = matches;
-        if (colorString.length === 3) {
-          colorString = [...colorString].map((character) => character + character).join("");
-        }
-        const integer = Number.parseInt(colorString, 16);
-        return [
-          integer >> 16 & 255,
-          integer >> 8 & 255,
-          integer & 255
-        ];
-      },
-      enumerable: false
-    },
-    hexToAnsi256: {
-      value: (hex) => styles.rgbToAnsi256(...styles.hexToRgb(hex)),
-      enumerable: false
-    },
-    ansi256ToAnsi: {
-      value(code) {
-        if (code < 8) {
-          return 30 + code;
-        }
-        if (code < 16) {
-          return 90 + (code - 8);
-        }
-        let red;
-        let green;
-        let blue;
-        if (code >= 232) {
-          red = ((code - 232) * 10 + 8) / 255;
-          green = red;
-          blue = red;
-        } else {
-          code -= 16;
-          const remainder = code % 36;
-          red = Math.floor(code / 36) / 5;
-          green = Math.floor(remainder / 6) / 5;
-          blue = remainder % 6 / 5;
-        }
-        const value = Math.max(red, green, blue) * 2;
-        if (value === 0) {
-          return 30;
-        }
-        let result = 30 + (Math.round(blue) << 2 | Math.round(green) << 1 | Math.round(red));
-        if (value === 2) {
-          result += 60;
-        }
-        return result;
-      },
-      enumerable: false
-    },
-    rgbToAnsi: {
-      value: (red, green, blue) => styles.ansi256ToAnsi(styles.rgbToAnsi256(red, green, blue)),
-      enumerable: false
-    },
-    hexToAnsi: {
-      value: (hex) => styles.ansi256ToAnsi(styles.hexToAnsi256(hex)),
-      enumerable: false
-    }
-  });
-  return styles;
-}
-var ansiStyles = assembleStyles();
-var ansi_styles_default = ansiStyles;
-
-// node_modules/chalk/source/vendor/supports-color/index.js
-import process4 from "node:process";
-import os from "node:os";
-import tty from "node:tty";
-function hasFlag(flag, argv = globalThis.Deno ? globalThis.Deno.args : process4.argv) {
-  const prefix = flag.startsWith("-") ? "" : flag.length === 1 ? "-" : "--";
-  const position = argv.indexOf(prefix + flag);
-  const terminatorPosition = argv.indexOf("--");
-  return position !== -1 && (terminatorPosition === -1 || position < terminatorPosition);
-}
-var { env: env2 } = process4;
-var flagForceColor;
-if (hasFlag("no-color") || hasFlag("no-colors") || hasFlag("color=false") || hasFlag("color=never")) {
-  flagForceColor = 0;
-} else if (hasFlag("color") || hasFlag("colors") || hasFlag("color=true") || hasFlag("color=always")) {
-  flagForceColor = 1;
-}
-function envForceColor() {
-  if ("FORCE_COLOR" in env2) {
-    if (env2.FORCE_COLOR === "true") {
-      return 1;
-    }
-    if (env2.FORCE_COLOR === "false") {
-      return 0;
-    }
-    return env2.FORCE_COLOR.length === 0 ? 1 : Math.min(Number.parseInt(env2.FORCE_COLOR, 10), 3);
-  }
-}
-function translateLevel(level) {
-  if (level === 0) {
-    return false;
-  }
-  return {
-    level,
-    hasBasic: true,
-    has256: level >= 2,
-    has16m: level >= 3
-  };
-}
-function _supportsColor(haveStream, { streamIsTTY, sniffFlags = true } = {}) {
-  const noFlagForceColor = envForceColor();
-  if (noFlagForceColor !== undefined) {
-    flagForceColor = noFlagForceColor;
-  }
-  const forceColor = sniffFlags ? flagForceColor : noFlagForceColor;
-  if (forceColor === 0) {
-    return 0;
-  }
-  if (sniffFlags) {
-    if (hasFlag("color=16m") || hasFlag("color=full") || hasFlag("color=truecolor")) {
-      return 3;
-    }
-    if (hasFlag("color=256")) {
-      return 2;
-    }
-  }
-  if ("TF_BUILD" in env2 && "AGENT_NAME" in env2) {
-    return 1;
-  }
-  if (haveStream && !streamIsTTY && forceColor === undefined) {
-    return 0;
-  }
-  const min = forceColor || 0;
-  if (env2.TERM === "dumb") {
-    return min;
-  }
-  if (process4.platform === "win32") {
-    const osRelease = os.release().split(".");
-    if (Number(osRelease[0]) >= 10 && Number(osRelease[2]) >= 10586) {
-      return Number(osRelease[2]) >= 14931 ? 3 : 2;
-    }
-    return 1;
-  }
-  if ("CI" in env2) {
-    if (["GITHUB_ACTIONS", "GITEA_ACTIONS", "CIRCLECI"].some((key) => (key in env2))) {
-      return 3;
-    }
-    if (["TRAVIS", "APPVEYOR", "GITLAB_CI", "BUILDKITE", "DRONE"].some((sign) => (sign in env2)) || env2.CI_NAME === "codeship") {
-      return 1;
-    }
-    return min;
-  }
-  if ("TEAMCITY_VERSION" in env2) {
-    return /^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/.test(env2.TEAMCITY_VERSION) ? 1 : 0;
-  }
-  if (env2.COLORTERM === "truecolor") {
-    return 3;
-  }
-  if (env2.TERM === "xterm-kitty") {
-    return 3;
-  }
-  if (env2.TERM === "xterm-ghostty") {
-    return 3;
-  }
-  if (env2.TERM === "wezterm") {
-    return 3;
-  }
-  if ("TERM_PROGRAM" in env2) {
-    const version = Number.parseInt((env2.TERM_PROGRAM_VERSION || "").split(".")[0], 10);
-    switch (env2.TERM_PROGRAM) {
-      case "iTerm.app": {
-        return version >= 3 ? 3 : 2;
-      }
-      case "Apple_Terminal": {
-        return 2;
-      }
-    }
-  }
-  if (/-256(color)?$/i.test(env2.TERM)) {
-    return 2;
-  }
-  if (/^screen|^xterm|^vt100|^vt220|^rxvt|color|ansi|cygwin|linux/i.test(env2.TERM)) {
-    return 1;
-  }
-  if ("COLORTERM" in env2) {
-    return 1;
-  }
-  return min;
-}
-function createSupportsColor(stream, options = {}) {
-  const level = _supportsColor(stream, {
-    streamIsTTY: stream && stream.isTTY,
-    ...options
-  });
-  return translateLevel(level);
-}
-var supportsColor = {
-  stdout: createSupportsColor({ isTTY: tty.isatty(1) }),
-  stderr: createSupportsColor({ isTTY: tty.isatty(2) })
-};
-var supports_color_default = supportsColor;
-
-// node_modules/chalk/source/utilities.js
-function stringReplaceAll(string, substring, replacer) {
-  let index = string.indexOf(substring);
-  if (index === -1) {
-    return string;
-  }
-  const substringLength = substring.length;
-  let endIndex = 0;
-  let returnValue = "";
-  do {
-    returnValue += string.slice(endIndex, index) + substring + replacer;
-    endIndex = index + substringLength;
-    index = string.indexOf(substring, endIndex);
-  } while (index !== -1);
-  returnValue += string.slice(endIndex);
-  return returnValue;
-}
-function stringEncaseCRLFWithFirstIndex(string, prefix, postfix, index) {
-  let endIndex = 0;
-  let returnValue = "";
-  do {
-    const gotCR = string[index - 1] === "\r";
-    returnValue += string.slice(endIndex, gotCR ? index - 1 : index) + prefix + (gotCR ? `\r
-` : `
-`) + postfix;
-    endIndex = index + 1;
-    index = string.indexOf(`
-`, endIndex);
-  } while (index !== -1);
-  returnValue += string.slice(endIndex);
-  return returnValue;
-}
-
-// node_modules/chalk/source/index.js
-var { stdout: stdoutColor, stderr: stderrColor } = supports_color_default;
-var GENERATOR = Symbol("GENERATOR");
-var STYLER = Symbol("STYLER");
-var IS_EMPTY = Symbol("IS_EMPTY");
-var levelMapping = [
-  "ansi",
-  "ansi",
-  "ansi256",
-  "ansi16m"
-];
-var styles2 = Object.create(null);
-var applyOptions = (object, options = {}) => {
-  if (options.level && !(Number.isInteger(options.level) && options.level >= 0 && options.level <= 3)) {
-    throw new Error("The `level` option should be an integer from 0 to 3");
-  }
-  const colorLevel = stdoutColor ? stdoutColor.level : 0;
-  object.level = options.level === undefined ? colorLevel : options.level;
-};
-var chalkFactory = (options) => {
-  const chalk = (...strings) => strings.join(" ");
-  applyOptions(chalk, options);
-  Object.setPrototypeOf(chalk, createChalk.prototype);
-  return chalk;
-};
-function createChalk(options) {
-  return chalkFactory(options);
-}
-Object.setPrototypeOf(createChalk.prototype, Function.prototype);
-for (const [styleName, style] of Object.entries(ansi_styles_default)) {
-  styles2[styleName] = {
-    get() {
-      const builder = createBuilder(this, createStyler(style.open, style.close, this[STYLER]), this[IS_EMPTY]);
-      Object.defineProperty(this, styleName, { value: builder });
-      return builder;
-    }
-  };
-}
-styles2.visible = {
-  get() {
-    const builder = createBuilder(this, this[STYLER], true);
-    Object.defineProperty(this, "visible", { value: builder });
-    return builder;
-  }
-};
-var getModelAnsi = (model, level, type, ...arguments_) => {
-  if (model === "rgb") {
-    if (level === "ansi16m") {
-      return ansi_styles_default[type].ansi16m(...arguments_);
-    }
-    if (level === "ansi256") {
-      return ansi_styles_default[type].ansi256(ansi_styles_default.rgbToAnsi256(...arguments_));
-    }
-    return ansi_styles_default[type].ansi(ansi_styles_default.rgbToAnsi(...arguments_));
-  }
-  if (model === "hex") {
-    return getModelAnsi("rgb", level, type, ...ansi_styles_default.hexToRgb(...arguments_));
-  }
-  return ansi_styles_default[type][model](...arguments_);
-};
-var usedModels = ["rgb", "hex", "ansi256"];
-for (const model of usedModels) {
-  styles2[model] = {
-    get() {
-      const { level } = this;
-      return function(...arguments_) {
-        const styler = createStyler(getModelAnsi(model, levelMapping[level], "color", ...arguments_), ansi_styles_default.color.close, this[STYLER]);
-        return createBuilder(this, styler, this[IS_EMPTY]);
-      };
-    }
-  };
-  const bgModel = "bg" + model[0].toUpperCase() + model.slice(1);
-  styles2[bgModel] = {
-    get() {
-      const { level } = this;
-      return function(...arguments_) {
-        const styler = createStyler(getModelAnsi(model, levelMapping[level], "bgColor", ...arguments_), ansi_styles_default.bgColor.close, this[STYLER]);
-        return createBuilder(this, styler, this[IS_EMPTY]);
-      };
-    }
-  };
-}
-var proto = Object.defineProperties(() => {}, {
-  ...styles2,
-  level: {
-    enumerable: true,
-    get() {
-      return this[GENERATOR].level;
-    },
-    set(level) {
-      this[GENERATOR].level = level;
-    }
-  }
-});
-var createStyler = (open, close, parent) => {
-  let openAll;
-  let closeAll;
-  if (parent === undefined) {
-    openAll = open;
-    closeAll = close;
-  } else {
-    openAll = parent.openAll + open;
-    closeAll = close + parent.closeAll;
-  }
-  return {
-    open,
-    close,
-    openAll,
-    closeAll,
-    parent
-  };
-};
-var createBuilder = (self, _styler, _isEmpty) => {
-  const builder = (...arguments_) => applyStyle(builder, arguments_.length === 1 ? "" + arguments_[0] : arguments_.join(" "));
-  Object.setPrototypeOf(builder, proto);
-  builder[GENERATOR] = self;
-  builder[STYLER] = _styler;
-  builder[IS_EMPTY] = _isEmpty;
-  return builder;
-};
-var applyStyle = (self, string) => {
-  if (self.level <= 0 || !string) {
-    return self[IS_EMPTY] ? "" : string;
-  }
-  let styler = self[STYLER];
-  if (styler === undefined) {
-    return string;
-  }
-  const { openAll, closeAll } = styler;
-  if (string.includes("\x1B")) {
-    while (styler !== undefined) {
-      string = stringReplaceAll(string, styler.close, styler.open);
-      styler = styler.parent;
-    }
-  }
-  const lfIndex = string.indexOf(`
-`);
-  if (lfIndex !== -1) {
-    string = stringEncaseCRLFWithFirstIndex(string, closeAll, openAll, lfIndex);
-  }
-  return openAll + string + closeAll;
-};
-Object.defineProperties(createChalk.prototype, styles2);
-var chalk = createChalk();
-var chalkStderr = createChalk({ level: stderrColor ? stderrColor.level : 0 });
-var source_default = chalk;
-
 // src/lib/ui.ts
+init_source();
 var icons = {
   active: source_default.green("▸"),
   inactive: source_default.dim(" "),
@@ -15375,6 +15947,9 @@ function sameApiConfig(expected, actual) {
   return expected.apiKey === actual.apiKey && normalizeOptionalValue(expected.baseUrl) === normalizeOptionalValue(actual.baseUrl) && normalizeOptionalValue(expected.authToken) === normalizeOptionalValue(actual.authToken) && normalizeOptionalValue(expected.model) === normalizeOptionalValue(actual.model) && normalizeOptionalValue(expected.defaultFableModel) === normalizeOptionalValue(actual.defaultFableModel) && normalizeOptionalValue(expected.subagentModel) === normalizeOptionalValue(actual.subagentModel) && normalizeOptionalValue(expected.defaultSonnetModel) === normalizeOptionalValue(actual.defaultSonnetModel) && normalizeOptionalValue(expected.defaultOpusModel) === normalizeOptionalValue(actual.defaultOpusModel) && normalizeOptionalValue(expected.defaultHaikuModel) === normalizeOptionalValue(actual.defaultHaikuModel) && sameCustomEnv(apiProfileExtraEnv(expected), actual.env);
 }
 
+// src/index.ts
+init_source();
+
 // src/lib/account-display.ts
 function claudeAccountSection(profile) {
   if (profile.type !== "local-cliproxyapi")
@@ -15393,7 +15968,7 @@ async function aliasSection(entry) {
 // src/index.ts
 init_esm9();
 import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
-import { basename as basename8, dirname as dirname13, join as join35, resolve as resolve5 } from "path";
+import { basename as basename9, dirname as dirname13, join as join36, resolve as resolve5 } from "path";
 
 // src/alias/store.ts
 init_paths();
@@ -16377,9 +16952,10 @@ function vercelTokenPassConfig(token, model) {
 }
 
 // src/commands/add.ts
+init_source();
+init_esm9();
 import { spawnSync as spawnSync8 } from "child_process";
 import { platform as platform5 } from "os";
-init_esm9();
 
 // src/accounts/create.ts
 import { createHash as createHash7, randomUUID as randomUUID10 } from "crypto";
@@ -17217,6 +17793,7 @@ ${result.stderr ?? ""}`);
 
 // src/commands/opencode-key.ts
 init_esm9();
+init_source();
 init_native();
 
 // src/providers/opencode/console.ts
@@ -18613,6 +19190,7 @@ async function promptForKey(message) {
 }
 
 // src/commands/cliproxy.ts
+init_source();
 init_esm9();
 
 // src/providers/cliproxyapi/links.ts
@@ -19517,6 +20095,7 @@ async function promptCodexApiProvider() {
 }
 
 // src/commands/use.ts
+init_source();
 init_paths();
 
 // src/providers/codex/run-home.ts
@@ -20432,7 +21011,11 @@ async function syncCodexSessionVisibility(reg, account) {
 }
 
 // src/commands/run.ts
+init_source();
 import { spawn as spawn9, spawnSync as spawnSync9 } from "child_process";
+
+// src/commands/model.ts
+init_source();
 
 // src/lib/model-shorthand.ts
 var CLAUDE_SHORTHAND = /^(?:(opus|sonnet|haiku|fable)[-]?)?(\d+(?:\.\d+)*)$/i;
@@ -21502,6 +22085,7 @@ function setOptionalEnv(env, key, value) {
 }
 
 // src/commands/list.ts
+init_source();
 import { stripVTControlCharacters as stripVTControlCharacters2 } from "util";
 
 // src/providers/claude/usage.ts
@@ -21649,344 +22233,8 @@ async function refreshOAuthToken(creds) {
 // src/commands/list.ts
 init_paths();
 init_fs();
-
-// src/lib/usage-cache.ts
-init_paths();
-import { spawn as spawn10 } from "child_process";
-import { mkdir as mkdir23, open as open4, readFile as readFile16, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile11 } from "fs/promises";
-var LOCK_STALE_MS = 2 * 60000;
-var TRANSIENT_NOTES = new Set(["usage n/a", "quota unavailable"]);
-function emptyUsageCache() {
-  return { version: 1, refreshStartedAt: null, refreshFinishedAt: null, entries: {} };
-}
-async function readUsageCache() {
-  try {
-    const parsed = JSON.parse(await readFile16(USAGE_CACHE_FILE(), "utf-8"));
-    if (parsed?.version !== 1 || !parsed.entries || typeof parsed.entries !== "object") {
-      return emptyUsageCache();
-    }
-    return parsed;
-  } catch {
-    return emptyUsageCache();
-  }
-}
-async function writeUsageCache(cache) {
-  await mkdir23(CLAUDEX_DIR(), { recursive: true });
-  const tmp = `${USAGE_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile11(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
-  await rename11(tmp, USAGE_CACHE_FILE());
-}
-async function usageCacheMtime() {
-  try {
-    return (await stat8(USAGE_CACHE_FILE())).mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-function nextCacheEntry(previous, result, now) {
-  if (result.usage || result.balance) {
-    return {
-      usage: result.usage,
-      balance: result.balance,
-      plan: result.plan ?? previous?.plan ?? null,
-      dataAt: now,
-      note: null,
-      checkedAt: now
-    };
-  }
-  return {
-    usage: previous?.usage ?? null,
-    balance: previous?.balance ?? null,
-    plan: result.plan ?? previous?.plan ?? null,
-    dataAt: previous?.dataAt ?? null,
-    note: result.note,
-    checkedAt: now
-  };
-}
-function quotaFromCache(entry) {
-  if (!entry)
-    return null;
-  const latestOk = entry.note === null && entry.dataAt === entry.checkedAt;
-  const hasData = Boolean(entry.usage || entry.balance);
-  if (latestOk || hasData && (entry.note === null || TRANSIENT_NOTES.has(entry.note))) {
-    return {
-      usage: entry.usage,
-      balance: entry.balance,
-      note: null,
-      plan: entry.plan,
-      dataAt: entry.dataAt
-    };
-  }
-  return { usage: null, balance: null, note: entry.note, plan: entry.plan, dataAt: null };
-}
-function formatAge(ms) {
-  const minutes = Math.floor(ms / 60000);
-  if (minutes < 60)
-    return `${Math.max(1, minutes)}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48)
-    return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
-async function acquireRefreshLock() {
-  await mkdir23(CLAUDEX_DIR(), { recursive: true });
-  for (let attempt = 0;attempt < 2; attempt++) {
-    try {
-      const handle = await open4(USAGE_REFRESH_LOCK(), "wx", 384);
-      await handle.writeFile(`${process.pid} ${Date.now()}
-`);
-      await handle.close();
-      return async () => {
-        await unlink7(USAGE_REFRESH_LOCK()).catch(() => {});
-      };
-    } catch {
-      if (!await isRefreshLockStale())
-        return null;
-      await unlink7(USAGE_REFRESH_LOCK()).catch(() => {});
-    }
-  }
-  return null;
-}
-async function isRefreshRunning() {
-  try {
-    await stat8(USAGE_REFRESH_LOCK());
-  } catch {
-    return false;
-  }
-  return !await isRefreshLockStale();
-}
-async function isRefreshLockStale() {
-  try {
-    return Date.now() - (await stat8(USAGE_REFRESH_LOCK())).mtimeMs > LOCK_STALE_MS;
-  } catch {
-    return true;
-  }
-}
-function spawnBackgroundRefresh() {
-  const args = ["list", "--refresh-cache"];
-  const script = process.argv[1];
-  const compiled = !script || script.startsWith("/$bunfs/") || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(script);
-  try {
-    const child = spawn10(process.execPath, compiled ? args : [script, ...args], {
-      detached: true,
-      stdio: "ignore",
-      env: process.env
-    });
-    child.on("error", () => {});
-    child.unref();
-  } catch {}
-}
-
-// src/lib/activity.ts
-init_paths();
-import { mkdir as mkdir24, readdir as readdir11, readFile as readFile17, rename as rename12, stat as stat11, writeFile as writeFile12 } from "fs/promises";
-import { basename as basename6, join as join26 } from "path";
-init_jsonl_files();
-init_git_lines();
-init_native();
-var ACTIVITY_DAYS = 30;
-var REFRESH_INTERVAL_MS = 10 * 60000;
-var STALE_START_MS = 2 * 60000;
-function emptyActivityCache() {
-  return { version: 1, startedAt: null, finishedAt: null, repos: 0, days: {} };
-}
-async function readActivityCache() {
-  try {
-    const parsed = JSON.parse(await readFile17(ACTIVITY_CACHE_FILE(), "utf-8"));
-    if (parsed?.version !== 1 || !parsed.days || typeof parsed.days !== "object") {
-      return emptyActivityCache();
-    }
-    return parsed;
-  } catch {
-    return emptyActivityCache();
-  }
-}
-async function writeActivityCache(cache) {
-  await mkdir24(CLAUDEX_DIR(), { recursive: true });
-  const tmp = `${ACTIVITY_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile12(tmp, JSON.stringify(cache), { mode: 384 });
-  await rename12(tmp, ACTIVITY_CACHE_FILE());
-}
-function localDay(ms) {
-  const d = new Date(ms);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-function activityWindow(now) {
-  const today = new Date(now);
-  return Array.from({ length: ACTIVITY_DAYS }, (_, i) => {
-    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (ACTIVITY_DAYS - 1 - i), 12);
-    return localDay(d.getTime());
-  });
-}
-async function refreshActivityCache(now = Date.now()) {
-  const cache = await readActivityCache();
-  const started = cache.startedAt ?? 0;
-  const running = started > (cache.finishedAt ?? 0) && now - started < STALE_START_MS;
-  if (running || now - (cache.finishedAt ?? 0) < REFRESH_INTERVAL_MS)
-    return false;
-  await writeActivityCache({ ...cache, startedAt: now });
-  const result = await computeActivity(now);
-  await writeActivityCache({ version: 1, startedAt: now, finishedAt: Date.now(), ...result });
-  return true;
-}
-async function computeActivity(now) {
-  const window = activityWindow(now);
-  const since = new Date(`${window[0]}T00:00:00`).getTime();
-  const days = Object.fromEntries(window.map((day) => [day, { tokens: 0, added: 0, deleted: 0 }]));
-  const addTokens = (ms, tokens) => {
-    const day = days[localDay(ms)];
-    if (day && tokens > 0)
-      day.tokens += tokens;
-  };
-  const cwds = new Set;
-  await Promise.all([
-    collectClaudeTokens(since, addTokens, cwds).catch(() => {}),
-    collectCodexTokens(since, addTokens, cwds).catch(() => {}),
-    collectOpenCodeTokens(since, addTokens, cwds).catch(() => {})
-  ]);
-  const repos = await collectCommittedLines(cwds, since, days).catch(() => 0);
-  return { repos, days };
-}
-async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join26(CLAUDE_DIR(), "projects")];
-  for (const profile of await readdir11(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join26(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
-  }
-  const seen = new Set;
-  for (const file of await recentJsonlFiles(roots, since)) {
-    const text = await readFile17(file, "utf-8").catch(() => "");
-    for (const line of text.split(`
-`)) {
-      if (!line.includes('"usage"'))
-        continue;
-      let record;
-      try {
-        record = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      const usage = record?.message?.usage;
-      const at = Date.parse(record?.timestamp);
-      if (!usage || !(at >= since))
-        continue;
-      const key = `${record.message.id}:${record.requestId}`;
-      if (seen.has(key))
-        continue;
-      seen.add(key);
-      if (typeof record.cwd === "string")
-        cwds.add(record.cwd);
-      addTokens(at, num2(usage.input_tokens) + num2(usage.output_tokens) + num2(usage.cache_creation_input_tokens) + num2(usage.cache_read_input_tokens));
-    }
-  }
-}
-async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join26(CODEX_DIR(), "sessions"), join26(CODEX_DIR(), "archived_sessions")], since, true);
-  const seen = new Set;
-  for (const file of files) {
-    const rollout = basename6(file).replace(/\.jsonl(\.zst)?$/, "");
-    if (seen.has(rollout))
-      continue;
-    seen.add(rollout);
-    let previous = 0;
-    await forEachJsonLine(file, ['"token_count"', '"turn_context"', '"session_meta"'], (record) => {
-      const payload = record?.payload;
-      if (payload?.type === "token_count") {
-        const total = num2(payload.info?.total_token_usage?.total_tokens);
-        if (total <= previous)
-          return;
-        const at = Date.parse(record.timestamp);
-        if (at >= since)
-          addTokens(at, total - previous);
-        previous = total;
-      } else if (typeof payload?.cwd === "string") {
-        cwds.add(payload.cwd);
-      }
-    });
-  }
-}
-async function collectOpenCodeTokens(since, addTokens, cwds) {
-  const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir11(OPENCODE_PROFILES_DIR()).catch(() => [])) {
-    dbs.push(openCodeProfileV2DatabaseFile(profileId));
-  }
-  const seen = new Set;
-  for (const db of dbs) {
-    if (!await stat11(db).catch(() => null))
-      continue;
-    const messages = await queryRows(db, `SELECT id, time_created AS at,
-         coalesce(json_extract(data, '$.tokens.input'), 0) + coalesce(json_extract(data, '$.tokens.output'), 0) +
-         coalesce(json_extract(data, '$.tokens.reasoning'), 0) + coalesce(json_extract(data, '$.tokens.cache.read'), 0) +
-         coalesce(json_extract(data, '$.tokens.cache.write'), 0) AS tokens
-       FROM session_message WHERE type = 'assistant' AND time_created >= ${Math.floor(since)}`);
-    for (const row of messages ?? []) {
-      if (typeof row.id !== "string" || seen.has(row.id))
-        continue;
-      seen.add(row.id);
-      addTokens(num2(row.at), num2(row.tokens));
-    }
-    const sessions = await queryRows(db, `SELECT DISTINCT directory FROM session_v2 WHERE time_updated >= ${Math.floor(since)}`);
-    for (const row of sessions ?? []) {
-      if (typeof row.directory === "string")
-        cwds.add(row.directory);
-    }
-  }
-}
-async function collectCommittedLines(cwds, since, days) {
-  const scanned = await Promise.all((await resolveRepos(cwds)).map((top) => scanCommittedLines(top, since)));
-  const perRepo = scanned.filter((changes) => changes !== null);
-  for (const change of dedupeCommits(perRepo)) {
-    const day = days[change.day];
-    if (!day)
-      continue;
-    day.added += change.added;
-    day.deleted += change.deleted;
-  }
-  return perRepo.length;
-}
-function num2(value) {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
-}
-var SPARK = "▁▂▃▄▅▆▇█";
-function sparkline(values) {
-  const max = Math.max(...values);
-  return values.map((v) => v <= 0 || max <= 0 ? " " : SPARK[Math.min(SPARK.length - 1, Math.ceil(v / max * SPARK.length) - 1)]).join("");
-}
-function formatCompact(n) {
-  const units = [[1e9, "B"], [1e6, "M"], [1000, "K"]];
-  for (const [size, suffix] of units) {
-    if (n >= size) {
-      const value = n / size;
-      return `${value >= 100 ? value.toFixed(0) : value.toFixed(1).replace(/\.0$/, "")}${suffix}`;
-    }
-  }
-  return String(Math.round(n));
-}
-function shortDay(day) {
-  return `${day.slice(5, 7)}/${day.slice(8, 10)}`;
-}
-function renderActivityLines(cache, now = Date.now()) {
-  if (!cache.finishedAt)
-    return [];
-  const window = activityWindow(now);
-  const day = (key) => cache.days[key] ?? { tokens: 0, added: 0, deleted: 0 };
-  const tokens = window.map((key) => day(key).tokens);
-  const added = window.map((key) => day(key).added);
-  const deleted = window.reduce((sum, key) => sum + day(key).deleted, 0);
-  const sum = (values) => values.reduce((a, b) => a + b, 0);
-  const peak = (values, format) => {
-    const max = Math.max(...values);
-    return max > 0 ? source_default.dim(`  peak ${format(max)} ${shortDay(window[values.indexOf(max)])}`) : "";
-  };
-  const age = now - cache.finishedAt >= 60 * 60000 ? source_default.dim(` · ${formatAge(now - cache.finishedAt)}`) : "";
-  const axisGap = " ".repeat(ACTIVITY_DAYS - 10);
-  return [
-    `  ${source_default.dim("──")} ${source_default.bold(`Last ${ACTIVITY_DAYS} days`)} ${source_default.dim("──")}${age}`,
-    `  Tokens  ${source_default.cyan(sparkline(tokens))}  ${formatCompact(sum(tokens))}${peak(tokens, formatCompact)}`,
-    `  Code    ${source_default.green(sparkline(added))}  ${source_default.green(`+${formatCompact(sum(added))}`)} ${source_default.red(`-${formatCompact(deleted)}`)}` + source_default.dim(`  ${cache.repos} ${cache.repos === 1 ? "repo" : "repos"}`) + peak(added, (n) => `+${formatCompact(n)}`),
-    source_default.dim(`          ${shortDay(window[0])}${axisGap}${shortDay(window[window.length - 1])}`)
-  ];
-}
+init_usage_cache();
+init_activity();
 
 // src/providers/codex/usage.ts
 function isFreePlan(tokens) {
@@ -22759,7 +23007,12 @@ async function persistDisplayedCodexPlans(entries, infos, registry) {
   });
 }
 
+// src/index.ts
+init_activity();
+init_usage_ledger();
+
 // src/commands/remove.ts
+init_source();
 init_esm9();
 async function remove(aliasName) {
   blank();
@@ -22787,8 +23040,9 @@ async function remove(aliasName) {
 }
 
 // src/commands/rename.ts
+init_source();
 init_esm9();
-async function rename13(currentAlias, nextAlias) {
+async function rename14(currentAlias, nextAlias) {
   blank();
   const reg = await loadAliases();
   const entry = findAlias(reg, currentAlias);
@@ -22819,6 +23073,7 @@ async function rename13(currentAlias, nextAlias) {
 }
 
 // src/commands/purge.ts
+init_source();
 init_esm9();
 
 // src/accounts/purge.ts
@@ -22903,6 +23158,7 @@ async function purge(aliasName) {
 }
 
 // src/commands/current.ts
+init_source();
 async function current2() {
   const aliasReg = await loadAliases();
   const claudeState = await readState2();
@@ -22945,8 +23201,9 @@ async function current2() {
 }
 
 // src/commands/import.ts
+init_source();
 init_paths();
-import { readdir as readdir13 } from "fs/promises";
+import { readdir as readdir14 } from "fs/promises";
 init_fs();
 async function importAccounts() {
   blank();
@@ -22978,7 +23235,7 @@ async function importClaudeProfiles(reg) {
     return { imported: 0, skipped: 0 };
   let imported = 0;
   let skipped = 0;
-  const entries = await readdir13(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
+  const entries = await readdir14(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
   const linked = await linkedClaudeProfileNames();
   for (const entry of entries) {
     if (!entry.isDirectory())
@@ -23064,10 +23321,11 @@ async function importCodexAccounts(reg) {
 
 // src/commands/refresh.ts
 import { spawn as spawn11 } from "child_process";
-import { randomUUID as randomUUID14 } from "node:crypto";
-import { rm as rm15, stat as stat12 } from "node:fs/promises";
-import { join as join28 } from "node:path";
+init_source();
 init_esm9();
+import { randomUUID as randomUUID14 } from "node:crypto";
+import { rm as rm15, stat as stat13 } from "node:fs/promises";
+import { join as join30 } from "node:path";
 init_fs();
 init_paths();
 async function refresh(aliasOrName, options = {}) {
@@ -23288,17 +23546,17 @@ async function refreshNativeAntigravity(alias, profileName) {
 }
 async function stagedNativeAntigravityLogin(alias, profileName) {
   const live = await prepareNativeAntigravity(profileName);
-  const staging = join28(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
+  const staging = join30(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
   try {
     const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
     const exitCode = await runLoginCommand("agy", args, env);
-    const staged = await stat12(tokenFile).catch(() => null);
+    const staged = await stat13(tokenFile).catch(() => null);
     if (exitCode !== 0)
       return { failed: "Antigravity login failed or was cancelled." };
     if (!staged?.isFile() || staged.size === 0)
       return { failed: "agy exited without a new sign-in." };
     const account = await readNativeAntigravityAccount(tokenFile);
-    const current = await stat12(live.tokenFile).catch(() => null);
+    const current = await stat13(live.tokenFile).catch(() => null);
     if (current?.isFile() && current.size > 0) {
       const expected = await readNativeAntigravityAccount(live.tokenFile);
       if (expected && account && expected !== account) {
@@ -23484,12 +23742,12 @@ async function runLoginCommand(command, args, extraEnv) {
 
 // src/lib/update.ts
 import { realpathSync as realpathSync3 } from "fs";
-import { join as join29 } from "path";
+import { join as join31 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.43.4",
+  version: "1.44.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -23620,7 +23878,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join29(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join31(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -23781,6 +24039,7 @@ function version() {
 }
 
 // src/commands/update.ts
+init_source();
 async function update() {
   blank();
   const result = await checkForLatestUpdate({}, {
@@ -23834,7 +24093,7 @@ init_paths();
 import { spawnSync as spawnSync11 } from "child_process";
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4 } from "fs";
 import { homedir as homedir5 } from "os";
-import { dirname as dirname12, join as join30 } from "path";
+import { dirname as dirname12, join as join32 } from "path";
 
 // src/lib/sync-check.ts
 function parseVersion(text) {
@@ -24054,7 +24313,7 @@ function changeHold(flag, value) {
   console.log(flag === "--hold" ? `${name} held at ${holds[name]}: sync-check will not upgrade it. Resume: claudex-switch sync-check --unhold ${name}` : `${name} released: the next sync-check --apply upgrades it again.`);
 }
 function stateDir(env = process.env) {
-  return env.CLAUDEX_SYNC_STATE_DIR || join30(homedir5(), ".local", "state", "claudex-switch", "sync");
+  return env.CLAUDEX_SYNC_STATE_DIR || join32(homedir5(), ".local", "state", "claudex-switch", "sync");
 }
 async function fetchCatalog(env) {
   try {
@@ -24079,7 +24338,7 @@ async function fetchCatalog(env) {
 }
 function codexModelList() {
   try {
-    const data = JSON.parse(readFileSync3(join30(homedir5(), ".codex", "models_cache.json"), "utf-8"));
+    const data = JSON.parse(readFileSync3(join32(homedir5(), ".codex", "models_cache.json"), "utf-8"));
     const models = Array.isArray(data) ? data : data.models ?? [];
     const ids = new Set(models.map((m) => m.slug ?? m.id ?? "").filter(Boolean));
     return ids.size ? { ids, fetched: String(data.fetched_at ?? "?"), version: firstVersion(String(data.client_version ?? "")) } : null;
@@ -24133,12 +24392,12 @@ function writeReport(report, env = process.env) {
   mkdirSync2(dir, { recursive: true });
   const text = JSON.stringify(report, null, 2) + `
 `;
-  writeTextAtomicSync(join30(dir, `${report.at.slice(0, 10)}.json`), text);
-  writeTextAtomicSync(join30(dir, "latest.json"), text);
-  return join30(dir, "latest.json");
+  writeTextAtomicSync(join32(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeTextAtomicSync(join32(dir, "latest.json"), text);
+  return join32(dir, "latest.json");
 }
 function health(env = process.env, now = new Date) {
-  const path = join30(stateDir(env), "latest.json");
+  const path = join32(stateDir(env), "latest.json");
   if (!existsSync(path))
     return { code: 1, text: `claudex-switch sync: no report yet (${path}); run claudex-switch sync-check --apply` };
   const report = JSON.parse(readFileSync3(path, "utf-8"));
@@ -24176,6 +24435,9 @@ async function syncCheck(args) {
 report: ${path}`);
   process.exitCode = report.escalations.length ? 1 : 0;
 }
+
+// src/commands/webconfig.ts
+init_source();
 
 // src/webconfig/server.ts
 import { createServer as createServer5 } from "http";
@@ -26066,6 +26328,7 @@ async function webconfig(args = []) {
 }
 
 // src/commands/doctor.ts
+init_source();
 async function doctor(aliasOrName, options = {}) {
   blank();
   const aliases = await loadAliases();
@@ -26190,12 +26453,16 @@ function fail(message) {
 }
 
 // src/commands/wrapped.ts
-import { mkdir as mkdir25, readdir as readdir15, writeFile as writeFile15 } from "fs/promises";
+init_source();
+import { mkdir as mkdir26, readdir as readdir15, writeFile as writeFile16 } from "fs/promises";
 import { homedir as homedir7, tmpdir as tmpdir6 } from "os";
-import { join as join34, resolve as resolve4 } from "path";
+import { join as join35, resolve as resolve4 } from "path";
 import { pathToFileURL as pathToFileURL3 } from "url";
 init_collect();
 init_analyze();
+
+// src/lib/wrapped/cards.ts
+init_source();
 
 // src/lib/wrapped/story.ts
 init_collect();
@@ -26302,7 +26569,10 @@ function coverageNotes(report, lang) {
   }
   const late = (from) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
-  if (late(claude)) {
+  const gap = report.claudeGap;
+  if (gap) {
+    notes.push(lang === "zh" ? `Claude Code 已自动清理 ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}的会话日志，这段时间的 ${gap.prompts} 次提问没有 token 记录，实际用量更高。` : `Claude Code has deleted its logs for ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}: ${gap.prompts} prompts from then have no token record, so real usage is higher.`);
+  } else if (late(claude)) {
     notes.push(lang === "zh" ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude, lang)}算起。` : `Claude Code keeps 30 days of session logs by default, so its usage starts ${fmtDay(claude, lang)}.`);
   }
   for (const tool of ["codex", "opencode"]) {
@@ -26409,8 +26679,12 @@ function buildStory(report, lang) {
   const n = (v) => fmtNum(v, lang);
   const i = report.insights;
   const ai = aiSpan(report);
+  const gap = report.claudeGap;
+  const gapNote = !gap ? "" : zh ? `，缺 Claude Code ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}的用量，实际更高` : `; Claude Code usage for ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)} is missing, so the real total is higher`;
   const aiNote = ai ? report.devices && report.devices.length >= 2 ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : "";
+  const tokenNote = aiNote + gapNote;
   const gitNote = report.coverage.git.from ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : "";
+  const totalsNote = gap ? tokenNote : [gitNote, aiNote].filter(Boolean).join(" · ");
   const cards = [];
   const push = (id, card) => cards.push({ id, kicker: KICKERS[id][lang], ...card, ...PALETTE[id] });
   const code = report.code;
@@ -26427,7 +26701,7 @@ function buildStory(report, lang) {
       ].slice(0, 4)
     },
     body: [],
-    note: [gitNote, aiNote].filter(Boolean).join(" · ")
+    note: totalsNote
   });
   if (code.added > 0) {
     const byMonth = code.byMonth.map((m) => m.added);
@@ -26456,7 +26730,7 @@ function buildStory(report, lang) {
         items: toolsUsed.map((t) => ({ tool: t, label: TOOL_NAMES[t], value: n(report.tokens.byTool[t]), share: report.tokens.byTool[t] / tokens }))
       },
       body: [zh ? `${zhCount(n(report.sessions.total), "个会话")} · ${zhCount(n(report.prompts.total), "次提问")}` : `${n(report.sessions.total)} sessions · ${n(report.prompts.total)} prompts`],
-      note: aiNote
+      note: tokenNote
     });
   }
   const devices = report.devices ?? [];
@@ -26483,7 +26757,7 @@ function buildStory(report, lang) {
       headline: zh ? `你最常召唤的是 ${models[0].model}` : `Your go-to model: ${models[0].model}`,
       viz: { kind: "bars", items: models.map((m) => ({ label: m.model, value: n(m.tokens), share: m.tokens / max, tool: m.tool })) },
       body: [],
-      note: aiNote
+      note: tokenNote
     });
   }
   const projects = report.projects.filter((p) => p.tokens > 0 || p.added > 0).slice(0, 5);
@@ -26508,7 +26782,7 @@ function buildStory(report, lang) {
         }))
       },
       body: i.moments.newProjects.length ? [zh ? `今年新开了 ${i.moments.newProjects.length} 个项目` : `${i.moments.newProjects.length} new projects this year`] : [],
-      note: byTokens ? aiNote : gitNote
+      note: byTokens ? tokenNote : gitNote
     });
   }
   if (i.autonomy) {
@@ -26520,7 +26794,7 @@ function buildStory(report, lang) {
         zh ? `一成的提问，AI 会独自做 ${a.stepsP90} 步以上` : `1 in 10 prompts set off ${a.stepsP90}+ steps`,
         zh ? `最长的一次，它独自跑了 ${fmtDuration(a.longestMs, lang)}` : `Its longest solo run: ${fmtDuration(a.longestMs, lang)}`
       ],
-      note: aiNote
+      note: tokenNote
     });
   }
   if (i.concurrency && i.concurrency.peakSessions >= 3) {
@@ -26591,7 +26865,7 @@ function buildStory(report, lang) {
       headline: zh ? "这一年最极端的几个瞬间" : "Your year's most extreme moments",
       viz: { kind: "tiles", items: tiles.slice(0, 6) },
       body: [],
-      note: [gitNote, aiNote].filter(Boolean).join(" · ")
+      note: totalsNote
     });
   }
   const persona = personaText(report, lang);
@@ -30461,9 +30735,9 @@ init_remote();
 // src/lib/wrapped/png.ts
 import { spawn as spawn13 } from "child_process";
 import { existsSync as existsSync3 } from "fs";
-import { mkdtemp as mkdtemp3, readFile as readFile22, rm as rm16, writeFile as writeFile14 } from "fs/promises";
+import { mkdtemp as mkdtemp3, readFile as readFile23, rm as rm16, writeFile as writeFile15 } from "fs/promises";
 import { tmpdir as tmpdir5 } from "os";
-import { delimiter, join as join33 } from "path";
+import { delimiter, join as join34 } from "path";
 import { pathToFileURL as pathToFileURL2 } from "url";
 function onPath(names, env) {
   const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
@@ -30471,7 +30745,7 @@ function onPath(names, env) {
   for (const name of names) {
     for (const dir of dirs) {
       for (const ext of exts) {
-        const candidate = join33(dir, name + ext);
+        const candidate = join34(dir, name + ext);
         if (existsSync3(candidate))
           return candidate;
       }
@@ -30481,14 +30755,14 @@ function onPath(names, env) {
 }
 function browserCandidates(env = process.env, platform = process.platform) {
   if (platform === "darwin") {
-    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join33(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
+    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join34(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
   }
   if (platform === "win32") {
     const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((r) => !!r);
     return roots.flatMap((root) => [
-      join33(root, "Google", "Chrome", "Application", "chrome.exe"),
-      join33(root, "Microsoft", "Edge", "Application", "msedge.exe"),
-      join33(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+      join34(root, "Google", "Chrome", "Application", "chrome.exe"),
+      join34(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+      join34(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
     ]);
   }
   return [];
@@ -30526,18 +30800,18 @@ function isPng(bytes, width, height) {
   return !!bytes && bytes.length > 24 && bytes.subarray(1, 4).toString() === "PNG" && bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height;
 }
 async function renderPngs(jobs, renderer) {
-  const work = await mkdtemp3(join33(tmpdir5(), "claudex-wrapped-png-"));
+  const work = await mkdtemp3(join34(tmpdir5(), "claudex-wrapped-png-"));
   try {
     const results = [];
     for (const [index, job] of jobs.entries()) {
       await rm16(job.out, { force: true });
-      const svgFile = join33(work, `card-${index}.svg`);
-      await writeFile14(svgFile, job.svg);
+      const svgFile = join34(work, `card-${index}.svg`);
+      await writeFile15(svgFile, job.svg);
       if (renderer.kind === "rsvg") {
         await run3(renderer.path, ["-w", String(job.width), "-h", String(job.height), "-o", job.out, svgFile], 60000);
       } else {
-        const page = join33(work, `card-${index}.html`);
-        await writeFile14(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
+        const page = join34(work, `card-${index}.html`);
+        await writeFile15(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
         await run3(renderer.path, [
           "--headless=new",
           "--disable-gpu",
@@ -30550,13 +30824,13 @@ async function renderPngs(jobs, renderer) {
           "--disable-component-update",
           "--disable-sync",
           "--force-device-scale-factor=1",
-          `--user-data-dir=${join33(work, `profile-${index}`)}`,
+          `--user-data-dir=${join34(work, `profile-${index}`)}`,
           `--window-size=${job.width},${job.height}`,
           `--screenshot=${job.out}`,
           pathToFileURL2(page).href
         ], 90000);
       }
-      results.push(isPng(await readFile22(job.out).catch(() => null), job.width, job.height));
+      results.push(isPng(await readFile23(job.out).catch(() => null), job.width, job.height));
     }
     return results;
   } finally {
@@ -30679,7 +30953,7 @@ async function findRepos(root, depth = 3) {
     return [root];
   if (depth === 0)
     return [];
-  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join34(root, e.name), depth - 1)));
+  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join35(root, e.name), depth - 1)));
   return nested.flat();
 }
 var say = (line = "") => process.stderr.write(`${line}
@@ -30768,9 +31042,9 @@ async function wrapped(args = [], entry = "installed") {
     if (!options.out && !options.serve)
       return;
   }
-  const out = options.out ?? join34(tmpdir6(), `${fileStem(options.year)}.html`);
+  const out = options.out ?? join35(tmpdir6(), `${fileStem(options.year)}.html`);
   const html = renderHtml(report, options.lang);
-  await writeFile15(out, html);
+  await writeFile16(out, html);
   if (options.png === undefined) {
     for (const line of renderTerminal(report, options.lang))
       console.log(line);
@@ -30815,8 +31089,8 @@ async function exportPngs(report, options) {
   const zh = options.lang === "zh";
   const kit = loadKit();
   const source = buildShareSource(report);
-  const dir = options.png || join34(tmpdir6(), fileStem(options.year));
-  await mkdir25(dir, { recursive: true });
+  const dir = options.png || join35(tmpdir6(), fileStem(options.year));
+  await mkdir26(dir, { recursive: true });
   let templates = recommended(source);
   if (options.template) {
     if (!source.templates.some((t) => t.id === options.template)) {
@@ -30836,7 +31110,7 @@ async function exportPngs(report, options) {
   }));
   const jobs = cards.map((card) => {
     const [width, height] = kit.size(card);
-    return { svg: kit.render(card), width, height, out: join34(dir, kit.fileName(card)) };
+    return { svg: kit.render(card), width, height, out: join35(dir, kit.fileName(card)) };
   });
   if (options.all) {
     const shown = options.showPhrase ? report : withoutPhrases(report);
@@ -30845,7 +31119,7 @@ async function exportPngs(report, options) {
       svg: renderCardSvg(card, index, story.length, options.lang, report.year, { anon: !options.showProjects }),
       width: 1080,
       height: 1350,
-      out: join34(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
+      out: join35(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
     }));
   }
   const renderer = findRenderer();
@@ -30856,12 +31130,12 @@ async function exportPngs(report, options) {
       files.push(job.out);
     else {
       const svg = job.out.replace(/\.png$/, ".svg");
-      await writeFile15(svg, job.svg);
+      await writeFile16(svg, job.svg);
       files.push(svg);
     }
   }
   const text = kit.shareText(cards[0]);
-  await writeFile15(join34(dir, "share.txt"), `${text}
+  await writeFile16(join35(dir, "share.txt"), `${text}
 `);
   const summary = {
     year: report.year,
@@ -30872,7 +31146,7 @@ async function exportPngs(report, options) {
     renderer: renderer ? renderer.kind : null,
     containsProjectNames: options.showProjects
   };
-  await writeFile15(join34(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
+  await writeFile16(join35(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
 `);
   const stats = topStats(report, options.lang).map((s) => s.short).join(" · ");
   console.log(`  ${source_default.green("✓")} ${source_default.bold(zh ? `你的 ${report.year} 年度名片已生成！` : `Your ${report.year} Wrapped cards are ready!`)}`);
@@ -30885,9 +31159,9 @@ async function exportPngs(report, options) {
   for (const [i, card] of cards.entries())
     console.log(`    ${source_default.cyan(files[i])}  ${source_default.dim(kit.cardTitle(card))}`);
   if (options.all)
-    console.log(`    ${source_default.cyan(join34(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
-  console.log(`    ${source_default.cyan(join34(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
-  console.log(`    ${source_default.cyan(join34(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
+    console.log(`    ${source_default.cyan(join35(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
+  console.log(`    ${source_default.cyan(join35(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
+  console.log(`    ${source_default.cyan(join35(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
   if (!renderer || done.some((ok) => !ok)) {
     blank();
     console.log(source_default.yellow(zh ? "    没找到可用的 Chrome / Edge（或 rsvg-convert），部分卡片存成了 SVG。装一个浏览器后重新运行，或用浏览器打开 SVG 另存为图片。" : "    No Chrome / Edge (or rsvg-convert) found, so some cards were saved as SVG. Install a browser and run again, or open the SVG in a browser to save it as an image."));
@@ -31012,8 +31286,8 @@ function isRepoLocalEntrypoint(scriptPath) {
   if (!scriptPath)
     return false;
   const entry = resolve5(scriptPath);
-  const entryName = basename8(entry);
-  const parentName = basename8(dirname13(entry));
+  const entryName = basename9(entry);
+  const parentName = basename9(dirname13(entry));
   let root = null;
   if (parentName === "src" && entryName === "index.ts") {
     root = dirname13(dirname13(entry));
@@ -31022,7 +31296,7 @@ function isRepoLocalEntrypoint(scriptPath) {
   }
   if (!root)
     return false;
-  const packageFile = join35(root, "package.json");
+  const packageFile = join36(root, "package.json");
   if (!existsSync4(packageFile))
     return false;
   try {
@@ -31214,6 +31488,7 @@ async function main() {
       case "ls":
         if (args.length === 1 && args[0] === "--refresh-cache") {
           await Promise.all([refreshUsageCache(), refreshActivityCache().catch(() => false)]);
+          await captureUsage().catch(() => false);
           break;
         }
         {
@@ -31256,7 +31531,7 @@ async function main() {
 `));
           process.exit(1);
         }
-        await rename13(args[0], args[1]);
+        await rename14(args[0], args[1]);
         break;
       case "purge":
         if (!args[0]) {

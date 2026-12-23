@@ -35,7 +35,7 @@ Each tool keeps its own history, and the report says which dates each figure cov
 | git | full history |
 | Codex | thread database, all threads |
 | OpenCode | its database, all sessions |
-| Claude Code | session logs for 30 days by default (`cleanupPeriodDays`); prompt history longer |
+| Claude Code | session logs for 30 days by default (`cleanupPeriodDays`); before that, its own statistics file and, if you use claudex-switch, the usage ledger it keeps; prompt history longer |
 
 A repo counts when one of the tools worked in it or Claude Code opened it. Add `--scan ~/code` to count every repo under a folder.
 

@@ -206,7 +206,7 @@ npx @claudex-switch/wrapped --serve                      # read your private rep
 
 It only reads what is already on your machine, uploads nothing, and needs no setup:
 - **Code**: source lines you (the repo's `user.email`) committed. Local and remote branches only (backup refs and stashes do not count), a rebased or cherry-picked copy counts once, and generated paths, single files over 2,000 lines and commits over 10,000 lines are left out. By default it covers repos your AI tools worked in or Claude Code opened.
-- **Tokens**: Claude Code, Codex and OpenCode usage, sessions, prompts and top models from each tool's local history. Codex and OpenCode keep everything; Claude Code keeps 30 days of session logs by default, and the report shows the dates each figure covers.
+- **Tokens**: Claude Code, Codex and OpenCode usage, sessions, prompts and top models from each tool's local history. Codex and OpenCode keep everything; Claude Code keeps 30 days of session logs by default. With claudex-switch installed, `list` notes their usage once a day in the background (figures, times, session ids, models and project names only) in `~/.claudex-switch/usage-ledger/`, so it still counts after the logs are gone. Older usage is recovered from Claude Code's own statistics file where possible, and the report names any period it cannot recover.
 - **How you work**: how many steps and how long the AI runs after each prompt, how many sessions ran at once, when you and your agents work, and your most repeated phrases (only phrases of up to 12 characters said at least 3 times; full prompts never appear).
 
 ---

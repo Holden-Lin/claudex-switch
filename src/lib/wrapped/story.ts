@@ -133,7 +133,12 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
   }
   const late = (from: string | null) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
-  if (late(claude)) {
+  const gap = report.claudeGap;
+  if (gap) {
+    notes.push(lang === "zh"
+      ? `Claude Code 已自动清理 ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}的会话日志，这段时间的 ${gap.prompts} 次提问没有 token 记录，实际用量更高。`
+      : `Claude Code has deleted its logs for ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}: ${gap.prompts} prompts from then have no token record, so real usage is higher.`);
+  } else if (late(claude)) {
     notes.push(lang === "zh"
       ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude!, lang)}算起。`
       : `Claude Code keeps 30 days of session logs by default, so its usage starts ${fmtDay(claude!, lang)}.`);
@@ -257,14 +262,22 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const n = (v: number) => fmtNum(v, lang);
   const i = report.insights;
   const ai = aiSpan(report);
+  const gap = report.claudeGap;
+  const gapNote = !gap ? "" : zh
+    ? `，缺 Claude Code ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}的用量，实际更高`
+    : `; Claude Code usage for ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)} is missing, so the real total is higher`;
   const aiNote = ai
     ? report.devices && report.devices.length >= 2
       ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`
       : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`
     : "";
+  // For cards whose figure is tokens.
+  const tokenNote = aiNote + gapNote;
   const gitNote = report.coverage.git.from
     ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}`
     : "";
+  // Two lines fit on a card: a gap in the token total matters more than the span of git.
+  const totalsNote = gap ? tokenNote : [gitNote, aiNote].filter(Boolean).join(" · ");
   const cards: Card[] = [];
   const push = (id: keyof typeof PALETTE, card: Omit<Card, "id" | "colors" | "accent" | "kicker">) =>
     cards.push({ id, kicker: KICKERS[id]![lang], ...card, ...PALETTE[id]! });
@@ -284,7 +297,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
       ].slice(0, 4),
     },
     body: [],
-    note: [gitNote, aiNote].filter(Boolean).join(" · "),
+    note: totalsNote,
   });
 
   // Burst or biggest month.
@@ -325,7 +338,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
         items: toolsUsed.map((t) => ({ tool: t, label: TOOL_NAMES[t], value: n(report.tokens.byTool[t]), share: report.tokens.byTool[t] / tokens })),
       },
       body: [zh ? `${zhCount(n(report.sessions.total), "个会话")} · ${zhCount(n(report.prompts.total), "次提问")}` : `${n(report.sessions.total)} sessions · ${n(report.prompts.total)} prompts`],
-      note: aiNote,
+      note: tokenNote,
     });
   }
 
@@ -363,7 +376,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
       headline: zh ? `你最常召唤的是 ${models[0]!.model}` : `Your go-to model: ${models[0]!.model}`,
       viz: { kind: "bars", items: models.map((m) => ({ label: m.model, value: n(m.tokens), share: m.tokens / max, tool: m.tool })) },
       body: [],
-      note: aiNote,
+      note: tokenNote,
     });
   }
 
@@ -394,7 +407,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
       body: i.moments.newProjects.length
         ? [zh ? `今年新开了 ${i.moments.newProjects.length} 个项目` : `${i.moments.newProjects.length} new projects this year`]
         : [],
-      note: byTokens ? aiNote : gitNote,
+      note: byTokens ? tokenNote : gitNote,
     });
   }
 
@@ -408,7 +421,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
         zh ? `一成的提问，AI 会独自做 ${a.stepsP90} 步以上` : `1 in 10 prompts set off ${a.stepsP90}+ steps`,
         zh ? `最长的一次，它独自跑了 ${fmtDuration(a.longestMs, lang)}` : `Its longest solo run: ${fmtDuration(a.longestMs, lang)}`,
       ],
-      note: aiNote,
+      note: tokenNote,
     });
   }
 
@@ -492,7 +505,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
       headline: zh ? "这一年最极端的几个瞬间" : "Your year's most extreme moments",
       viz: { kind: "tiles", items: tiles.slice(0, 6) },
       body: [],
-      note: [gitNote, aiNote].filter(Boolean).join(" · "),
+      note: totalsNote,
     });
   }
 

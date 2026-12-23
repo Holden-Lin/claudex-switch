@@ -1,4 +1,5 @@
 import { readdir, readFile, realpath, stat } from "fs/promises";
+import { createHash } from "crypto";
 import { basename, join } from "path";
 import { forEachJsonLine, recentJsonlFiles } from "../jsonl-files";
 import { CommittedChange, dedupeCommits, git, repoName, repoNameFromUrl, scanCommittedLines } from "../git-lines";
@@ -11,12 +12,14 @@ import {
   OPENCODE_PROFILES_DIR,
   openCodeProfileV2DatabaseFile,
 } from "../paths";
+import { localDay } from "../activity";
+import { readUsageLedger } from "../usage-ledger";
 import { nativeOpenCodeDatabaseFile, queryRows } from "../../providers/opencode/native";
 
 // Everything `wrapped` reads, gathered once. Only data a new user already has
 // on disk counts: each tool's own logs / databases as that tool keeps them, and
-// git history. Nothing here needs claudex-switch to have run before, so
-// `npx claudex-wrapped` on a fresh machine sees the same numbers.
+// git history. Nothing here needs claudex-switch to have run before; where it
+// has, its usage ledger adds the Claude Code usage whose logs are gone.
 // Read-only throughout. No credential store is opened; from ~/.claude.json
 // (which can also hold account details) only the project paths are kept.
 // Prompt text stays in memory: only short repeated phrases reach the report.
@@ -153,6 +156,8 @@ interface Sink {
   dirs: Set<string>;
   /** Codex records each thread's origin URL, which names the repo of a folder since deleted. */
   originOf: Map<string, string>;
+  /** Project names already known: usage from the ledger names its project, not its folder. */
+  projectNames: Record<string, string>;
   warnings: Warning[];
   codexCache: CodexCache;
 }
@@ -173,6 +178,7 @@ export async function collectWrappedData(year: number, options: CollectOptions =
     pings: [],
     dirs: new Set<string>([process.cwd(), ...(options.extraDirs ?? [])]),
     originOf: new Map(),
+    projectNames: {},
     warnings: [],
     codexCache: { tokens: 0, cacheRead: 0, bySession: {} },
   };
@@ -187,27 +193,8 @@ export async function collectWrappedData(year: number, options: CollectOptions =
 
   reading("git 提交历史", "git history");
   if ((await git(["--version"])) === null) warn(sink, "git-missing");
-  const projectOf: Record<string, string> = {};
-  const commonOf: Record<string, string> = {};
-  const tops = new Map<string, string>();
-  await Promise.all([...sink.dirs].map(async (dir) => {
-    if (!(await stat(dir).catch(() => null))?.isDirectory()) return;
-    // The home folder is named by the user's login: keep it out of a shared report.
-    projectOf[dir] = dir === homeDir() ? "~" : basename(dir);
-    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
-    const [common, top] = out?.trim().split("\n") ?? [];
-    if (!common || !top) return;
-    if (!tops.has(common)) tops.set(common, top);
-    commonOf[dir] = common;
-  }));
-  // Worktrees and clones of one repo all go by the repo's name.
-  const names = new Map<string, string>();
-  await Promise.all([...tops].map(async ([common, top]) => names.set(common, await repoName(top))));
-  for (const [dir, common] of Object.entries(commonOf)) projectOf[dir] = names.get(common)!;
-  for (const [dir, url] of sink.originOf) {
-    const name = repoNameFromUrl(url);
-    if (name && !projectOf[dir]) projectOf[dir] = name;
-  }
+  const { projectOf, tops, names } = await nameProjects(sink.dirs, sink.originOf);
+  Object.assign(projectOf, sink.projectNames);
   const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
   const repoBorn: Record<string, string> = {};
   const repoRoots: Record<string, string[]> = {};
@@ -228,6 +215,32 @@ export async function collectWrappedData(year: number, options: CollectOptions =
     usage: sink.usage, prompts: sink.prompts, turns: sink.turns, pings: sink.pings, warnings: sink.warnings, codexCache: sink.codexCache,
     commits, repos: repos.map(([, top]) => top), repoBorn, repoRoots, projectOf,
   };
+}
+
+/** Working directory → project name, and the repos (common dir → a checkout, and → name) behind them. */
+export async function nameProjects(dirs: Iterable<string>, originOf = new Map<string, string>()) {
+  const projectOf: Record<string, string> = {};
+  const commonOf: Record<string, string> = {};
+  const tops = new Map<string, string>();
+  await Promise.all([...dirs].map(async (dir) => {
+    if (!(await stat(dir).catch(() => null))?.isDirectory()) return;
+    // The home folder is named by the user's login: keep it out of a shared report.
+    projectOf[dir] = dir === homeDir() ? "~" : basename(dir);
+    const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
+    const [common, top] = out?.trim().split("\n") ?? [];
+    if (!common || !top) return;
+    if (!tops.has(common)) tops.set(common, top);
+    commonOf[dir] = common;
+  }));
+  // Worktrees and clones of one repo all go by the repo's name.
+  const names = new Map<string, string>();
+  await Promise.all([...tops].map(async ([common, top]) => names.set(common, await repoName(top))));
+  for (const [dir, common] of Object.entries(commonOf)) projectOf[dir] = names.get(common)!;
+  for (const [dir, url] of originOf) {
+    const name = repoNameFromUrl(url);
+    if (name && !projectOf[dir]) projectOf[dir] = name;
+  }
+  return { projectOf, tops, names };
 }
 
 /** Each warning once, however many places hit it. */
@@ -267,17 +280,22 @@ function claudeHumanText(record: any): string | null {
   return text;
 }
 
-async function collectClaude(sink: Sink): Promise<void> {
-  const configDirs = await claudeConfigDirs();
+/** Claude Code's session logs changed since `since`, in every config dir. */
+export async function claudeLogFiles(since: number): Promise<string[]> {
+  return recentJsonlFiles((await claudeConfigDirs()).map((d) => join(d, "projects")), since);
+}
 
-  // Transcripts: Claude Code deletes them after cleanupPeriodDays (30 by default).
+/** One assistant message's identity, the same in every copy of the log. */
+export type ClaudeUsage = UsageEvent & { key: string; session: string };
+
+/** Every message's usage (once) and every user turn in these logs. Shared by the report and the usage ledger. */
+export async function readClaudeLogs(files: string[], onUsage: (event: ClaudeUsage) => void, onTurn: (turn: Turn) => void): Promise<void> {
   // One assistant message is written as several lines sharing its usage.
   const seen = new Set<string>();
-  const files = await recentJsonlFiles(configDirs.map((d) => join(d, "projects")), sink.since);
   for (const file of files) {
     let turn: Turn | null = null;
     const closeTurn = () => {
-      if (turn && sink.inYear(turn.at)) sink.turns.push(turn);
+      if (turn) onTurn(turn);
       turn = null;
     };
     // Tool results are "user" records too; their (often huge) lines are skipped unparsed.
@@ -291,7 +309,7 @@ async function collectClaude(sink: Sink): Promise<void> {
       }
       const message = record?.message;
       const u = message?.usage;
-      if (record?.type !== "assistant" || !u || !sink.inYear(at)) return;
+      if (record?.type !== "assistant" || !u || !Number.isFinite(at)) return;
       if (turn && !record.isSidechain) {
         const t: Turn = turn;
         // A session left open and picked up hours later is not one long run.
@@ -302,25 +320,65 @@ async function collectClaude(sink: Sink): Promise<void> {
           t.durationMs = Math.max(t.durationMs, at - t.at);
         }
       }
-      const key = `${message.id}:${record.requestId}`;
+      const key = createHash("sha256").update(`${message.id}:${record.requestId}`).digest("base64url").slice(0, 12);
       if (seen.has(key)) return;
       seen.add(key);
       const cacheRead = num(u.cache_read_input_tokens);
       const tokens = num(u.input_tokens) + num(u.output_tokens) + num(u.cache_creation_input_tokens) + cacheRead;
       if (tokens <= 0) return;
-      const cwd = typeof record.cwd === "string" ? record.cwd : null;
-      if (cwd) sink.dirs.add(cwd);
-      sink.usage.push({
+      onUsage({
         tool: "claude",
         at,
         tokens,
         cacheRead,
         model: typeof message.model === "string" && !message.model.startsWith("<") ? message.model : "unknown",
         session: typeof record.sessionId === "string" ? record.sessionId : file,
-        cwd,
+        cwd: typeof record.cwd === "string" ? record.cwd : null,
+        key,
       });
     }, (line) => !(line.includes('"type":"user"') && line.includes('"tool_use_id"')));
     closeTurn();
+  }
+}
+
+async function collectClaude(sink: Sink): Promise<void> {
+  const configDirs = await claudeConfigDirs();
+
+  // Transcripts: Claude Code deletes them after cleanupPeriodDays (30 by default).
+  const keys = new Set<string>();
+  const turnsAt = new Set<number>();
+  const loggedDays = new Set<string>();
+  await readClaudeLogs(await claudeLogFiles(sink.since), ({ key, ...event }) => {
+    if (!sink.inYear(event.at)) return;
+    keys.add(key);
+    loggedDays.add(localDay(event.at));
+    if (event.cwd) sink.dirs.add(event.cwd);
+    sink.usage.push(event);
+  }, (turn) => {
+    if (!sink.inYear(turn.at)) return;
+    turnsAt.add(turn.at);
+    sink.turns.push(turn);
+  });
+
+  // What claudex-switch noted down from logs that have been deleted since.
+  const ledger = await readUsageLedger(sink.since, sink.until);
+  for (const row of ledger.usage) {
+    if (keys.has(row.key)) continue;
+    const { key: _key, project, ...event } = row;
+    const cwd = project === null ? null : `@ledger:${project}`;
+    if (cwd) sink.projectNames[cwd] = project!;
+    loggedDays.add(localDay(event.at));
+    sink.usage.push({ tool: "claude", ...event, cwd });
+  }
+  for (const turn of ledger.turns) if (!turnsAt.has(turn.at)) sink.turns.push({ tool: "claude", ...turn });
+
+  // Older still: Claude Code's own statistics, for days with no log left.
+  for (const file of await uniqueExisting(configDirs.map((d) => join(d, "stats-cache.json")))) {
+    try {
+      for (const event of claudeStatsUsage(JSON.parse(await readFile(file, "utf-8")))) {
+        if (sink.inYear(event.at) && !loggedDays.has(localDay(event.at))) sink.usage.push(event);
+      }
+    } catch {}
   }
 
   // Prompt history: what the user typed, kept separately from transcripts.
@@ -341,6 +399,36 @@ async function collectClaude(sink: Sink): Promise<void> {
       if (projects && typeof projects === "object") for (const dir of Object.keys(projects)) sink.dirs.add(dir);
     } catch {}
   }
+}
+
+/**
+ * Usage per day and model from Claude Code's `stats-cache.json`. The file has
+ * each model's full total (cache included) but per day only input + output, so
+ * the total is spread over the days in that proportion: right per model, an
+ * estimate per day. No session, hour of day or project is known.
+ */
+export function claudeStatsUsage(stats: any): UsageEvent[] {
+  const daily = (Array.isArray(stats?.dailyModelTokens) ? stats.dailyModelTokens : [])
+    .filter((d: any) => /^\d{4}-\d{2}-\d{2}$/.test(d?.date) && d.tokensByModel && typeof d.tokensByModel === "object");
+  const sums = new Map<string, number>();
+  for (const day of daily) for (const [model, n] of Object.entries(day.tokensByModel)) sums.set(model, (sums.get(model) ?? 0) + num(n));
+  // Two machines' own files must not look like copies of one another when merged; a synced copy must.
+  const offset = parseInt(createHash("sha256").update(String(stats?.firstSessionDate)).digest("hex").slice(0, 8), 16) % 3_600_000;
+  const events: UsageEvent[] = [];
+  for (const day of daily) {
+    for (const [model, n] of Object.entries(day.tokensByModel)) {
+      const u = stats.modelUsage?.[model];
+      const share = num(n) / (sums.get(model) || 1);
+      const cacheRead = num(u?.cacheReadInputTokens);
+      const total = num(u?.inputTokens) + num(u?.outputTokens) + num(u?.cacheCreationInputTokens) + cacheRead;
+      if (total * share < 1) continue;
+      events.push({
+        tool: "claude", at: new Date(`${day.date}T12:00:00`).getTime() + offset, tokens: Math.round(total * share),
+        cacheRead: Math.round(cacheRead * share), model, session: null, cwd: null,
+      });
+    }
+  }
+  return events;
 }
 
 function codexHome(): string {

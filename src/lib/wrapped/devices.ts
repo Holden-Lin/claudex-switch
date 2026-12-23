@@ -302,7 +302,8 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
   const mergedUsage = acrossDevices(
     usage.filter((u) => ownedBy(u.tool, u.session, u.device)),
     // Session events are settled above; helper runs (no session) match on time, size and model.
-    (u) => (u.session ? `s\0${u.device}\0${u.tool}\0${u.session}\0${u.at}\0${u.tokens}` : `h\0${u.tool}\0${u.at}\0${u.tokens}\0${u.model}`),
+    // Claude Code usage without a session is a day of its statistics file: a synced copy may be newer, so not on size.
+    (u) => (u.session ? `s\0${u.device}\0${u.tool}\0${u.session}\0${u.at}\0${u.tokens}` : `h\0${u.tool}\0${u.at}\0${u.tool === "claude" ? "" : u.tokens}\0${u.model}`),
     (u) => { duplicates.tokens += u.tokens; },
   );
   const mergedPrompts = acrossDevices(prompts, (p) => `${p.tool}\0${p.at}`, () => { duplicates.prompts++; });

@@ -59,6 +59,8 @@ export interface WrappedReport {
   longestStreak: { days: number; from: string; to: string } | null;
   insights: Insights;
   warnings: Warning[];
+  /** The longest stretch the user worked in Claude Code whose usage is lost: its logs were deleted. */
+  claudeGap: { from: string; to: string; prompts: number } | null;
   /** Present when several machines were merged: busiest (by tokens) first. */
   devices?: DeviceStat[];
   multi?: MultiDevice;
@@ -146,6 +148,31 @@ export function modelName(model: string): string {
 function coverageOf(days: Iterable<string>): Coverage {
   const sorted = [...new Set(days)].sort();
   return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
+}
+
+/** Days with Claude Code prompts but no usage, as the longest unbroken run on one machine; short ones are not worth a note. */
+export function claudeGapOf(data: Pick<WrappedData, "prompts" | "usage">): WrappedReport["claudeGap"] {
+  const used = new Set<string>();
+  for (const u of data.usage) if (u.tool === "claude") used.add(`${u.device ?? ""}\0${localDay(u.at)}`);
+  const machines = new Map<string, Map<string, number>>();
+  for (const p of data.prompts) {
+    if (p.tool !== "claude") continue;
+    const days = machines.get(p.device ?? "") ?? new Map<string, number>();
+    machines.set(p.device ?? "", days);
+    const day = localDay(p.at);
+    days.set(day, (days.get(day) ?? 0) + 1);
+  }
+  const runs: Array<NonNullable<WrappedReport["claudeGap"]>> = [];
+  for (const [device, days] of machines) {
+    let run: WrappedReport["claudeGap"] = null;
+    for (const day of [...days.keys()].sort()) {
+      if (used.has(`${device}\0${day}`)) { run = null; continue; }
+      if (!run) runs.push(run = { from: day, to: day, prompts: 0 });
+      run.to = day;
+      run.prompts += days.get(day)!;
+    }
+  }
+  return runs.filter((r) => r.prompts >= 50).sort((a, b) => b.prompts - a.prompts)[0] ?? null;
 }
 
 function peak<T extends string>(entries: Array<[T, number]>): [T, number] | null {
@@ -310,6 +337,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     longestStreak,
     insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
     warnings: data.warnings,
+    claudeGap: claudeGapOf(data),
     ...(devicesOf(data) ?? {}),
   };
 }

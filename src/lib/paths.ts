@@ -50,6 +50,8 @@ export const CLI_HOLDS_FILE = (): string => join(CLAUDEX_DIR(), "cli-holds.json"
 // Last-30-days token / committed-code trend for `list`, written by the same
 // detached refresher from local session logs and git history.
 export const ACTIVITY_CACHE_FILE = (): string => join(CLAUDEX_DIR(), "activity-cache.json");
+// Usage kept after Claude Code deletes the logs it came from (lib/usage-ledger.ts).
+export const USAGE_LEDGER_DIR = (): string => join(CLAUDEX_DIR(), "usage-ledger");
 export const CLI_PROXY_API_DIR = (): string => join(CLAUDEX_DIR(), "cliproxyapi");
 // Codex / OpenCode account -> the unaliased Claude profile that
 // `<alias> --run --cliproxy claudecode` launches through a managed proxy.

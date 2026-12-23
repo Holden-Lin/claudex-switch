@@ -17,6 +17,7 @@ import { isAntigravityName, isSubscriptionName } from "./commands/cliproxy";
 import { readManagedCLIProxyAPIEmail, runManagedSubscriptionProxy } from "./providers/cliproxyapi/managed";
 import { list, refreshUsageCache, type ListOptions } from "./commands/list";
 import { refreshActivityCache } from "./lib/activity";
+import { captureUsage } from "./lib/usage-ledger";
 import { remove } from "./commands/remove";
 import { rename } from "./commands/rename";
 import { purge } from "./commands/purge";
@@ -341,6 +342,7 @@ async function main(): Promise<void> {
         if (args.length === 1 && args[0] === "--refresh-cache") {
           // Internal: the detached quota / activity refresher started by `list`.
           await Promise.all([refreshUsageCache(), refreshActivityCache().catch(() => false)]);
+          await captureUsage().catch(() => false);
           break;
         }
         {
