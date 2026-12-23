@@ -120,10 +120,25 @@ export function multiNote(report: WrappedReport, lang: Lang): string {
     : `Merged from ${devices.length} machines${removed ? `; ${d.sessions} duplicate sessions and ${d.commits} duplicate commits left out` : ""}`;
 }
 
-/** The periods whose Claude Code usage is lost; the longest three when there are more. */
-function gapSpans(report: WrappedReport, lang: Lang): string {
-  return [...report.claudeGaps].sort((a, b) => b.prompts - a.prompts).slice(0, 3).sort((a, b) => a.from.localeCompare(b.from))
+/** The lost periods that were (or were not) estimated; the longest three when there are more. */
+function gapSpans(report: WrappedReport, lang: Lang, estimated: boolean): string {
+  return report.claudeGaps.filter((gap) => !!gap.estimate === estimated)
+    .sort((a, b) => b.prompts - a.prompts).slice(0, 3).sort((a, b) => a.from.localeCompare(b.from))
     .map((gap) => `${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}`).join(lang === "zh" ? "、" : ", ");
+}
+
+/** For cards whose figure is tokens: how much of it is estimated and why, and what is still missing. */
+function gapNoteOf(report: WrappedReport, lang: Lang): string {
+  const zh = lang === "zh";
+  const range = estimateSpan(report, lang);
+  const spans = gapSpans(report, lang, true);
+  const missing = gapSpans(report, lang, false);
+  return [
+    range && (zh
+      ? `含估算约 ${range}：Claude Code 已清理 ${spans}的日志，这部分按提问数推算`
+      : `includes an estimated ${range}: Claude Code deleted its logs for ${spans}, so that part is worked out from your prompts`),
+    missing && (zh ? `缺 Claude Code ${missing}的用量，实际更高` : `Claude Code usage for ${missing} is missing, so the real total is higher`),
+  ].filter(Boolean).join(zh ? "；" : "; ");
 }
 
 /** "280–490 亿" / "28B–49B", or null when the lost usage could not be estimated. */
@@ -151,11 +166,19 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
   const late = (from: string | null) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
   if (report.claudeGaps.length) {
-    const estimate = estimateSpan(report, lang);
-    const lost = report.claudeGaps.reduce((sum, gap) => sum + gap.prompts, 0);
-    notes.push(lang === "zh"
-      ? `Claude Code 已自动清理 ${gapSpans(report, lang)}的会话日志，这些时段的 ${lost} 次提问没有 token 记录。${estimate ? `按你自己前后时段每次提问的用量推算，约还有 ${estimate} token，未计入总数。` : "实际用量更高。"}`
-      : `Claude Code has deleted its logs for ${gapSpans(report, lang)}: ${lost} prompts from then have no token record. ${estimate ? `At your own usage per prompt around those dates, that is roughly ${estimate} more tokens, not in the total.` : "Real usage is higher."}`);
+    const range = estimateSpan(report, lang);
+    const lost = (estimated: boolean) => report.claudeGaps.filter((gap) => !!gap.estimate === estimated).reduce((sum, gap) => sum + gap.prompts, 0);
+    const missing = gapSpans(report, lang, false);
+    if (range) {
+      notes.push(lang === "zh"
+        ? `Claude Code 已自动清理 ${gapSpans(report, lang, true)}的会话日志。这些时段的 ${lost(true)} 次提问按你自己前后时段每次提问的用量估算，约 ${range} token，总数取中间值计入。`
+        : `Claude Code has deleted its logs for ${gapSpans(report, lang, true)}. The ${lost(true)} prompts from then are estimated at your own usage per prompt around those dates: roughly ${range} tokens, counted in the total at the middle of that range.`);
+    }
+    if (missing) {
+      notes.push(lang === "zh"
+        ? `Claude Code 已自动清理 ${missing}的会话日志，这些时段的 ${lost(false)} 次提问没有 token 记录，实际用量更高。`
+        : `Claude Code has deleted its logs for ${missing}: ${lost(false)} prompts from then have no token record, so real usage is higher.`);
+    }
   } else if (late(claude)) {
     notes.push(lang === "zh"
       ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude!, lang)}算起。`
@@ -281,17 +304,14 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const i = report.insights;
   const ai = aiSpan(report);
   const gap = report.claudeGaps.length > 0;
-  const estimate = estimateSpan(report, lang);
-  const gapNote = !gap ? "" : zh
-    ? `，缺 Claude Code ${gapSpans(report, lang)}的用量，${estimate ? `估计另有约 ${estimate}` : "实际更高"}`
-    : `; Claude Code usage for ${gapSpans(report, lang)} is missing, ${estimate ? `an estimated ${estimate} more` : "so the real total is higher"}`;
+  const gapNote = gapNoteOf(report, lang);
   const aiNote = ai
     ? report.devices && report.devices.length >= 2
       ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`
       : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`
     : "";
   // For cards whose figure is tokens.
-  const tokenNote = aiNote + gapNote;
+  const tokenNote = gapNote || aiNote;
   const gitNote = report.coverage.git.from
     ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}`
     : "";
@@ -383,7 +403,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
           ? `最多 ${multi.peakDevices} 台设备同时有 AI 在工作${multi.firstParallelDay ? `，第一次是 ${fmtDay(multi.firstParallelDay, lang)}` : ""}`
           : `Up to ${multi.peakDevices} machines had agents working at once${multi.firstParallelDay ? `, first on ${fmtDay(multi.firstParallelDay, lang)}` : ""}`
         : zh ? "各台设备轮流上阵，没有同时工作过" : "The machines took turns; never two at once"],
-      note: multiNote(report, lang),
+      note: [multiNote(report, lang), gapNote].filter(Boolean).join(zh ? "；" : "; "),
     });
   }
 
@@ -563,9 +583,10 @@ export function topStats(report: WrappedReport, lang: Lang): Array<{ emoji: stri
   const zh = lang === "zh";
   const n = (v: number) => fmtNum(v, lang);
   const projects = report.projects.filter((p) => p.tokens > 0 || p.added > 0 || p.commits > 0).length;
+  const est = !report.claudeEstimate ? "" : zh ? "（含估算）" : " (incl. estimate)";
   const stats: Array<{ emoji: string; short: string; sentence: string } | null> = [
     report.tokens.total > 0
-      ? { emoji: "🤖", short: `${n(report.tokens.total)} token${zh ? "" : "s"}`, sentence: zh ? `消耗了 ${n(report.tokens.total)} token` : `${n(report.tokens.total)} tokens` }
+      ? { emoji: "🤖", short: `${n(report.tokens.total)} token${zh ? "" : "s"}${est}`, sentence: zh ? `消耗了 ${n(report.tokens.total)} token${est}` : `${n(report.tokens.total)} tokens${est}` }
       : null,
     report.code.added > 0
       ? { emoji: "💻", short: zh ? zhCount(n(report.code.added), "行代码") : `${n(report.code.added)} lines`, sentence: zh ? `写下了 ${zhCount(n(report.code.added), "行代码")}` : `${n(report.code.added)} lines of code` }

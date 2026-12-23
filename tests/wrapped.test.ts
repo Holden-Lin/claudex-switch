@@ -385,6 +385,8 @@ describe("story helpers", () => {
 
   test("wraps CJK anywhere, Latin at spaces, and keeps a short quote whole", () => {
     expect(wrapText("你今年说得最多的是「继续」", 12.2)).toEqual(["你今年说得最多的是", "「继续」"]);
+    // Punctuation never starts a line, after a Latin word either.
+    for (const line of wrapText("一个 prediction_arbitrage，吃掉了你 23% 的 AI 算力", 12)) expect(line).not.toMatch(/^[，。]/);
     const lines = wrapText("One prompt from you and many steps", 6);
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.join(" ")).toBe("One prompt from you and many steps");

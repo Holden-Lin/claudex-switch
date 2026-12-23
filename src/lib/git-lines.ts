@@ -50,6 +50,14 @@ export interface CommittedChange {
   deleted: number;
   /** Paths whose lines were counted. */
   files: string[];
+  /** Model id from a `Co-Authored-By: Claude …` line. */
+  claudeModel?: string;
+}
+
+/** "Claude Opus 5.5 <noreply@…>" → "claude-opus-5-5", as Claude Code's own logs name it. */
+export function claudeModelOf(coAuthors: string): string | undefined {
+  const match = /\bClaude (Opus|Sonnet|Haiku|Fable) (\d+(?:\.\d+)?)/i.exec(coAuthors);
+  return match ? `claude-${match[1]!.toLowerCase()}-${match[2]!.replace(".", "-")}` : undefined;
 }
 
 export async function git(args: string[]): Promise<string | null> {
@@ -129,13 +137,13 @@ export async function scanCommittedLines(
     "-C", top, "log", ...(head ? ["HEAD"] : []), "--branches", "--remotes", "--no-merges",
     `--since=${new Date(since).toISOString()}`,
     "--author", `<${email}>`, "--fixed-strings", "--numstat",
-    "--date=format-local:%Y-%m-%d %H", "--format=@%H %ad %at %s", "--",
+    "--date=format-local:%Y-%m-%d %H", "--format=@%H %ad %at %(trailers:key=Co-Authored-By,valueonly,separator=%x2c)%x1f%s", "--",
     ...CODE_EXTENSIONS.map((ext) => `*.${ext}`),
   ]);
   if (out === null) return null;
 
   const changes: CommittedChange[] = [];
-  let current: { hash: string; day: string; hour: number; at: number; subject: string; files: string[]; counted: string[]; added: number; deleted: number } | null = null;
+  let current: { hash: string; day: string; hour: number; at: number; claudeModel?: string; subject: string; files: string[]; counted: string[]; added: number; deleted: number } | null = null;
   const flush = () => {
     if (!current) return;
     if (current.added > MAX_LINES_PER_COMMIT) current.added = 0;
@@ -149,15 +157,16 @@ export async function scanCommittedLines(
       added: current.added,
       deleted: current.deleted,
       files: current.added || current.deleted ? current.counted : [],
+      ...(current.claudeModel ? { claudeModel: current.claudeModel } : {}),
     });
     current = null;
   };
   for (const line of out.split("\n")) {
     if (line.startsWith("@")) {
       flush();
-      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) (\d+) ?(.*)$/.exec(line);
+      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) (\d+) ([^\x1f]*)\x1f(.*)$/.exec(line);
       if (match) {
-        current = { hash: match[1]!, day: match[2]!, hour: Number(match[3]), at: Number(match[4]) * 1000, subject: match[5] ?? "", files: [], counted: [], added: 0, deleted: 0 };
+        current = { hash: match[1]!, day: match[2]!, hour: Number(match[3]), at: Number(match[4]) * 1000, claudeModel: claudeModelOf(match[5]!), subject: match[6]!, files: [], counted: [], added: 0, deleted: 0 };
       }
       continue;
     }

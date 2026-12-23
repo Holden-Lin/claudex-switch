@@ -118,7 +118,7 @@ describe("share source", () => {
     const report = heavyReport();
     const source = buildShareSource(report);
     expect(source.projects).toContain("secret-project");
-    expect(Object.keys(source).sort()).toEqual(["phrase", "projects", "templates", "topLang", "values", "year"]);
+    expect(Object.keys(source).sort()).toEqual(["estimated", "phrase", "projects", "templates", "topLang", "values", "year"]);
     for (const { id } of source.templates) {
       for (const lang of ["zh", "en", "ja"] as const) {
         const d = shareFor(source, id, { lang, qr: true });

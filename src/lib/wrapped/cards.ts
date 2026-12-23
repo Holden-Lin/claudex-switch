@@ -37,7 +37,7 @@ export function textUnits(text: string): number {
 /** Greedy line wrap at `maxEm`, breaking CJK anywhere and Latin at spaces. */
 export function wrapText(text: string, maxEm: number): string[] {
   // A short quotation stays whole; opening marks stick to what follows.
-  const tokens = text.match(/[「“][^」”]{1,14}[」”][，。！？]?|[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f][，。、」』！？：；）]*|[^\s\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]+\s*|\s+/g) ?? [text];
+  const tokens = text.match(/[「“][^」”]{1,14}[」”][，。！？]?|[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f][，。、」』！？：；）]*|[^\s\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]+[，。、！？：；）]*\s*|\s+/g) ?? [text];
   const lines: string[] = [];
   let line = "";
   for (const token of tokens) {
@@ -129,8 +129,10 @@ function drawViz(viz: Viz, box: Box, accent: string): string {
       break;
     }
     case "bars": {
-      const rowH = Math.min(150, h / viz.items.length);
-      viz.items.forEach((item, index) => {
+      // A row needs 96: under a tall headline the last rows give way rather than overlap.
+      const items = viz.items.slice(0, Math.max(1, Math.floor(h / 96)));
+      const rowH = Math.min(150, h / items.length);
+      items.forEach((item, index) => {
         const ry = y + index * rowH;
         const label = textUnits(item.label) * 40 > w - 220 ? `${[...item.label].slice(0, 22).join("")}…` : item.label;
         parts.push(`<g class="a" style="--d:${2 + index}">`,

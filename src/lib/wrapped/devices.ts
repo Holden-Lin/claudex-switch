@@ -59,8 +59,8 @@ export interface ExportFile {
   turns: Row[];
   /** [tool, at, session, project|null] */
   pings: Row[];
-  /** [hash, contentKeyHash, at, added, deleted, repo, files] */
-  commits: Array<Array<string | number | string[]>>;
+  /** [hash, contentKeyHash, at, added, deleted, repo, files, claudeModel|null] */
+  commits: Array<Array<string | number | string[] | null>>;
   repos: string[];
   repoBorn: Record<string, string>;
   repoRoots: Record<string, string[]>;
@@ -82,7 +82,7 @@ export function exportData(data: WrappedData, device: DeviceInfo): ExportFile {
     prompts: data.prompts.map((p) => [p.tool, p.at, project(p.cwd)]),
     turns: data.turns.map((t) => [t.tool, t.at, t.steps, t.durationMs]),
     pings: data.pings.map((p) => [p.tool, p.at, session(p.session), project(p.cwd)]),
-    commits: data.commits.map((c) => [c.hash, hash(c.contentKey), c.at, c.added, c.deleted, c.repo, c.files]),
+    commits: data.commits.map((c) => [c.hash, hash(c.contentKey), c.at, c.added, c.deleted, c.repo, c.files, c.claudeModel ?? null]),
     repos: [...new Set(data.commits.map((c) => c.repo).concat(Object.keys(data.repoBorn)))].sort(),
     repoBorn: data.repoBorn,
     repoRoots: data.repoRoots ?? {},
@@ -139,7 +139,7 @@ export function parseExport(bytes: Buffer): ExportFile {
     turns: rows(raw.turns).filter((r) => tool(r[0]) && num(r[1]) !== null).map((r) => [r[0], r[1], num(r[2]) ?? 0, num(r[3]) ?? 0]),
     pings: rows(raw.pings).filter((r) => tool(r[0]) && num(r[1]) !== null && str(r[2], 300)).map((r) => [r[0], r[1], r[2], str(r[3], 120)]),
     commits: rows(raw.commits).filter((r) => str(r[0], 64) && str(r[1], 64) && num(r[2]) !== null && str(r[5], 120))
-      .map((r) => [r[0], r[1], r[2], num(r[3]) ?? 0, num(r[4]) ?? 0, r[5], names(r[6]).slice(0, 500)]),
+      .map((r) => [r[0], r[1], r[2], num(r[3]) ?? 0, num(r[4]) ?? 0, r[5], names(r[6]).slice(0, 500), str(r[7], 60)]),
     repos: names(raw.repos),
     repoBorn: record(raw.repoBorn, (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null)),
     repoRoots: record(raw.repoRoots, (x) => (Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{7,64}$/.test(h)) : null)),
@@ -234,7 +234,7 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
     for (const r of file.pings) pings.push({ tool: r[0] as Tool, at: r[1] as number, session: r[2] as string, cwd: cwd(r[3] as string | null), device: id });
     commitSets.push(file.commits.map((r) => {
       const at = r[2] as number;
-      return { hash: r[0] as string, contentKey: r[1] as string, at, day: localDay(at), hour: new Date(at).getHours(), added: r[3] as number, deleted: r[4] as number, repo: nameIn(i, r[5] as string)!, files: r[6] as string[], device: id };
+      return { hash: r[0] as string, contentKey: r[1] as string, at, day: localDay(at), hour: new Date(at).getHours(), added: r[3] as number, deleted: r[4] as number, repo: nameIn(i, r[5] as string)!, files: r[6] as string[], ...(r[7] ? { claudeModel: r[7] as string } : {}), device: id };
     }));
     for (const [name, born] of Object.entries(file.repoBorn)) {
       const final = nameIn(i, name)!;

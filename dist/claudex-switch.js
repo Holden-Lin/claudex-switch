@@ -4882,6 +4882,10 @@ import { execFile as execFile4 } from "child_process";
 import { stat as stat10 } from "fs/promises";
 import { basename as basename5, dirname as dirname11 } from "path";
 import { promisify as promisify3 } from "util";
+function claudeModelOf(coAuthors) {
+  const match = /\bClaude (Opus|Sonnet|Haiku|Fable) (\d+(?:\.\d+)?)/i.exec(coAuthors);
+  return match ? `claude-${match[1].toLowerCase()}-${match[2].replace(".", "-")}` : undefined;
+}
 async function git(args) {
   try {
     const { stdout } = await execFileAsync3("git", args, {
@@ -4957,7 +4961,7 @@ async function scanCommittedLines(top, since) {
     "--fixed-strings",
     "--numstat",
     "--date=format-local:%Y-%m-%d %H",
-    "--format=@%H %ad %at %s",
+    "--format=@%H %ad %at %(trailers:key=Co-Authored-By,valueonly,separator=%x2c)%x1f%s",
     "--",
     ...CODE_EXTENSIONS.map((ext) => `*.${ext}`)
   ]);
@@ -4980,7 +4984,8 @@ async function scanCommittedLines(top, since) {
       at: current.at,
       added: current.added,
       deleted: current.deleted,
-      files: current.added || current.deleted ? current.counted : []
+      files: current.added || current.deleted ? current.counted : [],
+      ...current.claudeModel ? { claudeModel: current.claudeModel } : {}
     });
     current = null;
   };
@@ -4988,9 +4993,9 @@ async function scanCommittedLines(top, since) {
 `)) {
     if (line.startsWith("@")) {
       flush();
-      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) (\d+) ?(.*)$/.exec(line);
+      const match = /^@(\S+) (\d{4}-\d{2}-\d{2}) (\d{2}) (\d+) ([^\x1f]*)\x1f(.*)$/.exec(line);
       if (match) {
-        current = { hash: match[1], day: match[2], hour: Number(match[3]), at: Number(match[4]) * 1000, subject: match[5] ?? "", files: [], counted: [], added: 0, deleted: 0 };
+        current = { hash: match[1], day: match[2], hour: Number(match[3]), at: Number(match[4]) * 1000, claudeModel: claudeModelOf(match[5]), subject: match[6], files: [], counted: [], added: 0, deleted: 0 };
       }
       continue;
     }
@@ -6226,7 +6231,7 @@ function estimateGap(gap, known) {
   }
   return null;
 }
-function claudeGapsOf(data) {
+function lostPeriods(data) {
   const machines = new Map;
   const dayOn = (device, at) => {
     const days = machines.get(device ?? "") ?? new Map;
@@ -6242,8 +6247,8 @@ function claudeGapsOf(data) {
   for (const p of data.prompts)
     if (p.tool === "claude")
       dayOn(p.device, p.at).prompts++;
-  const runs = [];
-  for (const byDay of machines.values()) {
+  const periods = [];
+  for (const [device, byDay] of machines) {
     const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
     const known = days.filter((d) => d.tokens > 0 && d.prompts > 0);
     const lost = [];
@@ -6261,30 +6266,84 @@ function claudeGapsOf(data) {
     for (const gap of lost) {
       if (gap.prompts < 50 || Date.parse(gap.to) - Date.parse(gap.from) < 6 * 86400000)
         continue;
-      runs.push({ ...gap, estimate: estimateGap(gap, known) });
+      periods.push({ ...gap, device, estimate: estimateGap(gap, known) });
     }
   }
+  return periods;
+}
+function claudeGapsOf(data) {
   const gaps = [];
-  for (const run of runs.sort((a, b) => a.from.localeCompare(b.from))) {
-    const last = gaps.at(-1);
-    if (last && run.from <= last.to) {
-      if (run.to > last.to)
-        last.to = run.to;
-      last.prompts += run.prompts;
-      last.estimate = last.estimate && run.estimate ? { low: last.estimate.low + run.estimate.low, high: last.estimate.high + run.estimate.high } : null;
-    } else
+  for (const { device: _device, ...run } of lostPeriods(data).sort((a, b) => a.from.localeCompare(b.from))) {
+    const same = gaps.findLast((gap) => run.from <= gap.to && !gap.estimate === !run.estimate);
+    if (!same) {
       gaps.push(run);
+      continue;
+    }
+    if (run.to > same.to)
+      same.to = run.to;
+    same.prompts += run.prompts;
+    if (same.estimate && run.estimate)
+      same.estimate = { low: same.estimate.low + run.estimate.low, high: same.estimate.high + run.estimate.high };
   }
   return gaps;
 }
+function estimatedUsage(data) {
+  const signed = new Map;
+  for (const c of data.commits) {
+    if (!c.claudeModel)
+      continue;
+    const models = signed.get(localDay3(c.at)) ?? new Map;
+    models.set(c.claudeModel, (models.get(c.claudeModel) ?? 0) + 1);
+    signed.set(localDay3(c.at), models);
+  }
+  const mixes = new Map;
+  const mixOn = (day) => {
+    const cached = mixes.get(day);
+    if (cached)
+      return cached;
+    const noon = new Date(`${day}T12:00:00`).getTime();
+    let mix = [["unknown", 1]];
+    for (const reach of [3, 14]) {
+      const counts = new Map;
+      for (let d = -reach;d <= reach; d++)
+        for (const [model, n] of signed.get(localDay3(noon + d * DAY_MS)) ?? [])
+          counts.set(model, (counts.get(model) ?? 0) + n);
+      const total = [...counts.values()].reduce((a, b) => a + b, 0);
+      if (total) {
+        mix = [...counts].map(([model, n]) => [model, n / total]);
+        break;
+      }
+    }
+    mixes.set(day, mix);
+    return mix;
+  };
+  const events = [];
+  const periods = lostPeriods(data).filter((period) => period.estimate);
+  if (!periods.length)
+    return events;
+  for (const p of data.prompts) {
+    if (p.tool !== "claude")
+      continue;
+    const day = localDay3(p.at);
+    const period = periods.find((x) => x.device === (p.device ?? "") && day >= x.from && day <= x.to);
+    if (!period)
+      continue;
+    const tokens = Math.sqrt(period.estimate.low * period.estimate.high) / period.prompts;
+    for (const [model, part] of mixOn(day)) {
+      events.push({ tool: "claude", at: p.at, tokens: tokens * part, model, session: null, cwd: p.cwd, ...p.device ? { device: p.device } : {} });
+    }
+  }
+  return events;
+}
 function claudeEstimateOf(gaps) {
-  if (!gaps.length || gaps.some((gap) => !gap.estimate))
+  const known = gaps.flatMap((gap) => gap.estimate ?? []);
+  if (!known.length)
     return null;
   const round = (n, to) => {
     const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1);
     return to(n / unit) * unit;
   };
-  const sum = (key) => gaps.reduce((total, gap) => total + gap.estimate[key], 0);
+  const sum = (key) => known.reduce((total, e) => total + e[key], 0);
   return { low: round(sum("low"), Math.floor), high: round(sum("high"), Math.ceil) };
 }
 function peak(entries) {
@@ -6329,12 +6388,18 @@ function analyzeWrapped(data, now = Date.now()) {
   const models = new Map;
   const sessions = { claude: new Set, codex: new Set, opencode: new Set };
   const usageDays = { claude: [], codex: [], opencode: [] };
-  for (const event of data.usage) {
+  const recorded = new Map;
+  const modelsUsed = new Set;
+  const count = (event, estimated) => {
     const day = localDay3(event.at);
     tokensByTool[event.tool] += event.tokens;
     tokensByMonth[new Date(event.at).getMonth()] += event.tokens;
     dayOf(day).tokens += event.tokens;
-    usageDays[event.tool].push(day);
+    if (!estimated) {
+      usageDays[event.tool].push(day);
+      recorded.set(day, (recorded.get(day) ?? 0) + event.tokens);
+      modelsUsed.add(`${event.tool}\x00${modelName(event.model)}`);
+    }
     if (event.session)
       sessions[event.tool].add(event.session);
     const name = modelName(event.model);
@@ -6345,7 +6410,12 @@ function analyzeWrapped(data, now = Date.now()) {
     const projectName = projectOf(event.cwd);
     if (projectName)
       project(projectName).tokens += event.tokens;
-  }
+  };
+  for (const event of data.usage)
+    count(event, false);
+  const estimates = estimatedUsage(data);
+  for (const event of estimates)
+    count(event, true);
   const promptsByTool = byTool();
   const promptsByHour = Array(24).fill(0);
   const promptDays = { claude: [], codex: [], opencode: [] };
@@ -6388,7 +6458,7 @@ function analyzeWrapped(data, now = Date.now()) {
     if (!longestStreak || length > longestStreak.days)
       longestStreak = { days: length, from: runStart, to: day };
   }
-  const tokenPeak = peak(Object.entries(days).map(([d, a]) => [d, a.tokens]));
+  const tokenPeak = peak([...recorded]);
   const codePeak = peak(Object.entries(days).map(([d, a]) => [d, a.added]));
   const hourPeak = peak(promptsByHour.map((n, h) => [String(h), n]));
   const coverage = Object.fromEntries(TOOLS.map((tool) => [tool, coverageOf([...usageDays[tool], ...promptDays[tool]])]));
@@ -6402,7 +6472,7 @@ function analyzeWrapped(data, now = Date.now()) {
       byTool: tokensByTool,
       byMonth: tokensByMonth,
       topModels: [...models.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 8),
-      modelCount: models.size,
+      modelCount: modelsUsed.size,
       peakDay: tokenPeak ? { day: tokenPeak[0], tokens: tokenPeak[1] } : null
     },
     sessions: {
@@ -6435,10 +6505,10 @@ function analyzeWrapped(data, now = Date.now()) {
     warnings: data.warnings,
     claudeGaps,
     claudeEstimate: claudeEstimateOf(claudeGaps),
-    ...devicesOf(data) ?? {}
+    ...devicesOf(estimates.length ? { ...data, usage: data.usage.concat(estimates) } : data) ?? {}
   };
 }
-var SLOT_MS2, byTool = () => ({ claude: 0, codex: 0, opencode: 0 }), RATE_DAYS = 30, RATE_MIN_DAYS = 5, RATE_MIN_PROMPTS = 30, RATE_DOUBLING_DAYS = 107, MIN_SPREAD = 2, LANGUAGE_OF;
+var SLOT_MS2, byTool = () => ({ claude: 0, codex: 0, opencode: 0 }), RATE_DAYS = 30, RATE_MIN_DAYS = 5, RATE_MIN_PROMPTS = 30, RATE_DOUBLING_DAYS = 107, MIN_SPREAD = 2, DAY_MS = 86400000, LANGUAGE_OF;
 var init_analyze = __esm(() => {
   init_collect();
   init_insights();
@@ -6516,7 +6586,7 @@ function exportData(data, device) {
     prompts: data.prompts.map((p) => [p.tool, p.at, project(p.cwd)]),
     turns: data.turns.map((t) => [t.tool, t.at, t.steps, t.durationMs]),
     pings: data.pings.map((p) => [p.tool, p.at, session(p.session), project(p.cwd)]),
-    commits: data.commits.map((c) => [c.hash, hash2(c.contentKey), c.at, c.added, c.deleted, c.repo, c.files]),
+    commits: data.commits.map((c) => [c.hash, hash2(c.contentKey), c.at, c.added, c.deleted, c.repo, c.files, c.claudeModel ?? null]),
     repos: [...new Set(data.commits.map((c) => c.repo).concat(Object.keys(data.repoBorn)))].sort(),
     repoBorn: data.repoBorn,
     repoRoots: data.repoRoots ?? {},
@@ -6570,7 +6640,7 @@ function parseExport(bytes) {
     prompts: rows(raw.prompts).filter((r) => tool(r[0]) && num4(r[1]) !== null).map((r) => [r[0], r[1], str2(r[2], 120)]),
     turns: rows(raw.turns).filter((r) => tool(r[0]) && num4(r[1]) !== null).map((r) => [r[0], r[1], num4(r[2]) ?? 0, num4(r[3]) ?? 0]),
     pings: rows(raw.pings).filter((r) => tool(r[0]) && num4(r[1]) !== null && str2(r[2], 300)).map((r) => [r[0], r[1], r[2], str2(r[3], 120)]),
-    commits: rows(raw.commits).filter((r) => str2(r[0], 64) && str2(r[1], 64) && num4(r[2]) !== null && str2(r[5], 120)).map((r) => [r[0], r[1], r[2], num4(r[3]) ?? 0, num4(r[4]) ?? 0, r[5], names(r[6]).slice(0, 500)]),
+    commits: rows(raw.commits).filter((r) => str2(r[0], 64) && str2(r[1], 64) && num4(r[2]) !== null && str2(r[5], 120)).map((r) => [r[0], r[1], r[2], num4(r[3]) ?? 0, num4(r[4]) ?? 0, r[5], names(r[6]).slice(0, 500), str2(r[7], 60)]),
     repos: names(raw.repos),
     repoBorn: record(raw.repoBorn, (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null),
     repoRoots: record(raw.repoRoots, (x) => Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{7,64}$/.test(h)) : null),
@@ -6647,7 +6717,7 @@ function mergeData(local, here, imports) {
       pings.push({ tool: r[0], at: r[1], session: r[2], cwd: cwd(r[3]), device: id });
     commitSets.push(file.commits.map((r) => {
       const at = r[2];
-      return { hash: r[0], contentKey: r[1], at, day: localDay3(at), hour: new Date(at).getHours(), added: r[3], deleted: r[4], repo: nameIn(i, r[5]), files: r[6], device: id };
+      return { hash: r[0], contentKey: r[1], at, day: localDay3(at), hour: new Date(at).getHours(), added: r[3], deleted: r[4], repo: nameIn(i, r[5]), files: r[6], ...r[7] ? { claudeModel: r[7] } : {}, device: id };
     }));
     for (const [name, born] of Object.entries(file.repoBorn)) {
       const final = nameIn(i, name);
@@ -23806,7 +23876,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.45.0",
+  version: "1.46.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -26615,8 +26685,18 @@ function multiNote(report, lang) {
   const removed = d.sessions + d.commits + d.prompts > 0;
   return lang === "zh" ? `已合并 ${devices.length} 台设备的数据${removed ? `，排除了重复的 ${d.sessions} 个会话、${d.commits} 次提交` : ""}` : `Merged from ${devices.length} machines${removed ? `; ${d.sessions} duplicate sessions and ${d.commits} duplicate commits left out` : ""}`;
 }
-function gapSpans(report, lang) {
-  return [...report.claudeGaps].sort((a, b) => b.prompts - a.prompts).slice(0, 3).sort((a, b) => a.from.localeCompare(b.from)).map((gap) => `${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}`).join(lang === "zh" ? "、" : ", ");
+function gapSpans(report, lang, estimated) {
+  return report.claudeGaps.filter((gap) => !!gap.estimate === estimated).sort((a, b) => b.prompts - a.prompts).slice(0, 3).sort((a, b) => a.from.localeCompare(b.from)).map((gap) => `${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}`).join(lang === "zh" ? "、" : ", ");
+}
+function gapNoteOf(report, lang) {
+  const zh = lang === "zh";
+  const range = estimateSpan(report, lang);
+  const spans = gapSpans(report, lang, true);
+  const missing = gapSpans(report, lang, false);
+  return [
+    range && (zh ? `含估算约 ${range}：Claude Code 已清理 ${spans}的日志，这部分按提问数推算` : `includes an estimated ${range}: Claude Code deleted its logs for ${spans}, so that part is worked out from your prompts`),
+    missing && (zh ? `缺 Claude Code ${missing}的用量，实际更高` : `Claude Code usage for ${missing} is missing, so the real total is higher`)
+  ].filter(Boolean).join(zh ? "；" : "; ");
 }
 function estimateSpan(report, lang) {
   const e = report.claudeEstimate;
@@ -26642,9 +26722,15 @@ function coverageNotes(report, lang) {
   const late = (from) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
   if (report.claudeGaps.length) {
-    const estimate = estimateSpan(report, lang);
-    const lost = report.claudeGaps.reduce((sum, gap) => sum + gap.prompts, 0);
-    notes.push(lang === "zh" ? `Claude Code 已自动清理 ${gapSpans(report, lang)}的会话日志，这些时段的 ${lost} 次提问没有 token 记录。${estimate ? `按你自己前后时段每次提问的用量推算，约还有 ${estimate} token，未计入总数。` : "实际用量更高。"}` : `Claude Code has deleted its logs for ${gapSpans(report, lang)}: ${lost} prompts from then have no token record. ${estimate ? `At your own usage per prompt around those dates, that is roughly ${estimate} more tokens, not in the total.` : "Real usage is higher."}`);
+    const range = estimateSpan(report, lang);
+    const lost = (estimated) => report.claudeGaps.filter((gap) => !!gap.estimate === estimated).reduce((sum, gap) => sum + gap.prompts, 0);
+    const missing = gapSpans(report, lang, false);
+    if (range) {
+      notes.push(lang === "zh" ? `Claude Code 已自动清理 ${gapSpans(report, lang, true)}的会话日志。这些时段的 ${lost(true)} 次提问按你自己前后时段每次提问的用量估算，约 ${range} token，总数取中间值计入。` : `Claude Code has deleted its logs for ${gapSpans(report, lang, true)}. The ${lost(true)} prompts from then are estimated at your own usage per prompt around those dates: roughly ${range} tokens, counted in the total at the middle of that range.`);
+    }
+    if (missing) {
+      notes.push(lang === "zh" ? `Claude Code 已自动清理 ${missing}的会话日志，这些时段的 ${lost(false)} 次提问没有 token 记录，实际用量更高。` : `Claude Code has deleted its logs for ${missing}: ${lost(false)} prompts from then have no token record, so real usage is higher.`);
+    }
   } else if (late(claude)) {
     notes.push(lang === "zh" ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude, lang)}算起。` : `Claude Code keeps 30 days of session logs by default, so its usage starts ${fmtDay(claude, lang)}.`);
   }
@@ -26753,10 +26839,9 @@ function buildStory(report, lang) {
   const i = report.insights;
   const ai = aiSpan(report);
   const gap = report.claudeGaps.length > 0;
-  const estimate = estimateSpan(report, lang);
-  const gapNote = !gap ? "" : zh ? `，缺 Claude Code ${gapSpans(report, lang)}的用量，${estimate ? `估计另有约 ${estimate}` : "实际更高"}` : `; Claude Code usage for ${gapSpans(report, lang)} is missing, ${estimate ? `an estimated ${estimate} more` : "so the real total is higher"}`;
+  const gapNote = gapNoteOf(report, lang);
   const aiNote = ai ? report.devices && report.devices.length >= 2 ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : "";
-  const tokenNote = aiNote + gapNote;
+  const tokenNote = gapNote || aiNote;
   const gitNote = report.coverage.git.from ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : "";
   const totalsNote = gap ? tokenNote : [gitNote, aiNote].filter(Boolean).join(" · ");
   const cards = [];
@@ -26822,7 +26907,7 @@ ${report.note}` : totalsNote
       headline: zh ? `你的 AI 开发团队分布在 ${devices.length} 台设备上，${pct(lead.share)}% 的算力来自 ${lead.kind}` : `Your AI dev team ran on ${devices.length} machines; ${pct(lead.share)}% of the tokens came from the ${lead.kind}`,
       viz: { kind: "bars", items: devices.map((d, k) => ({ label: `${names[k]} · ${zh ? `${d.activeDays} 天` : `${d.activeDays} days`}`, value: n(d.tokens), share: d.tokens / lead.tokens })) },
       body: [multi.peakDevices >= 2 ? zh ? `最多 ${multi.peakDevices} 台设备同时有 AI 在工作${multi.firstParallelDay ? `，第一次是 ${fmtDay(multi.firstParallelDay, lang)}` : ""}` : `Up to ${multi.peakDevices} machines had agents working at once${multi.firstParallelDay ? `, first on ${fmtDay(multi.firstParallelDay, lang)}` : ""}` : zh ? "各台设备轮流上阵，没有同时工作过" : "The machines took turns; never two at once"],
-      note: multiNote(report, lang)
+      note: [multiNote(report, lang), gapNote].filter(Boolean).join(zh ? "；" : "; ")
     });
   }
   const models = report.tokens.topModels.filter((m) => m.model !== "unknown").slice(0, 5);
@@ -26973,8 +27058,9 @@ function topStats(report, lang) {
   const zh = lang === "zh";
   const n = (v) => fmtNum(v, lang);
   const projects = report.projects.filter((p) => p.tokens > 0 || p.added > 0 || p.commits > 0).length;
+  const est = !report.claudeEstimate ? "" : zh ? "（含估算）" : " (incl. estimate)";
   const stats = [
-    report.tokens.total > 0 ? { emoji: "\uD83E\uDD16", short: `${n(report.tokens.total)} token${zh ? "" : "s"}`, sentence: zh ? `消耗了 ${n(report.tokens.total)} token` : `${n(report.tokens.total)} tokens` } : null,
+    report.tokens.total > 0 ? { emoji: "\uD83E\uDD16", short: `${n(report.tokens.total)} token${zh ? "" : "s"}${est}`, sentence: zh ? `消耗了 ${n(report.tokens.total)} token${est}` : `${n(report.tokens.total)} tokens${est}` } : null,
     report.code.added > 0 ? { emoji: "\uD83D\uDCBB", short: zh ? zhCount(n(report.code.added), "行代码") : `${n(report.code.added)} lines`, sentence: zh ? `写下了 ${zhCount(n(report.code.added), "行代码")}` : `${n(report.code.added)} lines of code` } : null,
     report.activeDays > 0 ? { emoji: "\uD83D\uDCC5", short: zh ? `${report.activeDays} 个活跃日` : `${report.activeDays} active days`, sentence: zh ? `活跃了 ${report.activeDays} 天` : `${report.activeDays} active days` } : null,
     projects > 0 ? { emoji: "\uD83D\uDE80", short: zh ? `${projects} 个项目` : `${projects} projects`, sentence: zh ? `参与了 ${projects} 个项目` : `${projects} projects` } : null
@@ -27252,8 +27338,12 @@ function WrappedKit(qrcode) {
     }
   }
 
-  function label(id, lang) {
-    return STATS[id] ? STATS[id][lang] : "";
+  // Figures that take in the usage estimated for a period whose logs are gone.
+  const ESTIMATED = ["tokens", "mainShare"];
+
+  function label(id, lang, estimated) {
+    if (!STATS[id]) return "";
+    return STATS[id][lang] + (estimated && ESTIMATED.includes(id) ? { zh: "（含估算）", en: " (incl. estimate)", ja: "（推定を含む）" }[lang] : "");
   }
 
   // ---------------------------------------------------------------- data
@@ -27297,6 +27387,7 @@ function WrappedKit(qrcode) {
       if (projects.length) out.projects = projects;
     }
     if (CODE_LANGS.includes(input.topLang)) out.topLang = input.topLang;
+    if (input.estimated === true && stats.some((s) => ESTIMATED.includes(s.id))) out.estimated = true;
     return out;
   }
 
@@ -27317,7 +27408,7 @@ function WrappedKit(qrcode) {
     const d = sanitize(input);
     if (!d) return null;
     const packed = [1, d.year, LANGS.indexOf(d.lang), d.template, THEMES.indexOf(d.theme), RATIO_KEYS.indexOf(d.ratio), d.nick, d.title,
-      d.stats.map((s) => [s.id, s.value]), d.phrase ? [d.phrase.text, d.phrase.count] : 0, d.projects || 0, d.qr ? 1 : 0, d.topLang || 0];
+      d.stats.map((s) => [s.id, s.value]), d.phrase ? [d.phrase.text, d.phrase.count] : 0, d.projects || 0, d.qr ? 1 : 0, d.topLang || 0, ...(d.estimated ? [1] : [])];
     return toBase64Url(JSON.stringify(packed));
   }
 
@@ -27330,7 +27421,7 @@ function WrappedKit(qrcode) {
         v: 1, year: p[1], lang: LANGS[p[2]], template: p[3], theme: THEMES[p[4]], ratio: RATIO_KEYS[p[5]], nick: p[6], title: p[7],
         stats: Array.isArray(p[8]) ? p[8].map((s) => (Array.isArray(s) ? { id: s[0], value: s[1] } : null)) : [],
         phrase: Array.isArray(p[9]) ? { text: p[9][0], count: p[9][1] } : undefined,
-        projects: Array.isArray(p[10]) ? p[10] : undefined, qr: p[11] === 1, topLang: p[12],
+        projects: Array.isArray(p[10]) ? p[10] : undefined, qr: p[11] === 1, topLang: p[12], estimated: p[13] === 1,
       });
     } catch (e) {
       return null;
@@ -27358,7 +27449,7 @@ function WrappedKit(qrcode) {
     if (d.template === "fun" && d.phrase) {
       lines.push(\`\${TEMPLATES.fun.phraseLead[L]}\${L === "en" ? " " : ""}\${quote(d.phrase.text, L)}\${L === "en" ? \` (\${group(d.phrase.count)} times)\` : \` \${group(d.phrase.count)} \${UI[L].times}\`}\`);
     }
-    for (const s of d.stats) lines.push(\`· \${format(s.id, s.value, L)} \${label(s.id, L)}\`);
+    for (const s of d.stats) lines.push(\`· \${format(s.id, s.value, L)} \${label(s.id, L, d.estimated)}\`);
     if (d.topLang) lines.push(\`· \${UI[L].lang}: \${d.topLang}\`);
     lines.push("", { zh: "在本机生成你自己的（无需注册，不上传编程记录）：", en: "Make yours on your own machine (no sign-up, nothing uploaded):", ja: "自分のPCで作れます（登録不要・履歴はアップロードされません）：" }[L]);
     lines.push(SITE, COMMAND);
@@ -27492,7 +27583,7 @@ function WrappedKit(qrcode) {
       heroLabel = L === "en" ? \`\${group(d.phrase.count)} times\` : \`\${group(d.phrase.count)} \${UI[L].times}\`;
     } else if (hero) {
       heroValue = format(hero.id, hero.value, L);
-      heroLabel = label(hero.id, L);
+      heroLabel = label(hero.id, L, d.estimated);
     }
     if (heroValue) {
       const size = fit(heroValue, inner, tall ? 230 : square ? 160 : 200);
@@ -27534,7 +27625,7 @@ function WrappedKit(qrcode) {
         const tx = PAD + (i % cols) * (tileW + tileGap);
         const ty = gridTop + Math.floor(i / cols) * (tileH + tileGap);
         const value = format(stat.id, stat.value, L);
-        const lab = label(stat.id, L);
+        const lab = label(stat.id, L, d.estimated);
         const vSize = fit(value, tileW - 48, Math.min(64, Math.round(tileH * 0.42)));
         const lSize = fit(lab, tileW - 48, 24);
         parts.push(\`<rect x="\${tx}" y="\${ty}" width="\${tileW}" height="\${tileH}" rx="20" fill="\${s.tile}" fill-opacity="\${s.tileOp}"/>\`);
@@ -29975,6 +30066,7 @@ function buildShareSource(report) {
     phrase: phrase ? { text: phrase.text, count: phrase.count } : null,
     projects: report.projects.filter((p) => p.name !== "~").map((p) => p.name).slice(0, 3),
     topLang: report.code.topLanguage,
+    estimated: report.claudeEstimate !== null,
     templates
   };
 }
@@ -29997,7 +30089,8 @@ function shareFor(source, template, choices) {
     qr: choices.qr === true,
     phrase: choices.showPhrase && template === "fun" && source.phrase ? source.phrase : undefined,
     projects: choices.showProjects ? source.projects : undefined,
-    topLang: template === "engineer" ? source.topLang ?? undefined : undefined
+    topLang: template === "engineer" ? source.topLang ?? undefined : undefined,
+    estimated: source.estimated || undefined
   });
   if (!data)
     throw new Error("share data rejected");
@@ -30152,6 +30245,7 @@ function studioScript(source, lang) {
     phrase: state.phrase && state.template === "fun" && SRC.phrase ? SRC.phrase : undefined,
     projects: state.projects ? SRC.projects : undefined,
     topLang: state.template === "engineer" && SRC.topLang ? SRC.topLang : undefined,
+    estimated: SRC.estimated,
   });
   const chips = (el, items, current, pick) => {
     el.replaceChildren(...items.map(([value, label, star]) => {
@@ -30261,7 +30355,7 @@ function textUnits(text) {
   return units;
 }
 function wrapText(text, maxEm) {
-  const tokens = text.match(/[「“][^」”]{1,14}[」”][，。！？]?|[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f][，。、」』！？：；）]*|[^\s\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]+\s*|\s+/g) ?? [text];
+  const tokens = text.match(/[「“][^」”]{1,14}[」”][，。！？]?|[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f][，。、」』！？：；）]*|[^\s\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]+[，。、！？：；）]*\s*|\s+/g) ?? [text];
   const lines = [];
   let line = "";
   for (const token of tokens) {
@@ -30341,8 +30435,9 @@ function drawViz(viz, box, accent) {
       break;
     }
     case "bars": {
-      const rowH = Math.min(150, h / viz.items.length);
-      viz.items.forEach((item, index) => {
+      const items = viz.items.slice(0, Math.max(1, Math.floor(h / 96)));
+      const rowH = Math.min(150, h / items.length);
+      items.forEach((item, index) => {
         const ry = y + index * rowH;
         const label = textUnits(item.label) * 40 > w - 220 ? `${[...item.label].slice(0, 22).join("")}…` : item.label;
         parts.push(`<g class="a" style="--d:${2 + index}">`, text(x, ry + 44, label, `font-size="40" font-weight="700" fill="#fff"`, item.anon), text(x + w, ry + 44, item.value, `font-size="40" text-anchor="end" fill="#fff" fill-opacity="0.85"`), roundedBar(x, ry + 66, w, 22, "#fff", 0.12), roundedBar(x, ry + 66, Math.max(22, w * item.share), 22, item.tool ? TOOL_COLORS[item.tool] : accent), "</g>");

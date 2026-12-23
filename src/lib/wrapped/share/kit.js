@@ -222,8 +222,12 @@ function WrappedKit(qrcode) {
     }
   }
 
-  function label(id, lang) {
-    return STATS[id] ? STATS[id][lang] : "";
+  // Figures that take in the usage estimated for a period whose logs are gone.
+  const ESTIMATED = ["tokens", "mainShare"];
+
+  function label(id, lang, estimated) {
+    if (!STATS[id]) return "";
+    return STATS[id][lang] + (estimated && ESTIMATED.includes(id) ? { zh: "（含估算）", en: " (incl. estimate)", ja: "（推定を含む）" }[lang] : "");
   }
 
   // ---------------------------------------------------------------- data
@@ -267,6 +271,7 @@ function WrappedKit(qrcode) {
       if (projects.length) out.projects = projects;
     }
     if (CODE_LANGS.includes(input.topLang)) out.topLang = input.topLang;
+    if (input.estimated === true && stats.some((s) => ESTIMATED.includes(s.id))) out.estimated = true;
     return out;
   }
 
@@ -287,7 +292,7 @@ function WrappedKit(qrcode) {
     const d = sanitize(input);
     if (!d) return null;
     const packed = [1, d.year, LANGS.indexOf(d.lang), d.template, THEMES.indexOf(d.theme), RATIO_KEYS.indexOf(d.ratio), d.nick, d.title,
-      d.stats.map((s) => [s.id, s.value]), d.phrase ? [d.phrase.text, d.phrase.count] : 0, d.projects || 0, d.qr ? 1 : 0, d.topLang || 0];
+      d.stats.map((s) => [s.id, s.value]), d.phrase ? [d.phrase.text, d.phrase.count] : 0, d.projects || 0, d.qr ? 1 : 0, d.topLang || 0, ...(d.estimated ? [1] : [])];
     return toBase64Url(JSON.stringify(packed));
   }
 
@@ -300,7 +305,7 @@ function WrappedKit(qrcode) {
         v: 1, year: p[1], lang: LANGS[p[2]], template: p[3], theme: THEMES[p[4]], ratio: RATIO_KEYS[p[5]], nick: p[6], title: p[7],
         stats: Array.isArray(p[8]) ? p[8].map((s) => (Array.isArray(s) ? { id: s[0], value: s[1] } : null)) : [],
         phrase: Array.isArray(p[9]) ? { text: p[9][0], count: p[9][1] } : undefined,
-        projects: Array.isArray(p[10]) ? p[10] : undefined, qr: p[11] === 1, topLang: p[12],
+        projects: Array.isArray(p[10]) ? p[10] : undefined, qr: p[11] === 1, topLang: p[12], estimated: p[13] === 1,
       });
     } catch (e) {
       return null;
@@ -328,7 +333,7 @@ function WrappedKit(qrcode) {
     if (d.template === "fun" && d.phrase) {
       lines.push(`${TEMPLATES.fun.phraseLead[L]}${L === "en" ? " " : ""}${quote(d.phrase.text, L)}${L === "en" ? ` (${group(d.phrase.count)} times)` : ` ${group(d.phrase.count)} ${UI[L].times}`}`);
     }
-    for (const s of d.stats) lines.push(`· ${format(s.id, s.value, L)} ${label(s.id, L)}`);
+    for (const s of d.stats) lines.push(`· ${format(s.id, s.value, L)} ${label(s.id, L, d.estimated)}`);
     if (d.topLang) lines.push(`· ${UI[L].lang}: ${d.topLang}`);
     lines.push("", { zh: "在本机生成你自己的（无需注册，不上传编程记录）：", en: "Make yours on your own machine (no sign-up, nothing uploaded):", ja: "自分のPCで作れます（登録不要・履歴はアップロードされません）：" }[L]);
     lines.push(SITE, COMMAND);
@@ -462,7 +467,7 @@ function WrappedKit(qrcode) {
       heroLabel = L === "en" ? `${group(d.phrase.count)} times` : `${group(d.phrase.count)} ${UI[L].times}`;
     } else if (hero) {
       heroValue = format(hero.id, hero.value, L);
-      heroLabel = label(hero.id, L);
+      heroLabel = label(hero.id, L, d.estimated);
     }
     if (heroValue) {
       const size = fit(heroValue, inner, tall ? 230 : square ? 160 : 200);
@@ -504,7 +509,7 @@ function WrappedKit(qrcode) {
         const tx = PAD + (i % cols) * (tileW + tileGap);
         const ty = gridTop + Math.floor(i / cols) * (tileH + tileGap);
         const value = format(stat.id, stat.value, L);
-        const lab = label(stat.id, L);
+        const lab = label(stat.id, L, d.estimated);
         const vSize = fit(value, tileW - 48, Math.min(64, Math.round(tileH * 0.42)));
         const lSize = fit(lab, tileW - 48, 24);
         parts.push(`<rect x="${tx}" y="${ty}" width="${tileW}" height="${tileH}" rx="20" fill="${s.tile}" fill-opacity="${s.tileOp}"/>`);

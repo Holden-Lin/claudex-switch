@@ -117,6 +117,7 @@ export function studioScript(source: ShareSource, lang: UiLang): string {
     phrase: state.phrase && state.template === "fun" && SRC.phrase ? SRC.phrase : undefined,
     projects: state.projects ? SRC.projects : undefined,
     topLang: state.template === "engineer" && SRC.topLang ? SRC.topLang : undefined,
+    estimated: SRC.estimated,
   });
   const chips = (el, items, current, pick) => {
     el.replaceChildren(...items.map(([value, label, star]) => {

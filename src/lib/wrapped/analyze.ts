@@ -1,4 +1,4 @@
-import { TOOLS, type DeviceInfo, type Tool, type Warning, type WrappedData } from "./collect";
+import { TOOLS, type DeviceInfo, type Tool, type UsageEvent, type Warning, type WrappedData } from "./collect";
 import { insightsOf, type Insights } from "./insights";
 
 // Turns collected events into the numbers `wrapped` shows. Pure: no I/O, so
@@ -60,8 +60,8 @@ export interface WrappedReport {
   insights: Insights;
   warnings: Warning[];
   /** Stretches the user worked in Claude Code whose usage is lost: the logs were deleted. */
-  claudeGaps: Array<{ from: string; to: string; prompts: number; /** What it probably used; never part of `tokens`. */ estimate: { low: number; high: number } | null }>;
-  /** The lost periods' estimates together, rounded. */
+  claudeGaps: Array<{ from: string; to: string; prompts: number; /** What it probably used; null when there is too little to go by. */ estimate: { low: number; high: number } | null }>;
+  /** Range of the estimated usage that `tokens`, `projects` and `devices` include (its geometric middle), rounded. */
   claudeEstimate: { low: number; high: number } | null;
   /** The person's own remark on the figures (`--note`), shown on the cover and with the notes. */
   note?: string;
@@ -201,13 +201,10 @@ function estimateGap(gap: { from: string; to: string; prompts: number }, known: 
   return null;
 }
 
-/**
- * Stretches of days with Claude Code prompts but no usage on that machine,
- * in date order, each with what it probably used. Stretches that overlap on
- * two machines are one; those of a few prompts or less than a week are not
- * worth a note.
- */
-export function claudeGapsOf(data: Pick<WrappedData, "prompts" | "usage">): WrappedReport["claudeGaps"] {
+type Gap = WrappedReport["claudeGaps"][number];
+
+/** Each machine's stretches of a week or more with Claude Code prompts but no usage, and what they probably used. */
+function lostPeriods(data: Pick<WrappedData, "prompts" | "usage">): Array<Gap & { device: string }> {
   const machines = new Map<string, Map<string, KnownDay>>();
   const dayOn = (device: string | undefined, at: number) => {
     const days = machines.get(device ?? "") ?? new Map<string, KnownDay>();
@@ -220,12 +217,12 @@ export function claudeGapsOf(data: Pick<WrappedData, "prompts" | "usage">): Wrap
   for (const u of data.usage) if (u.tool === "claude") dayOn(u.device, u.at).tokens += u.tokens;
   for (const p of data.prompts) if (p.tool === "claude") dayOn(p.device, p.at).prompts++;
 
-  const runs: WrappedReport["claudeGaps"] = [];
-  for (const byDay of machines.values()) {
+  const periods: Array<Gap & { device: string }> = [];
+  for (const [device, byDay] of machines) {
     const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
     const known = days.filter((d) => d.tokens > 0 && d.prompts > 0);
-    const lost: WrappedReport["claudeGaps"] = [];
-    let run: WrappedReport["claudeGaps"][number] | null = null;
+    const lost: Gap[] = [];
+    let run: Gap | null = null;
     for (const { day, tokens, prompts } of days) {
       if (tokens > 0) { run = null; continue; }
       if (!run) lost.push(run = { from: day, to: day, prompts: 0, estimate: null });
@@ -233,30 +230,84 @@ export function claudeGapsOf(data: Pick<WrappedData, "prompts" | "usage">): Wrap
       run.prompts += prompts;
     }
     for (const gap of lost) {
+      // A few prompts or a few days are not worth a note.
       if (gap.prompts < 50 || Date.parse(gap.to) - Date.parse(gap.from) < 6 * 86_400_000) continue;
-      runs.push({ ...gap, estimate: estimateGap(gap, known) });
+      periods.push({ ...gap, device, estimate: estimateGap(gap, known) });
     }
   }
-  const gaps: WrappedReport["claudeGaps"] = [];
-  for (const run of runs.sort((a, b) => a.from.localeCompare(b.from))) {
-    const last = gaps.at(-1);
-    if (last && run.from <= last.to) {
-      if (run.to > last.to) last.to = run.to;
-      last.prompts += run.prompts;
-      last.estimate = last.estimate && run.estimate ? { low: last.estimate.low + run.estimate.low, high: last.estimate.high + run.estimate.high } : null;
-    } else gaps.push(run);
+  return periods;
+}
+
+/** The lost periods in date order; those that overlap on two machines are one, unless only one could be estimated. */
+export function claudeGapsOf(data: Pick<WrappedData, "prompts" | "usage">): WrappedReport["claudeGaps"] {
+  const gaps: Gap[] = [];
+  for (const { device: _device, ...run } of lostPeriods(data).sort((a, b) => a.from.localeCompare(b.from))) {
+    const same = gaps.findLast((gap) => run.from <= gap.to && !gap.estimate === !run.estimate);
+    if (!same) { gaps.push(run); continue; }
+    if (run.to > same.to) same.to = run.to;
+    same.prompts += run.prompts;
+    if (same.estimate && run.estimate) same.estimate = { low: same.estimate.low + run.estimate.low, high: same.estimate.high + run.estimate.high };
   }
   return gaps;
 }
 
-/** All lost periods together, to two figures; null when one of them could not be estimated. */
+const DAY_MS = 86_400_000;
+
+/**
+ * The estimated usage as events, one per prompt of a lost period, so it lands
+ * on the prompt's own day, project and machine like recorded usage does. The
+ * figure is the geometric middle of the range. Prompt history does not name
+ * the model; the Claude signatures on that week's commits do (else "unknown").
+ */
+export function estimatedUsage(data: Pick<WrappedData, "prompts" | "usage" | "commits">): UsageEvent[] {
+  const signed = new Map<string, Map<string, number>>();
+  for (const c of data.commits) {
+    if (!c.claudeModel) continue;
+    const models = signed.get(localDay(c.at)) ?? new Map<string, number>();
+    models.set(c.claudeModel, (models.get(c.claudeModel) ?? 0) + 1);
+    signed.set(localDay(c.at), models);
+  }
+  const mixes = new Map<string, Array<[string, number]>>();
+  const mixOn = (day: string): Array<[string, number]> => {
+    const cached = mixes.get(day);
+    if (cached) return cached;
+    const noon = new Date(`${day}T12:00:00`).getTime();
+    let mix: Array<[string, number]> = [["unknown", 1]];
+    for (const reach of [3, 14]) {
+      const counts = new Map<string, number>();
+      for (let d = -reach; d <= reach; d++) for (const [model, n] of signed.get(localDay(noon + d * DAY_MS)) ?? []) counts.set(model, (counts.get(model) ?? 0) + n);
+      const total = [...counts.values()].reduce((a, b) => a + b, 0);
+      if (total) { mix = [...counts].map(([model, n]) => [model, n / total]); break; }
+    }
+    mixes.set(day, mix);
+    return mix;
+  };
+
+  const events: UsageEvent[] = [];
+  const periods = lostPeriods(data).filter((period) => period.estimate);
+  if (!periods.length) return events;
+  for (const p of data.prompts) {
+    if (p.tool !== "claude") continue;
+    const day = localDay(p.at);
+    const period = periods.find((x) => x.device === (p.device ?? "") && day >= x.from && day <= x.to);
+    if (!period) continue;
+    const tokens = Math.sqrt(period.estimate!.low * period.estimate!.high) / period.prompts;
+    for (const [model, part] of mixOn(day)) {
+      events.push({ tool: "claude", at: p.at, tokens: tokens * part, model, session: null, cwd: p.cwd, ...(p.device ? { device: p.device } : {}) });
+    }
+  }
+  return events;
+}
+
+/** The estimates together, to two figures; null when no lost period could be estimated. */
 export function claudeEstimateOf(gaps: WrappedReport["claudeGaps"]): { low: number; high: number } | null {
-  if (!gaps.length || gaps.some((gap) => !gap.estimate)) return null;
+  const known = gaps.flatMap((gap) => gap.estimate ?? []);
+  if (!known.length) return null;
   const round = (n: number, to: (x: number) => number) => {
     const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1);
     return to(n / unit) * unit;
   };
-  const sum = (key: "low" | "high") => gaps.reduce((total, gap) => total + gap.estimate![key], 0);
+  const sum = (key: "low" | "high") => known.reduce((total, e) => total + e[key], 0);
   return { low: round(sum("low"), Math.floor), high: round(sum("high"), Math.ceil) };
 }
 
@@ -309,12 +360,18 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
   const models = new Map<string, { model: string; tool: Tool; tokens: number }>();
   const sessions: Record<Tool, Set<string>> = { claude: new Set(), codex: new Set(), opencode: new Set() };
   const usageDays: Record<Tool, string[]> = { claude: [], codex: [], opencode: [] };
-  for (const event of data.usage) {
+  const recorded = new Map<string, number>();
+  const modelsUsed = new Set<string>();
+  const count = (event: UsageEvent, estimated: boolean) => {
     const day = localDay(event.at);
     tokensByTool[event.tool] += event.tokens;
     tokensByMonth[new Date(event.at).getMonth()]! += event.tokens;
     dayOf(day).tokens += event.tokens;
-    usageDays[event.tool].push(day);
+    if (!estimated) {
+      usageDays[event.tool].push(day);
+      recorded.set(day, (recorded.get(day) ?? 0) + event.tokens);
+      modelsUsed.add(`${event.tool}\0${modelName(event.model)}`);
+    }
     if (event.session) sessions[event.tool].add(event.session);
     const name = modelName(event.model);
     const key = `${event.tool}\0${name}`;
@@ -323,7 +380,10 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     models.set(key, model);
     const projectName = projectOf(event.cwd);
     if (projectName) project(projectName).tokens += event.tokens;
-  }
+  };
+  for (const event of data.usage) count(event, false);
+  const estimates = estimatedUsage(data);
+  for (const event of estimates) count(event, true);
 
   // Prompts.
   const promptsByTool = byTool();
@@ -371,7 +431,8 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     if (!longestStreak || length > longestStreak.days) longestStreak = { days: length, from: runStart!, to: day };
   }
 
-  const tokenPeak = peak(Object.entries(days).map(([d, a]) => [d, a.tokens] as [string, number]));
+  // A record is a recorded one: an estimate spreads a period evenly over its prompts.
+  const tokenPeak = peak([...recorded]);
   const codePeak = peak(Object.entries(days).map(([d, a]) => [d, a.added] as [string, number]));
   const hourPeak = peak(promptsByHour.map((n, h) => [String(h), n] as [string, number]));
 
@@ -390,7 +451,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
       byTool: tokensByTool,
       byMonth: tokensByMonth,
       topModels: [...models.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 8),
-      modelCount: models.size,
+      modelCount: modelsUsed.size,
       peakDay: tokenPeak ? { day: tokenPeak[0], tokens: tokenPeak[1] } : null,
     },
     sessions: {
@@ -426,6 +487,6 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     warnings: data.warnings,
     claudeGaps,
     claudeEstimate: claudeEstimateOf(claudeGaps),
-    ...(devicesOf(data) ?? {}),
+    ...(devicesOf(estimates.length ? { ...data, usage: data.usage.concat(estimates) } : data) ?? {}),
   };
 }

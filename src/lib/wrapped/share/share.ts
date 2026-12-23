@@ -30,6 +30,8 @@ export interface ShareData {
   phrase?: { text: string; count: number };
   projects?: string[];
   topLang?: string;
+  /** The token figures include an estimate; their labels say so. */
+  estimated?: boolean;
 }
 
 export interface Kit {
@@ -72,6 +74,7 @@ export interface ShareSource {
   phrase: { text: string; count: number } | null;
   projects: string[];
   topLang: string | null;
+  estimated: boolean;
   /** Templates the data supports, best first. */
   templates: Array<{ id: TemplateId; score: number }>;
 }
@@ -133,6 +136,7 @@ export function buildShareSource(report: WrappedReport): ShareSource {
     phrase: phrase ? { text: phrase.text, count: phrase.count } : null,
     projects: report.projects.filter((p) => p.name !== "~").map((p) => p.name).slice(0, 3),
     topLang: report.code.topLanguage,
+    estimated: report.claudeEstimate !== null,
     templates,
   };
 }
@@ -172,6 +176,7 @@ export function shareFor(source: ShareSource, template: TemplateId, choices: Sha
     phrase: choices.showPhrase && template === "fun" && source.phrase ? source.phrase : undefined,
     projects: choices.showProjects ? source.projects : undefined,
     topLang: template === "engineer" ? source.topLang ?? undefined : undefined,
+    estimated: source.estimated || undefined,
   });
   if (!data) throw new Error("share data rejected");
   return data;

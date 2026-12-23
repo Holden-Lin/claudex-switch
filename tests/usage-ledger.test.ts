@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { execFileSync } from "child_process";
 import { mkdir, readdir, readFile, rm, utimes, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import { gunzipSync } from "zlib";
+import { claudeModelOf, scanCommittedLines } from "../src/lib/git-lines";
 import { USAGE_LEDGER_DIR } from "../src/lib/paths";
 import { captureUsage, readUsageLedger } from "../src/lib/usage-ledger";
 import { analyzeWrapped, claudeEstimateOf, claudeGapsOf } from "../src/lib/wrapped/analyze";
 import { claudeStatsUsage, collectWrappedData } from "../src/lib/wrapped/collect";
+import { renderCardSvg } from "../src/lib/wrapped/cards";
 import { encodeExport, exportData, mergeData, parseExport } from "../src/lib/wrapped/devices";
+import { buildShareSource, loadKit, shareFor } from "../src/lib/wrapped/share/share";
 import { buildStory, coverageNotes } from "../src/lib/wrapped/story";
 import { assertIsolatedHome, resetTestHome, TEST_HOME } from "./helpers";
 
@@ -196,16 +200,72 @@ describe("usage older than any log", () => {
     expect(claudeGapsOf(join(span(6, 1, 10, 0, "a"), span(7, 1, 10, 5e6, "b")))[0]!.estimate).toBeNull();
   });
 
-  test("shows the estimate beside the total, never in it", async () => {
+  test("counts the estimate in the total, tools, models and projects, and says so", async () => {
     const base = await collectWrappedData(2026);
-    const days = (month: number) => Array.from({ length: 100 }, (_, i) => ({ tool: "claude" as const, at: at(month, 1) + Math.floor(i / 10) * DAY, cwd: null, text: "" }));
-    const usage = Array.from({ length: 10 }, (_, i) => ({ tool: "claude" as const, at: at(11, 1) + i * DAY, tokens: 5e9, model: "m", session: "s", cwd: null }));
-    const report = analyzeWrapped({ ...base, prompts: [...days(10), ...days(11)], usage }, at(12, 20));
-    expect(report.tokens.total).toBe(5e10);
-    expect(report.claudeEstimate!.high).toBeGreaterThan(5e10);
-    expect(buildStory(report, "zh")[0]!.note).toMatch(/估计另有约 \d+–\d+ 亿$/);
-    expect(coverageNotes(report, "zh").join()).toContain("未计入总数");
-    expect(buildStory(report, "en")[0]!.note).toMatch(/an estimated [\d.]+B–[\d.]+B more$/);
-    expect(coverageNotes(report, "en").join()).toContain("not in the total");
+    const days = (month: number, cwd: string) => Array.from({ length: 100 }, (_, i) => ({ tool: "claude" as const, at: at(month, 1) + Math.floor(i / 10) * DAY, cwd, text: "" }));
+    const recorded = Array.from({ length: 10 }, (_, i) => ({ tool: "claude" as const, at: at(11, 1) + i * DAY, tokens: 5e9, model: "claude-new-6", session: "s", cwd: "/new" }));
+    const codex = [{ tool: "codex" as const, at: at(11, 1), tokens: 6e10, model: "gpt", session: "c", cwd: null }];
+    const commit = { hash: "h", contentKey: "k", day: "2026-10-04", hour: 12, at: at(10, 4), added: 1, deleted: 0, files: [], repo: "old", claudeModel: "claude-old-5" };
+    const data = { ...base, prompts: [...days(10, "/old"), ...days(11, "/new")], usage: [...recorded, ...codex], commits: [commit], projectOf: { "/old": "old", "/new": "new" } };
+    const report = analyzeWrapped(data, at(12, 20));
+    const { low, high } = report.claudeEstimate!;
+    const estimate = report.tokens.byTool.claude - 5e10;
+    expect(estimate).toBeGreaterThan(low);
+    expect(estimate).toBeLessThan(high);
+    // It changes who leads: recorded alone, Codex would.
+    expect(report.tokens.byTool.claude).toBeGreaterThan(report.tokens.byTool.codex);
+    expect(buildStory(report, "zh").find((c) => c.id === "tools")!.headline).toContain("Claude Code 扛下了");
+    expect(report.projects.find((p) => p.name === "old")!.tokens).toBeCloseTo(estimate, -3);
+    expect(report.tokens.topModels.find((m) => m.model === "claude-old-5")!.tokens).toBeCloseTo(estimate, -3);
+    expect(report.tokens.byMonth[9]).toBeCloseTo(estimate, -3);
+    // What was recorded stays what it was.
+    expect(report.sessions.total).toBe(2);
+    expect(report.tokens.modelCount).toBe(2);
+    expect(report.tokens.peakDay).toEqual({ day: "2026-11-01", tokens: 6.5e10 });
+
+    expect(buildStory(report, "zh")[0]!.note).toMatch(/含估算约 \d+–\d+ 亿：Claude Code 已清理 10 月 1 日–10 月 10 日的日志/);
+    expect(buildStory(report, "en")[0]!.note).toMatch(/includes an estimated [\d.]+B–[\d.]+B/);
+    expect(coverageNotes(report, "zh").join()).toContain("总数取中间值计入");
+
+    // Rows of a bar card never overlap, however little room the headline and note leave.
+    const cards = buildStory(report, "zh");
+    const tall = { ...cards.find((c) => c.id === "project")!, headlineAnon: undefined, headline: "很长的标题".repeat(8) };
+    if (tall.viz?.kind === "bars") tall.viz = { ...tall.viz, items: Array.from({ length: 5 }, (_, i) => ({ label: `row${i}`, value: "1", share: 1 })) };
+    const rows = [...renderCardSvg(tall, 5, 13, "zh", 2026).matchAll(/y="([\d.]+)"[^>]*>row\d</g)].map((m) => Number(m[1]));
+    expect(rows.length).toBeGreaterThan(1);
+    for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!).toBeGreaterThanOrEqual(96);
+
+    // A card that leaves the machine says so as well, also after a trip through its link.
+    const kit = loadKit();
+    const card = shareFor(buildShareSource(report), "tokens", { lang: "zh" });
+    for (const d of [card, kit.decode(kit.encode(card)!)!]) {
+      expect(kit.render(d)).toContain("token（含估算）");
+      expect(kit.shareText(d)).toContain("token（含估算）");
+    }
+    const plain = analyzeWrapped({ ...data, prompts: days(11, "/new") }, at(12, 20));
+    expect(plain.tokens.total).toBe(1.1e11);
+    expect(kit.render(shareFor(buildShareSource(plain), "tokens", { lang: "zh" }))).not.toContain("估算");
+  });
+
+  test("reads the model from a commit's Claude signature, and exports carry it", async () => {
+    expect(claudeModelOf("Claude Opus 5.5 (1M context) <noreply@anthropic.com>")).toBe("claude-opus-5-5");
+    expect(claudeModelOf("Someone <a@b.c>,Claude Fable 5 <noreply@anthropic.com>")).toBe("claude-fable-5");
+    expect(claudeModelOf("Claude <noreply@anthropic.com>")).toBeUndefined();
+    const repo = join(TEST_HOME, "work", "signed");
+    await mkdir(repo, { recursive: true });
+    const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+    git("init", "-q");
+    git("config", "user.email", "me@example.test");
+    git("config", "user.name", "T");
+    for (const [name, message] of [["a.ts", "plain subject"], ["b.ts", "signed one\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"]] as const) {
+      await writeFile(join(repo, name), "x\n");
+      git("add", ".");
+      git("commit", "-qm", message);
+    }
+    const commits = (await scanCommittedLines(repo, 0))!;
+    expect(commits.map((c) => [c.contentKey.split("\0")[0], c.claudeModel, c.added]).sort()).toEqual([["plain subject", undefined, 1], ["signed one", "claude-opus-5-5", 1]]);
+    const data = { ...await collectWrappedData(2026), commits: commits.map((c) => ({ ...c, repo: "signed" })) };
+    const file = parseExport(encodeExport(exportData(data, { id: "bbbbbbbb", label: "b", kind: "Mac" })));
+    expect(mergeData({ ...data, commits: [] }, { id: "aaaaaaaa", label: "a", kind: "Mac" }, [file]).data.commits.map((c) => c.claudeModel).sort()).toEqual(["claude-opus-5-5", undefined]);
   });
 });
