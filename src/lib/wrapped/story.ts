@@ -487,7 +487,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
       headline: p.top.length
         ? zh ? `你今年说得最多的是「${p.top[0]!.text}」` : `Your phrase of the year: “${p.top[0]!.text}”`
         : zh ? `你和 AI 说的 ${pct(topLang!.share)}% 是${topLang!.label}` : `${pct(topLang!.share)}% of your prompts were in ${topLang!.label}`,
-      viz: { kind: "phrases", top: p.top.map((t) => ({ text: t.text, count: zh ? `${t.count} 次` : `×${t.count}` })), languages },
+      viz: { kind: "phrases", top: p.top.map((t) => ({ text: zh ? `「${t.text}」` : `“${t.text}”`, count: zh ? `${t.count} 次` : `×${t.count}` })), languages },
       body: [zh ? `一条提问的中位长度：${p.lengthMedian} 个字` : `Median prompt: ${p.lengthMedian} characters`],
       note: aiNote,
     });
@@ -530,7 +530,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
         { value: String(report.activeDays), label: zh ? "个活跃日" : "active days" },
         ...(i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个会话同时在跑" : "sessions at once" }] : []),
         ...(i.autonomy ? [{ value: String(i.autonomy.stepsMedian), label: zh ? "步 / 每次提问" : "steps per prompt" }] : []),
-        ...(p.top[0] ? [{ value: `「${p.top[0].text}」`, label: zh ? "年度口头禅" : "phrase of the year" }] : []),
+        ...(p.top[0] ? [{ value: zh ? `「${p.top[0].text}」` : `“${p.top[0].text}”`, label: zh ? "年度口头禅" : "phrase of the year" }] : []),
       ].slice(0, 4),
     },
     body: [],

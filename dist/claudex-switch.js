@@ -23757,7 +23757,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.44.1",
+  version: "1.44.2",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -26851,7 +26851,7 @@ ${report.note}` : totalsNote
     const topLang = [...languages].sort((a, b) => b.share - a.share)[0];
     push("phrases", {
       headline: p.top.length ? zh ? `你今年说得最多的是「${p.top[0].text}」` : `Your phrase of the year: “${p.top[0].text}”` : zh ? `你和 AI 说的 ${pct(topLang.share)}% 是${topLang.label}` : `${pct(topLang.share)}% of your prompts were in ${topLang.label}`,
-      viz: { kind: "phrases", top: p.top.map((t) => ({ text: t.text, count: zh ? `${t.count} 次` : `×${t.count}` })), languages },
+      viz: { kind: "phrases", top: p.top.map((t) => ({ text: zh ? `「${t.text}」` : `“${t.text}”`, count: zh ? `${t.count} 次` : `×${t.count}` })), languages },
       body: [zh ? `一条提问的中位长度：${p.lengthMedian} 个字` : `Median prompt: ${p.lengthMedian} characters`],
       note: aiNote
     });
@@ -26897,7 +26897,7 @@ ${report.note}` : totalsNote
         { value: String(report.activeDays), label: zh ? "个活跃日" : "active days" },
         ...i.concurrency && i.concurrency.peakSessions >= 3 ? [{ value: String(i.concurrency.peakSessions), label: zh ? "个会话同时在跑" : "sessions at once" }] : [],
         ...i.autonomy ? [{ value: String(i.autonomy.stepsMedian), label: zh ? "步 / 每次提问" : "steps per prompt" }] : [],
-        ...p.top[0] ? [{ value: `「${p.top[0].text}」`, label: zh ? "年度口头禅" : "phrase of the year" }] : []
+        ...p.top[0] ? [{ value: zh ? `「${p.top[0].text}」` : `“${p.top[0].text}”`, label: zh ? "年度口头禅" : "phrase of the year" }] : []
       ].slice(0, 4)
     },
     body: [],
@@ -27134,6 +27134,11 @@ function WrappedKit(qrcode) {
 
   // ---------------------------------------------------------------- numbers
 
+  /** The person's own words, never translated, in the card language's quotation marks. */
+  function quote(text, lang) {
+    return lang === "en" ? \`“\${text}”\` : \`「\${text}」\`;
+  }
+
   function group(n) {
     return String(Math.round(n)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ",");
   }
@@ -27292,7 +27297,7 @@ function WrappedKit(qrcode) {
     const head = { zh: \`我的 \${d.year} AI 编程年度名片：\${cardTitle(d)}\`, en: \`My \${d.year} AI coding Wrapped: \${cardTitle(d)}\`, ja: \`私の \${d.year} AIコーディング年間カード：\${cardTitle(d)}\` }[L];
     lines.push(head, "");
     if (d.template === "fun" && d.phrase) {
-      lines.push(\`\${TEMPLATES.fun.phraseLead[L]}「\${d.phrase.text}」\${L === "en" ? \` (\${group(d.phrase.count)} times)\` : \` \${group(d.phrase.count)} \${UI[L].times}\`}\`);
+      lines.push(\`\${TEMPLATES.fun.phraseLead[L]}\${L === "en" ? " " : ""}\${quote(d.phrase.text, L)}\${L === "en" ? \` (\${group(d.phrase.count)} times)\` : \` \${group(d.phrase.count)} \${UI[L].times}\`}\`);
     }
     for (const s of d.stats) lines.push(\`· \${format(s.id, s.value, L)} \${label(s.id, L)}\`);
     if (d.topLang) lines.push(\`· \${UI[L].lang}: \${d.topLang}\`);
@@ -27424,7 +27429,7 @@ function WrappedKit(qrcode) {
     let heroValue = "";
     let heroLabel = "";
     if (usePhrase) {
-      heroValue = \`「\${d.phrase.text}」\`;
+      heroValue = quote(d.phrase.text, L);
       heroLabel = L === "en" ? \`\${group(d.phrase.count)} times\` : \`\${group(d.phrase.count)} \${UI[L].times}\`;
     } else if (hero) {
       heroValue = format(hero.id, hero.value, L);
@@ -30321,7 +30326,7 @@ function drawViz(viz, box, accent) {
       }
       top.forEach((item, index) => {
         const size = index === 0 ? 76 : 44;
-        parts.push(`<g class="a" style="--d:${2 + index}">`, text(x, cy + size, `「${item.text}」`, `font-size="${size}" font-weight="800" fill="${index === 0 ? accent : "#fff"}"`), text(x + w, cy + size, item.count, `font-size="${Math.min(size, 48)}" text-anchor="end" fill="#fff" fill-opacity="0.7"`), "</g>");
+        parts.push(`<g class="a" style="--d:${2 + index}">`, text(x, cy + size, item.text, `font-size="${size}" font-weight="800" fill="${index === 0 ? accent : "#fff"}"`), text(x + w, cy + size, item.count, `font-size="${Math.min(size, 48)}" text-anchor="end" fill="#fff" fill-opacity="0.7"`), "</g>");
         cy += size + 34;
       });
       if (viz.languages.length) {

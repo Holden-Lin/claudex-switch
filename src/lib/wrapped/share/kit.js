@@ -163,6 +163,11 @@ function WrappedKit(qrcode) {
 
   // ---------------------------------------------------------------- numbers
 
+  /** The person's own words, never translated, in the card language's quotation marks. */
+  function quote(text, lang) {
+    return lang === "en" ? `“${text}”` : `「${text}」`;
+  }
+
   function group(n) {
     return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   }
@@ -321,7 +326,7 @@ function WrappedKit(qrcode) {
     const head = { zh: `我的 ${d.year} AI 编程年度名片：${cardTitle(d)}`, en: `My ${d.year} AI coding Wrapped: ${cardTitle(d)}`, ja: `私の ${d.year} AIコーディング年間カード：${cardTitle(d)}` }[L];
     lines.push(head, "");
     if (d.template === "fun" && d.phrase) {
-      lines.push(`${TEMPLATES.fun.phraseLead[L]}「${d.phrase.text}」${L === "en" ? ` (${group(d.phrase.count)} times)` : ` ${group(d.phrase.count)} ${UI[L].times}`}`);
+      lines.push(`${TEMPLATES.fun.phraseLead[L]}${L === "en" ? " " : ""}${quote(d.phrase.text, L)}${L === "en" ? ` (${group(d.phrase.count)} times)` : ` ${group(d.phrase.count)} ${UI[L].times}`}`);
     }
     for (const s of d.stats) lines.push(`· ${format(s.id, s.value, L)} ${label(s.id, L)}`);
     if (d.topLang) lines.push(`· ${UI[L].lang}: ${d.topLang}`);
@@ -453,7 +458,7 @@ function WrappedKit(qrcode) {
     let heroValue = "";
     let heroLabel = "";
     if (usePhrase) {
-      heroValue = `「${d.phrase.text}」`;
+      heroValue = quote(d.phrase.text, L);
       heroLabel = L === "en" ? `${group(d.phrase.count)} times` : `${group(d.phrase.count)} ${UI[L].times}`;
     } else if (hero) {
       heroValue = format(hero.id, hero.value, L);

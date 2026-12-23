@@ -34,10 +34,10 @@ Do not upload raw logs, code, keys or the full private report. Only send the car
 const SAMPLE_BASE = { v: 1 as const, year: 2026, theme: "classic" as const, ratio: "4:5" as const, nick: "", title: "", qr: false };
 
 /** Made-up cards for the landing page, never a real person's year. */
-export const SAMPLE_CARDS: Array<Omit<ShareData, "lang">> = [
+export const SAMPLE_CARDS: Array<Omit<ShareData, "lang" | "phrase"> & { phrase?: { text: Record<ShareData["lang"], string>; count: number } }> = [
   { ...SAMPLE_BASE, template: "conductor", theme: "festive", stats: [{ id: "peakAgents", value: 12 }, { id: "steps", value: 14 }, { id: "longestRun", value: 11_520_000 }, { id: "sessions", value: 1_284 }] },
   { ...SAMPLE_BASE, template: "tokens", stats: [{ id: "tokens", value: 18_600_000_000 }, { id: "models", value: 14 }, { id: "tools", value: 3 }, { id: "days", value: 287 }] },
-  { ...SAMPLE_BASE, template: "fun", theme: "mono", phrase: { text: "继续", count: 1_284 }, stats: [{ id: "peakHour", value: 23 }, { id: "lateNight", value: 0.27 }, { id: "prompts", value: 6_420 }, { id: "streak", value: 41 }] },
+  { ...SAMPLE_BASE, template: "fun", theme: "mono", phrase: { text: { zh: "继续", en: "continue", ja: "続けて" }, count: 1_284 }, stats: [{ id: "peakHour", value: 23 }, { id: "lateNight", value: 0.27 }, { id: "prompts", value: 6_420 }, { id: "streak", value: 41 }] },
   { ...SAMPLE_BASE, template: "solo", stats: [{ id: "projects", value: 47 }, { id: "commits", value: 3_842 }, { id: "days", value: 287 }, { id: "newProjects", value: 11 }] },
   { ...SAMPLE_BASE, template: "cluster", stats: [{ id: "devices", value: 4 }, { id: "peakDevices", value: 3 }, { id: "peakAgents", value: 17 }, { id: "mainShare", value: 0.74 }] },
 ];
@@ -286,7 +286,7 @@ ${KIT_SCRIPT}
     $("mailSelf").href = "mailto:?subject=" + encodeURIComponent("Claudex Switch Wrapped") + "&body=" + encodeURIComponent(body);
     $("strip").replaceChildren(...SAMPLES.map((s) => {
       const f = document.createElement("figure");
-      f.innerHTML = K.render(Object.assign({}, s, { lang }));
+      f.innerHTML = K.render(Object.assign({}, s, { lang }, s.phrase ? { phrase: { text: s.phrase.text[lang], count: s.phrase.count } } : {}));
       return f;
     }));
     chips($("langs"), [["zh", "中文"], ["en", "EN"], ["ja", "日本語"]], lang, (l) => { lang = l; if (card) card.lang = l; fill(); if (card) showCard(); });

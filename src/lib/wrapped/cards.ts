@@ -188,7 +188,7 @@ function drawViz(viz: Viz, box: Box, accent: string): string {
       top.forEach((item, index) => {
         const size = index === 0 ? 76 : 44;
         parts.push(`<g class="a" style="--d:${2 + index}">`,
-          text(x, cy + size, `「${item.text}」`, `font-size="${size}" font-weight="800" fill="${index === 0 ? accent : "#fff"}"`),
+          text(x, cy + size, item.text, `font-size="${size}" font-weight="800" fill="${index === 0 ? accent : "#fff"}"`),
           text(x + w, cy + size, item.count, `font-size="${Math.min(size, 48)}" text-anchor="end" fill="#fff" fill-opacity="0.7"`),
           "</g>");
         cy += size + 34;

@@ -367,7 +367,14 @@ describe("public page", () => {
     expect(html.replace(/<script>[\s\S]*?<\/script>/g, "")).not.toMatch(/(src|href)="https?:\/\/(?!github\.com\/Holden-Lin\/claudex-switch)/);
     expect(html).toContain("npx @claudex-switch/wrapped");
     for (const lang of ["zh", "en", "ja"] as const) expect(AGENT_PROMPTS[lang]).toContain("npx -y @claudex-switch/wrapped --png");
-    for (const sample of SAMPLE_CARDS) expect(kit.sanitize({ ...sample, lang: "zh" })).not.toBeNull();
+    for (const sample of SAMPLE_CARDS) {
+      for (const lang of ["zh", "en", "ja"] as const) {
+        const card = { ...sample, lang, phrase: sample.phrase ? { ...sample.phrase, text: sample.phrase.text[lang] } : undefined };
+        expect(kit.sanitize(card)).not.toBeNull();
+        // An English visitor sees no Chinese or Japanese on a sample, quotation marks included.
+        if (lang === "en") expect(kit.render(card).replace(/font-family=(["']).*?\1/g, "") + kit.shareText(card)).not.toMatch(/[\u3000-\u30ff\u4e00-\u9fff]/);
+      }
+    }
   });
 });
 
