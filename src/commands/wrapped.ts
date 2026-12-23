@@ -33,6 +33,8 @@ export interface WrappedOptions {
   theme: Theme;
   ratio: Ratio;
   nick: string;
+  /** The person's own remark on the figures, for the report only: never on a share card. */
+  note?: string;
   qr: boolean;
   showProjects: boolean;
   showPhrase: boolean;
@@ -89,6 +91,7 @@ export function parseWrappedArgs(args: string[], now = new Date(), lang: Lang = 
     else if (arg === "--theme") options.theme = oneOf(["classic", "mono", "festive"] as const);
     else if (arg === "--ratio") options.ratio = oneOf(["1:1", "4:5", "9:16"] as const);
     else if (arg === "--nick") options.nick = value();
+    else if (arg === "--note") options.note = value().replace(/\s+/g, " ").trim().slice(0, 160);
     else if (arg === "--qr") options.qr = true;
     else if (arg === "--show-projects") options.showProjects = true;
     else if (arg === "--show-phrase") options.showPhrase = true;
@@ -211,7 +214,7 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
       say(`  ${chalk.yellow("!")} ${s.device.kind} · ${s.device.label}: ${why}`);
     }
   }
-  const report = analyzeWrapped(data);
+  const report = { ...analyzeWrapped(data), ...(options.note ? { note: options.note } : {}) };
 
   if (options.json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

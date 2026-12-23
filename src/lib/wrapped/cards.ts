@@ -318,7 +318,9 @@ function drawCard(card: Card, index: number, total: number, lang: Lang, year: nu
   y += lineCount * lineH;
 
   // Bottom up: footer, data note, body, and the figure fills what is left.
-  const note = card.note ? wrapText(card.note, (W - 2 * PAD) / 24).slice(0, 2) : [];
+  // The cover has room for a remark of the person's own below the data note.
+  const note = (card.note ?? "").split("\n").filter(Boolean)
+    .flatMap((part) => wrapText(part, (W - 2 * PAD) / 24)).slice(0, card.id === "cover" ? 5 : 3);
   const noteLast = FOOTER_TOP - 28;
   note.forEach((line, i) => parts.push(text(PAD, noteLast - (note.length - 1 - i) * 32, line, `font-size="24" fill="#fff" fill-opacity="0.55"`)));
   const noteTop = note.length ? noteLast - (note.length - 1) * 32 - 24 : FOOTER_TOP;

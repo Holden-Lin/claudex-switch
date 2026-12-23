@@ -29,6 +29,7 @@ if (args.includes("--help") || args.includes("-h")) {
     --all                Also save every story card
     --template <id>      tokens, conductor, solo, engineer, growth, efficiency, fun, cluster, starter
     --theme <t>          classic, mono, festive        --ratio 1:1|4:5|9:16
+    --note <text>        Your own remark on the figures, on the cover and in the notes
     --nick <name>        Name on the card              --qr  Add a "make yours" QR code
     --show-projects      Allow project names on cards  --show-phrase  Allow your catchphrase
     --private            Never project names or phrases (the default)

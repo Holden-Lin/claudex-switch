@@ -57,6 +57,7 @@ Lines are counted on local and remote branches, once per change. A rebased or ch
 --theme <t>          classic, mono, festive
 --ratio <r>          1:1, 4:5, 9:16
 --nick <name>        Name on the card
+--note <text>        Your own remark on the figures, on the report's cover and in its notes
 --qr                 Add a "make yours" QR code (it links the public page, not your card)
 --show-projects      Allow project names on cards
 --show-phrase        Allow your catchphrase on cards

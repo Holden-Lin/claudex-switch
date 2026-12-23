@@ -120,6 +120,12 @@ export function multiNote(report: WrappedReport, lang: Lang): string {
     : `Merged from ${devices.length} machines${removed ? `; ${d.sessions} duplicate sessions and ${d.commits} duplicate commits left out` : ""}`;
 }
 
+/** The periods whose Claude Code usage is lost; the longest three when there are more. */
+function gapSpans(report: WrappedReport, lang: Lang): string {
+  return [...report.claudeGaps].sort((a, b) => b.prompts - a.prompts).slice(0, 3).sort((a, b) => a.from.localeCompare(b.from))
+    .map((gap) => `${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}`).join(lang === "zh" ? "、" : ", ");
+}
+
 export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
   const notes: string[] = [];
   const merged = multiNote(report, lang);
@@ -131,13 +137,14 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
       }
     }
   }
+  if (report.note) notes.push(report.note);
   const late = (from: string | null) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
-  const gap = report.claudeGap;
-  if (gap) {
+  if (report.claudeGaps.length) {
+    const lost = report.claudeGaps.reduce((sum, gap) => sum + gap.prompts, 0);
     notes.push(lang === "zh"
-      ? `Claude Code 已自动清理 ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}的会话日志，这段时间的 ${gap.prompts} 次提问没有 token 记录，实际用量更高。`
-      : `Claude Code has deleted its logs for ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}: ${gap.prompts} prompts from then have no token record, so real usage is higher.`);
+      ? `Claude Code 已自动清理 ${gapSpans(report, lang)}的会话日志，这些时段的 ${lost} 次提问没有 token 记录，实际用量更高。`
+      : `Claude Code has deleted its logs for ${gapSpans(report, lang)}: ${lost} prompts from then have no token record, so real usage is higher.`);
   } else if (late(claude)) {
     notes.push(lang === "zh"
       ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude!, lang)}算起。`
@@ -262,10 +269,10 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const n = (v: number) => fmtNum(v, lang);
   const i = report.insights;
   const ai = aiSpan(report);
-  const gap = report.claudeGap;
+  const gap = report.claudeGaps.length > 0;
   const gapNote = !gap ? "" : zh
-    ? `，缺 Claude Code ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}的用量，实际更高`
-    : `; Claude Code usage for ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)} is missing, so the real total is higher`;
+    ? `，缺 Claude Code ${gapSpans(report, lang)}的用量，实际更高`
+    : `; Claude Code usage for ${gapSpans(report, lang)} is missing, so the real total is higher`;
   const aiNote = ai
     ? report.devices && report.devices.length >= 2
       ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`
@@ -276,7 +283,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const gitNote = report.coverage.git.from
     ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to!, lang)}`
     : "";
-  // Two lines fit on a card: a gap in the token total matters more than the span of git.
+  // Three lines fit on a card: a gap in the token total matters more than the span of git.
   const totalsNote = gap ? tokenNote : [gitNote, aiNote].filter(Boolean).join(" · ");
   const cards: Card[] = [];
   const push = (id: keyof typeof PALETTE, card: Omit<Card, "id" | "colors" | "accent" | "kicker">) =>
@@ -297,7 +304,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
       ].slice(0, 4),
     },
     body: [],
-    note: totalsNote,
+    note: report.note ? `${gap ? tokenNote : aiNote}\n${report.note}` : totalsNote,
   });
 
   // Burst or biggest month.

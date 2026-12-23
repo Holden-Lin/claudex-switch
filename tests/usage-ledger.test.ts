@@ -4,7 +4,7 @@ import { dirname, join } from "path";
 import { gunzipSync } from "zlib";
 import { USAGE_LEDGER_DIR } from "../src/lib/paths";
 import { captureUsage, readUsageLedger } from "../src/lib/usage-ledger";
-import { analyzeWrapped, claudeGapOf } from "../src/lib/wrapped/analyze";
+import { analyzeWrapped, claudeGapsOf } from "../src/lib/wrapped/analyze";
 import { claudeStatsUsage, collectWrappedData } from "../src/lib/wrapped/collect";
 import { encodeExport, exportData, mergeData, parseExport } from "../src/lib/wrapped/devices";
 import { buildStory, coverageNotes } from "../src/lib/wrapped/story";
@@ -139,13 +139,28 @@ describe("usage older than any log", () => {
     const prompts = Array.from({ length: 60 }, (_, i) => ({ tool: "claude" as const, at: at(7, 3) + i * DAY, cwd: null, text: "" }));
     const usage = [{ tool: "claude" as const, at: at(8, 20), tokens: 5e9, model: "m", session: "s", cwd: null }];
     // 48 prompts before the logs begin, 11 after: too few to mention.
-    expect(claudeGapOf({ prompts, usage })).toBeNull();
+    expect(claudeGapsOf({ prompts, usage })).toEqual([]);
     const lost = prompts.filter((p) => p.at < at(8, 20)).concat(prompts.slice(0, 10));
-    expect(claudeGapOf({ prompts: lost, usage })).toEqual({ from: "2026-07-03", to: "2026-08-19", prompts: 58 });
+    expect(claudeGapsOf({ prompts: lost, usage })).toEqual([{ from: "2026-07-03", to: "2026-08-19", prompts: 58 }]);
     const gapReport = analyzeWrapped({ ...await collectWrappedData(2026), prompts: lost, usage }, at(12, 20));
     expect(coverageNotes(gapReport, "zh").join()).toContain("58 次提问没有 token 记录");
     const cards = buildStory(gapReport, "zh");
     for (const id of ["cover", "tools"]) expect(cards.find((c) => c.id === id)!.note).toContain("缺 Claude Code 7 月 3 日");
     expect(buildStory(gapReport, "en")[0]!.note).toContain("the real total is higher");
+    // The person's own remark joins the cover and the notes.
+    const remarked = { ...gapReport, note: "MY-REMARK" };
+    expect(buildStory(remarked, "zh")[0]!.note).toEndWith("\nMY-REMARK");
+    expect(coverageNotes(remarked, "zh")).toContain("MY-REMARK");
+  });
+
+  test("lists every lost period, one for machines that overlap", () => {
+    const run = (month: number, day: number, days: number, device: string) =>
+      Array.from({ length: days * 10 }, (_, i) => ({ tool: "claude" as const, at: at(month, day) + Math.floor(i / 10) * DAY, cwd: null, text: "", device }));
+    const used = (month: number, day: number, device: string) => ({ tool: "claude" as const, at: at(month, day), tokens: 1, model: "m", session: "s", cwd: null, device });
+    const prompts = [...run(2, 1, 10, "a"), ...run(6, 1, 1, "a"), ...run(6, 10, 6, "a"), ...run(6, 16, 1, "a"), ...run(7, 1, 10, "a"), ...run(7, 5, 10, "b")];
+    expect(claudeGapsOf({ prompts, usage: [used(6, 1, "a"), used(6, 16, "a")] })).toEqual([
+      { from: "2026-02-01", to: "2026-02-10", prompts: 100 },
+      { from: "2026-07-01", to: "2026-07-14", prompts: 200 },
+    ]);
   });
 });

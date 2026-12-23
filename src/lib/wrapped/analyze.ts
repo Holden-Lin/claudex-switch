@@ -59,8 +59,10 @@ export interface WrappedReport {
   longestStreak: { days: number; from: string; to: string } | null;
   insights: Insights;
   warnings: Warning[];
-  /** The longest stretch the user worked in Claude Code whose usage is lost: its logs were deleted. */
-  claudeGap: { from: string; to: string; prompts: number } | null;
+  /** Stretches the user worked in Claude Code whose usage is lost: the logs were deleted. */
+  claudeGaps: Array<{ from: string; to: string; prompts: number }>;
+  /** The person's own remark on the figures (`--note`), shown on the cover and with the notes. */
+  note?: string;
   /** Present when several machines were merged: busiest (by tokens) first. */
   devices?: DeviceStat[];
   multi?: MultiDevice;
@@ -150,8 +152,12 @@ function coverageOf(days: Iterable<string>): Coverage {
   return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
 }
 
-/** Days with Claude Code prompts but no usage, as the longest unbroken run on one machine; short ones are not worth a note. */
-export function claudeGapOf(data: Pick<WrappedData, "prompts" | "usage">): WrappedReport["claudeGap"] {
+/**
+ * Stretches of days with Claude Code prompts but no usage on that machine,
+ * in date order. Stretches that overlap on two machines are one; those of a
+ * few prompts or less than a week are not worth a note.
+ */
+export function claudeGapsOf(data: Pick<WrappedData, "prompts" | "usage">): WrappedReport["claudeGaps"] {
   const used = new Set<string>();
   for (const u of data.usage) if (u.tool === "claude") used.add(`${u.device ?? ""}\0${localDay(u.at)}`);
   const machines = new Map<string, Map<string, number>>();
@@ -162,9 +168,9 @@ export function claudeGapOf(data: Pick<WrappedData, "prompts" | "usage">): Wrapp
     const day = localDay(p.at);
     days.set(day, (days.get(day) ?? 0) + 1);
   }
-  const runs: Array<NonNullable<WrappedReport["claudeGap"]>> = [];
+  const runs: WrappedReport["claudeGaps"] = [];
   for (const [device, days] of machines) {
-    let run: WrappedReport["claudeGap"] = null;
+    let run: WrappedReport["claudeGaps"][number] | null = null;
     for (const day of [...days.keys()].sort()) {
       if (used.has(`${device}\0${day}`)) { run = null; continue; }
       if (!run) runs.push(run = { from: day, to: day, prompts: 0 });
@@ -172,7 +178,15 @@ export function claudeGapOf(data: Pick<WrappedData, "prompts" | "usage">): Wrapp
       run.prompts += days.get(day)!;
     }
   }
-  return runs.filter((r) => r.prompts >= 50).sort((a, b) => b.prompts - a.prompts)[0] ?? null;
+  const gaps: WrappedReport["claudeGaps"] = [];
+  for (const run of runs.filter((r) => r.prompts >= 50 && Date.parse(r.to) - Date.parse(r.from) >= 6 * 86_400_000).sort((a, b) => a.from.localeCompare(b.from))) {
+    const last = gaps.at(-1);
+    if (last && run.from <= last.to) {
+      if (run.to > last.to) last.to = run.to;
+      last.prompts += run.prompts;
+    } else gaps.push(run);
+  }
+  return gaps;
 }
 
 function peak<T extends string>(entries: Array<[T, number]>): [T, number] | null {
@@ -337,7 +351,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     longestStreak,
     insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
     warnings: data.warnings,
-    claudeGap: claudeGapOf(data),
+    claudeGaps: claudeGapsOf(data),
     ...(devicesOf(data) ?? {}),
   };
 }

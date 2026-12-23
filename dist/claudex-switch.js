@@ -6200,7 +6200,7 @@ function coverageOf(days) {
   const sorted = [...new Set(days)].sort();
   return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
 }
-function claudeGapOf(data) {
+function claudeGapsOf(data) {
   const used = new Set;
   for (const u of data.usage)
     if (u.tool === "claude")
@@ -6228,7 +6228,17 @@ function claudeGapOf(data) {
       run.prompts += days.get(day);
     }
   }
-  return runs.filter((r) => r.prompts >= 50).sort((a, b) => b.prompts - a.prompts)[0] ?? null;
+  const gaps = [];
+  for (const run of runs.filter((r) => r.prompts >= 50 && Date.parse(r.to) - Date.parse(r.from) >= 6 * 86400000).sort((a, b) => a.from.localeCompare(b.from))) {
+    const last = gaps.at(-1);
+    if (last && run.from <= last.to) {
+      if (run.to > last.to)
+        last.to = run.to;
+      last.prompts += run.prompts;
+    } else
+      gaps.push(run);
+  }
+  return gaps;
 }
 function peak(entries) {
   let best = null;
@@ -6375,7 +6385,7 @@ function analyzeWrapped(data, now = Date.now()) {
     longestStreak,
     insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
     warnings: data.warnings,
-    claudeGap: claudeGapOf(data),
+    claudeGaps: claudeGapsOf(data),
     ...devicesOf(data) ?? {}
   };
 }
@@ -23747,7 +23757,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.44.0",
+  version: "1.44.1",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -26556,6 +26566,9 @@ function multiNote(report, lang) {
   const removed = d.sessions + d.commits + d.prompts > 0;
   return lang === "zh" ? `已合并 ${devices.length} 台设备的数据${removed ? `，排除了重复的 ${d.sessions} 个会话、${d.commits} 次提交` : ""}` : `Merged from ${devices.length} machines${removed ? `; ${d.sessions} duplicate sessions and ${d.commits} duplicate commits left out` : ""}`;
 }
+function gapSpans(report, lang) {
+  return [...report.claudeGaps].sort((a, b) => b.prompts - a.prompts).slice(0, 3).sort((a, b) => a.from.localeCompare(b.from)).map((gap) => `${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}`).join(lang === "zh" ? "、" : ", ");
+}
 function coverageNotes(report, lang) {
   const notes = [];
   const merged = multiNote(report, lang);
@@ -26567,11 +26580,13 @@ function coverageNotes(report, lang) {
       }
     }
   }
+  if (report.note)
+    notes.push(report.note);
   const late = (from) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
-  const gap = report.claudeGap;
-  if (gap) {
-    notes.push(lang === "zh" ? `Claude Code 已自动清理 ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}的会话日志，这段时间的 ${gap.prompts} 次提问没有 token 记录，实际用量更高。` : `Claude Code has deleted its logs for ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}: ${gap.prompts} prompts from then have no token record, so real usage is higher.`);
+  if (report.claudeGaps.length) {
+    const lost = report.claudeGaps.reduce((sum, gap) => sum + gap.prompts, 0);
+    notes.push(lang === "zh" ? `Claude Code 已自动清理 ${gapSpans(report, lang)}的会话日志，这些时段的 ${lost} 次提问没有 token 记录，实际用量更高。` : `Claude Code has deleted its logs for ${gapSpans(report, lang)}: ${lost} prompts from then have no token record, so real usage is higher.`);
   } else if (late(claude)) {
     notes.push(lang === "zh" ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude, lang)}算起。` : `Claude Code keeps 30 days of session logs by default, so its usage starts ${fmtDay(claude, lang)}.`);
   }
@@ -26679,8 +26694,8 @@ function buildStory(report, lang) {
   const n = (v) => fmtNum(v, lang);
   const i = report.insights;
   const ai = aiSpan(report);
-  const gap = report.claudeGap;
-  const gapNote = !gap ? "" : zh ? `，缺 Claude Code ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}的用量，实际更高` : `; Claude Code usage for ${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)} is missing, so the real total is higher`;
+  const gap = report.claudeGaps.length > 0;
+  const gapNote = !gap ? "" : zh ? `，缺 Claude Code ${gapSpans(report, lang)}的用量，实际更高` : `; Claude Code usage for ${gapSpans(report, lang)} is missing, so the real total is higher`;
   const aiNote = ai ? report.devices && report.devices.length >= 2 ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : "";
   const tokenNote = aiNote + gapNote;
   const gitNote = report.coverage.git.from ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : "";
@@ -26701,7 +26716,8 @@ function buildStory(report, lang) {
       ].slice(0, 4)
     },
     body: [],
-    note: totalsNote
+    note: report.note ? `${gap ? tokenNote : aiNote}
+${report.note}` : totalsNote
   });
   if (code.added > 0) {
     const byMonth = code.byMonth.map((m) => m.added);
@@ -30404,7 +30420,8 @@ function drawCard(card, index, total, lang, year) {
   } else
     parts.push(drawHeadline(card.headline, y));
   y += lineCount * lineH;
-  const note = card.note ? wrapText(card.note, (W - 2 * PAD) / 24).slice(0, 2) : [];
+  const note = (card.note ?? "").split(`
+`).filter(Boolean).flatMap((part) => wrapText(part, (W - 2 * PAD) / 24)).slice(0, card.id === "cover" ? 5 : 3);
   const noteLast = FOOTER_TOP - 28;
   note.forEach((line, i) => parts.push(text(PAD, noteLast - (note.length - 1 - i) * 32, line, `font-size="24" fill="#fff" fill-opacity="0.55"`)));
   const noteTop = note.length ? noteLast - (note.length - 1) * 32 - 24 : FOOTER_TOP;
@@ -30908,6 +30925,8 @@ function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
       options.ratio = oneOf(["1:1", "4:5", "9:16"]);
     else if (arg === "--nick")
       options.nick = value();
+    else if (arg === "--note")
+      options.note = value().replace(/\s+/g, " ").trim().slice(0, 160);
     else if (arg === "--qr")
       options.qr = true;
     else if (arg === "--show-projects")
@@ -31031,7 +31050,7 @@ async function wrapped(args = [], entry = "installed") {
       say(`  ${source_default.yellow("!")} ${s.device.kind} · ${s.device.label}: ${why}`);
     }
   }
-  const report = analyzeWrapped(data);
+  const report = { ...analyzeWrapped(data), ...options.note ? { note: options.note } : {} };
   if (options.json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}
 `);
