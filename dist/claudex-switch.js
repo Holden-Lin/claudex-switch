@@ -4431,7 +4431,7 @@ var init_git_lines = __esm(() => {
 
 // src/lib/wrapped/collect.ts
 import { readdir as readdir14, readFile as readFile19, realpath as realpath5, stat as stat13 } from "fs/promises";
-import { basename as basename6, join as join31 } from "path";
+import { basename as basename7, join as join31 } from "path";
 function yearRange(year) {
   return {
     since: new Date(year, 0, 1).getTime(),
@@ -4470,7 +4470,7 @@ async function collectWrappedData(year, options = {}) {
   await Promise.all([...sink.dirs].map(async (dir) => {
     if (!(await stat13(dir).catch(() => null))?.isDirectory())
       return;
-    projectOf[dir] = dir === homeDir() ? "~" : basename6(dir);
+    projectOf[dir] = dir === homeDir() ? "~" : basename7(dir);
     const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
     const [common, top] = out?.trim().split(`
 `) ?? [];
@@ -4824,7 +4824,7 @@ async function collectOpenCode(sink) {
           at: num3(row.at),
           tokens: num3(row.tokens),
           cacheRead: num3(row.cache_read),
-          model: typeof row.model === "string" && row.model ? basename6(row.model) : "unknown",
+          model: typeof row.model === "string" && row.model ? basename7(row.model) : "unknown",
           session: typeof row.session_id === "string" ? row.session_id : null,
           cwd
         });
@@ -15393,7 +15393,7 @@ async function aliasSection(entry) {
 // src/index.ts
 init_esm9();
 import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
-import { basename as basename7, dirname as dirname13, join as join35, resolve as resolve5 } from "path";
+import { basename as basename8, dirname as dirname13, join as join35, resolve as resolve5 } from "path";
 
 // src/alias/store.ts
 init_paths();
@@ -21780,7 +21780,7 @@ function spawnBackgroundRefresh() {
 // src/lib/activity.ts
 init_paths();
 import { mkdir as mkdir24, readdir as readdir11, readFile as readFile17, rename as rename12, stat as stat11, writeFile as writeFile12 } from "fs/promises";
-import { join as join26 } from "path";
+import { basename as basename6, join as join26 } from "path";
 init_jsonl_files();
 init_git_lines();
 init_native();
@@ -21881,26 +21881,20 @@ async function collectClaudeTokens(since, addTokens, cwds) {
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join26(CODEX_DIR(), "sessions"), join26(CODEX_DIR(), "archived_sessions")], since);
+  const files = await recentJsonlFiles([join26(CODEX_DIR(), "sessions"), join26(CODEX_DIR(), "archived_sessions")], since, true);
+  const seen = new Set;
   for (const file of files) {
-    const text = await readFile17(file, "utf-8").catch(() => "");
+    const rollout = basename6(file).replace(/\.jsonl(\.zst)?$/, "");
+    if (seen.has(rollout))
+      continue;
+    seen.add(rollout);
     let previous = 0;
-    for (const line of text.split(`
-`)) {
-      const tokenEvent = line.includes('"token_count"');
-      if (!tokenEvent && !line.includes('"turn_context"') && !line.includes('"session_meta"'))
-        continue;
-      let record;
-      try {
-        record = JSON.parse(line);
-      } catch {
-        continue;
-      }
+    await forEachJsonLine(file, ['"token_count"', '"turn_context"', '"session_meta"'], (record) => {
       const payload = record?.payload;
-      if (tokenEvent) {
-        const total = num2(payload?.info?.total_token_usage?.total_tokens);
+      if (payload?.type === "token_count") {
+        const total = num2(payload.info?.total_token_usage?.total_tokens);
         if (total <= previous)
-          continue;
+          return;
         const at = Date.parse(record.timestamp);
         if (at >= since)
           addTokens(at, total - previous);
@@ -21908,7 +21902,7 @@ async function collectCodexTokens(since, addTokens, cwds) {
       } else if (typeof payload?.cwd === "string") {
         cwds.add(payload.cwd);
       }
-    }
+    });
   }
 }
 async function collectOpenCodeTokens(since, addTokens, cwds) {
@@ -23495,7 +23489,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.43.3",
+  version: "1.43.4",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -31018,8 +31012,8 @@ function isRepoLocalEntrypoint(scriptPath) {
   if (!scriptPath)
     return false;
   const entry = resolve5(scriptPath);
-  const entryName = basename7(entry);
-  const parentName = basename7(dirname13(entry));
+  const entryName = basename8(entry);
+  const parentName = basename8(dirname13(entry));
   let root = null;
   if (parentName === "src" && entryName === "index.ts") {
     root = dirname13(dirname13(entry));

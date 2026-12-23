@@ -4,6 +4,7 @@ import { execFileSync } from "child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
+import { zstdCompressSync } from "zlib";
 import { saveAliases } from "../src/alias/store";
 import { list } from "../src/commands/list";
 import {
@@ -111,6 +112,20 @@ describe("activity trend", () => {
     expect(days[YESTERDAY]!.added).toBe(4);
     // Claude, Codex and OpenCode cwds all resolve to the same repo.
     expect(repos).toBe(1);
+  });
+
+  test("counts Codex rollouts already compressed, once each", async () => {
+    const rollout = (total: number) => Buffer.from([
+      { timestamp: iso(NOW), type: "session_meta", payload: { cwd: REPO() } },
+      { timestamp: iso(NOW), type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: total } } } },
+    ].map((r) => JSON.stringify(r)).join("\n") + "\n");
+    const dir = join(TEST_HOME, ".codex", "sessions", "2026", "11", "15");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "rollout-old.jsonl.zst"), zstdCompressSync(rollout(700)));
+    // Caught mid-compression: both copies are the same thread.
+    await writeFile(join(dir, "rollout-both.jsonl"), rollout(50));
+    await writeFile(join(dir, "rollout-both.jsonl.zst"), zstdCompressSync(rollout(50)));
+    expect((await computeActivity(NOW)).days[TODAY]!.tokens).toBe(750);
   });
 
   test("refreshes at most once per interval", async () => {

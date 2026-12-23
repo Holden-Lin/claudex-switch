@@ -1,6 +1,6 @@
 import chalk from "chalk";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "fs/promises";
-import { join } from "path";
+import { basename, join } from "path";
 import {
   ACTIVITY_CACHE_FILE,
   CLAUDE_DIR,
@@ -11,7 +11,7 @@ import {
   openCodeProfileV2DatabaseFile,
 } from "./paths";
 import { formatAge } from "./usage-cache";
-import { recentJsonlFiles } from "./jsonl-files";
+import { forEachJsonLine, recentJsonlFiles } from "./jsonl-files";
 import { dedupeCommits, resolveRepos, scanCommittedLines, type CommittedChange } from "./git-lines";
 import { nativeOpenCodeDatabaseFile, queryRows } from "../providers/opencode/native";
 
@@ -150,35 +150,34 @@ async function collectClaudeTokens(since: number, addTokens: AddTokens, cwds: Se
 
 async function collectCodexTokens(since: number, addTokens: AddTokens, cwds: Set<string>): Promise<void> {
   // Private CODEX_HOMEs link their sessions dir back to ~/.codex/sessions.
+  // Codex compresses older rollouts to .jsonl.zst within days, so most of the
+  // window is only there.
   const files = await recentJsonlFiles(
     [join(CODEX_DIR(), "sessions"), join(CODEX_DIR(), "archived_sessions")],
     since,
+    true,
   );
+  // A rollout caught mid-compression exists both plain and as .zst: read it once.
+  const seen = new Set<string>();
   for (const file of files) {
-    const text = await readFile(file, "utf-8").catch(() => "");
+    const rollout = basename(file).replace(/\.jsonl(\.zst)?$/, "");
+    if (seen.has(rollout)) continue;
+    seen.add(rollout);
     // token_count carries the session's running total (it can repeat after a
     // rate-limit update), so each event contributes only its increase.
     let previous = 0;
-    for (const line of text.split("\n")) {
-      const tokenEvent = line.includes('"token_count"');
-      if (!tokenEvent && !line.includes('"turn_context"') && !line.includes('"session_meta"')) continue;
-      let record: any;
-      try {
-        record = JSON.parse(line);
-      } catch {
-        continue;
-      }
+    await forEachJsonLine(file, ['"token_count"', '"turn_context"', '"session_meta"'], (record) => {
       const payload = record?.payload;
-      if (tokenEvent) {
-        const total = num(payload?.info?.total_token_usage?.total_tokens);
-        if (total <= previous) continue;
+      if (payload?.type === "token_count") {
+        const total = num(payload.info?.total_token_usage?.total_tokens);
+        if (total <= previous) return;
         const at = Date.parse(record.timestamp);
         if (at >= since) addTokens(at, total - previous);
         previous = total;
       } else if (typeof payload?.cwd === "string") {
         cwds.add(payload.cwd);
       }
-    }
+    });
   }
 }
 
