@@ -1,27 +1,27 @@
 class ClaudexSwitch < Formula
   desc "Switch between Claude Code, Codex, and OpenCode accounts with ease"
   homepage "https://github.com/Holden-Lin/claudex-switch"
-  version "1.43.2"
+  version "1.43.3"
   # The MIT + Commons Clause combination has no SPDX identifier; see LICENSE.
   license :cannot_represent
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/Holden-Lin/claudex-switch/releases/download/v1.43.2/claudex-switch-darwin-arm64.tar.gz"
-      sha256 "53b7059b6463f3fa37e979ea5c3156a3a2e3b055dfaaf137f0721062be7eff6e"
+      url "https://github.com/Holden-Lin/claudex-switch/releases/download/v1.43.3/claudex-switch-darwin-arm64.tar.gz"
+      sha256 "9867a62091d9d8e0356f537e73646b1f27eaa6bf2d18861f2fe6b6670cf73fb2"
     else
-      url "https://github.com/Holden-Lin/claudex-switch/releases/download/v1.43.2/claudex-switch-darwin-x64.tar.gz"
-      sha256 "d23d3b3656dc9497685f79cb3ff0d2f5268c1e9cf7ea59f6553168f11a384080"
+      url "https://github.com/Holden-Lin/claudex-switch/releases/download/v1.43.3/claudex-switch-darwin-x64.tar.gz"
+      sha256 "a5a4554c606e45095eb6d4ffcb2de3cff53ac6b481625f7b31ae6103a92ea576"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/Holden-Lin/claudex-switch/releases/download/v1.43.2/claudex-switch-linux-arm64.tar.gz"
-      sha256 "92a85873b02c0fe281c4ce68fdf2eec4b6293967220b2fc2e55b923d926eac51"
+      url "https://github.com/Holden-Lin/claudex-switch/releases/download/v1.43.3/claudex-switch-linux-arm64.tar.gz"
+      sha256 "91b74e1f9a50b1a1e3254f070fac69b2c4e3ffd3eaae25d2e9714bd172a9535c"
     else
-      url "https://github.com/Holden-Lin/claudex-switch/releases/download/v1.43.2/claudex-switch-linux-x64.tar.gz"
-      sha256 "228722cc7e4f46742c310058658fee65010f98a813360c6ef47fa21f2b9256a1"
+      url "https://github.com/Holden-Lin/claudex-switch/releases/download/v1.43.3/claudex-switch-linux-x64.tar.gz"
+      sha256 "83a69811b541146c50e271d8ab9db94c3476bbbbd850f8cf58590e63e5695a1c"
     end
   end
 
