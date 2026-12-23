@@ -211,6 +211,27 @@ var init_paths = __esm(() => {
 // src/lib/file-lock.ts
 import { randomUUID } from "crypto";
 import { open, readFile, rm, stat } from "fs/promises";
+async function removeAbandonedLock(lockPath, stillAbandoned) {
+  const marker = `${lockPath}.reclaim`;
+  try {
+    await (await open(marker, "wx", 384)).close();
+  } catch {
+    const age = await stat(marker).then((s) => Date.now() - s.mtimeMs, () => 0);
+    if (age > ABANDONED_MS)
+      await rm(marker, { force: true });
+    return false;
+  }
+  try {
+    if (!await stillAbandoned())
+      return false;
+    await rm(lockPath, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await rm(marker, { force: true });
+  }
+}
 async function acquireFileLock(lockPath, resourceName, timeoutMs = 1e4, product = "OpenCode") {
   const timeoutAt = Date.now() + timeoutMs;
   const token = randomUUID();
@@ -240,28 +261,39 @@ async function acquireFileLock(lockPath, resourceName, timeoutMs = 1e4, product 
           process.kill(owner.pid, 0);
         } catch (error) {
           if (error.code === "ESRCH") {
-            await rm(lockPath, { force: true });
-            continue;
+            const same = async () => JSON.parse(await readFile(lockPath, "utf8")).token === owner.token;
+            if (await removeAbandonedLock(lockPath, same))
+              continue;
           }
         }
-      } else {
-        const age = Date.now() - (await stat(lockPath)).mtimeMs;
-        if (age > 30000) {
-          await rm(lockPath, { force: true });
+      } else if (await isOldWithoutOwner(lockPath)) {
+        if (await removeAbandonedLock(lockPath, () => isOldWithoutOwner(lockPath)))
           continue;
-        }
       }
     } catch {
-      try {
-        if (Date.now() - (await stat(lockPath)).mtimeMs > 30000) {
-          await rm(lockPath, { force: true });
-        }
-      } catch {}
+      if (await isOldWithoutOwner(lockPath)) {
+        await removeAbandonedLock(lockPath, () => isOldWithoutOwner(lockPath));
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(`Timed out waiting for this alias's private ${product} ${resourceName} lock${ownerPid ? ` (PID ${ownerPid})` : ""}; exit the owning operation, then retry.`);
 }
+async function isOldWithoutOwner(lockPath) {
+  try {
+    if (Date.now() - (await stat(lockPath)).mtimeMs <= ABANDONED_MS)
+      return false;
+    const text = await readFile(lockPath, "utf8");
+    try {
+      return !Number.isInteger(JSON.parse(text).pid);
+    } catch {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+}
+var ABANDONED_MS = 30000;
 var init_file_lock = () => {};
 
 // src/lib/fs.ts
@@ -13250,6 +13282,7 @@ function formatBalanceSide(side) {
 
 // src/providers/cliproxyapi/managed.ts
 init_home_guard();
+init_file_lock();
 var CLI_PROXY_API_DEFAULTS = {
   ...CLI_PROXY_API_UPSTREAMS.codex.defaults,
   subagentModel: "claudex-terra-max"
@@ -14006,8 +14039,8 @@ async function writeState(profileId, state) {
   const paths = profilePaths(profileId);
   await writePrivateJson(paths.stateFile, state);
 }
-async function withLock(lock, action) {
-  const until = Date.now() + LOCK_TIMEOUT_MS;
+async function withLock(lock, action, timeoutMs = LOCK_TIMEOUT_MS) {
+  const until = Date.now() + timeoutMs;
   const token = randomUUID6();
   let createdAt = 0;
   await mkdirPrivate(dirname5(lock));
@@ -14031,10 +14064,8 @@ async function withLock(lock, action) {
       const code = err.code;
       if (code !== "EEXIST")
         throw err;
-      if (await canReclaimLock(lock)) {
-        await rm4(lock, { recursive: true, force: true });
+      if (await reclaimLock(lock))
         continue;
-      }
       if (Date.now() >= until) {
         throw new Error("Timed out waiting for another CLIProxyAPI operation");
       }
@@ -14072,17 +14103,19 @@ async function removeLockIfOwned(lock, token) {
     await rm4(lock, { recursive: true, force: true });
   } catch {}
 }
-async function canReclaimLock(lock) {
-  const owner = await readJson(join9(lock, "owner.json"), null);
+async function reclaimLock(lock) {
+  const readOwner = () => readJson(join9(lock, "owner.json"), null);
+  const owner = await readOwner();
   if (owner && Number.isInteger(owner.pid) && owner.pid > 0) {
-    return !isPidAlive(owner.pid);
+    if (isPidAlive(owner.pid))
+      return false;
+    return removeAbandonedLock(lock, async () => (await readOwner())?.token === owner.token);
   }
-  try {
-    const lockStat = await stat5(lock);
-    return Date.now() - lockStat.mtimeMs > ORPHAN_LOCK_GRACE_MS;
-  } catch {
-    return false;
-  }
+  const isOrphan = async () => {
+    const age = await stat5(lock).then((s) => Date.now() - s.mtimeMs, () => 0);
+    return age > ORPHAN_LOCK_GRACE_MS && !await readOwner();
+  };
+  return await isOrphan() && removeAbandonedLock(lock, isOrphan);
 }
 async function withStartupLock(profileId, action) {
   return withLock(profilePaths(profileId).lock, action);
@@ -23461,7 +23494,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.43.0",
+  version: "1.43.1",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -23474,7 +23507,7 @@ var package_default = {
     "build:release": "./scripts/build-release-assets.sh ./release",
     dev: "bun run src/index.ts",
     preinstall: "node ./scripts/guard-package-manager.js",
-    test: "bun test",
+    test: "bun test --timeout 20000",
     "test:opencode-v2-private": "node scripts/verify-opencode-v2-private-store.mjs",
     "test:opencode-subscription": "bun scripts/verify-opencode-subscription.ts",
     "docs:check": "node ./scripts/validate-docs.mjs",

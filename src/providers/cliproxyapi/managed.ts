@@ -75,6 +75,7 @@ import {
 import { select } from "@inquirer/prompts";
 import { info } from "../../lib/ui";
 import { assertTestWriteTarget } from "../../lib/home-guard";
+import { removeAbandonedLock } from "../../lib/file-lock";
 
 export const CLI_PROXY_API_DEFAULTS = {
   ...CLI_PROXY_API_UPSTREAMS.codex.defaults,
@@ -1216,11 +1217,12 @@ async function writeState(
   await writePrivateJson(paths.stateFile, state);
 }
 
-async function withLock<T>(
+export async function withLock<T>(
   lock: string,
   action: () => Promise<T>,
+  timeoutMs = LOCK_TIMEOUT_MS,
 ): Promise<T> {
-  const until = Date.now() + LOCK_TIMEOUT_MS;
+  const until = Date.now() + timeoutMs;
   const token = randomUUID();
   let createdAt = 0;
 
@@ -1248,10 +1250,7 @@ async function withLock<T>(
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "EEXIST") throw err;
 
-      if (await canReclaimLock(lock)) {
-        await rm(lock, { recursive: true, force: true });
-        continue;
-      }
+      if (await reclaimLock(lock)) continue;
 
       if (Date.now() >= until) {
         throw new Error("Timed out waiting for another CLIProxyAPI operation");
@@ -1302,25 +1301,24 @@ async function removeLockIfOwned(lock: string, token: string): Promise<void> {
   }
 }
 
-async function canReclaimLock(lock: string): Promise<boolean> {
-  const owner = await readJson<LockOwner | null>(
-    join(lock, "owner.json"),
-    null,
-  );
+/** Remove the lock if its owner is gone. False means someone may still hold it. */
+async function reclaimLock(lock: string): Promise<boolean> {
+  const readOwner = () => readJson<LockOwner | null>(join(lock, "owner.json"), null);
+  const owner = await readOwner();
   if (owner && Number.isInteger(owner.pid) && owner.pid > 0) {
     // Do not use an elapsed-time heuristic for a known live owner: Codex OAuth
     // can legitimately wait in a browser for far longer than a startup timeout.
-    return !isPidAlive(owner.pid);
+    if (isPidAlive(owner.pid)) return false;
+    return removeAbandonedLock(lock, async () => (await readOwner())?.token === owner.token);
   }
 
-  try {
-    const lockStat = await stat(lock);
-    // This only covers a process that died between creating the directory and
-    // writing owner.json. A live owner is never reclaimed on age alone.
-    return Date.now() - lockStat.mtimeMs > ORPHAN_LOCK_GRACE_MS;
-  } catch {
-    return false;
-  }
+  // This only covers a process that died between creating the directory and
+  // writing owner.json. A live owner is never reclaimed on age alone.
+  const isOrphan = async () => {
+    const age = await stat(lock).then((s) => Date.now() - s.mtimeMs, () => 0);
+    return age > ORPHAN_LOCK_GRACE_MS && !(await readOwner());
+  };
+  return (await isOrphan()) && removeAbandonedLock(lock, isOrphan);
 }
 
 async function withStartupLock<T>(
