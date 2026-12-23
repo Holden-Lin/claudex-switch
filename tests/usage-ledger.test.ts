@@ -4,7 +4,7 @@ import { dirname, join } from "path";
 import { gunzipSync } from "zlib";
 import { USAGE_LEDGER_DIR } from "../src/lib/paths";
 import { captureUsage, readUsageLedger } from "../src/lib/usage-ledger";
-import { analyzeWrapped, claudeGapsOf } from "../src/lib/wrapped/analyze";
+import { analyzeWrapped, claudeEstimateOf, claudeGapsOf } from "../src/lib/wrapped/analyze";
 import { claudeStatsUsage, collectWrappedData } from "../src/lib/wrapped/collect";
 import { encodeExport, exportData, mergeData, parseExport } from "../src/lib/wrapped/devices";
 import { buildStory, coverageNotes } from "../src/lib/wrapped/story";
@@ -141,7 +141,7 @@ describe("usage older than any log", () => {
     // 48 prompts before the logs begin, 11 after: too few to mention.
     expect(claudeGapsOf({ prompts, usage })).toEqual([]);
     const lost = prompts.filter((p) => p.at < at(8, 20)).concat(prompts.slice(0, 10));
-    expect(claudeGapsOf({ prompts: lost, usage })).toEqual([{ from: "2026-07-03", to: "2026-08-19", prompts: 58 }]);
+    expect(claudeGapsOf({ prompts: lost, usage })).toEqual([{ from: "2026-07-03", to: "2026-08-19", prompts: 58, estimate: null }]);
     const gapReport = analyzeWrapped({ ...await collectWrappedData(2026), prompts: lost, usage }, at(12, 20));
     expect(coverageNotes(gapReport, "zh").join()).toContain("58 次提问没有 token 记录");
     const cards = buildStory(gapReport, "zh");
@@ -159,8 +159,53 @@ describe("usage older than any log", () => {
     const used = (month: number, day: number, device: string) => ({ tool: "claude" as const, at: at(month, day), tokens: 1, model: "m", session: "s", cwd: null, device });
     const prompts = [...run(2, 1, 10, "a"), ...run(6, 1, 1, "a"), ...run(6, 10, 6, "a"), ...run(6, 16, 1, "a"), ...run(7, 1, 10, "a"), ...run(7, 5, 10, "b")];
     expect(claudeGapsOf({ prompts, usage: [used(6, 1, "a"), used(6, 16, "a")] })).toEqual([
-      { from: "2026-02-01", to: "2026-02-10", prompts: 100 },
-      { from: "2026-07-01", to: "2026-07-14", prompts: 200 },
+      { from: "2026-02-01", to: "2026-02-10", prompts: 100, estimate: null },
+      { from: "2026-07-01", to: "2026-07-14", prompts: 200, estimate: null },
     ]);
+  });
+
+  test("estimates a lost period from the person's own tokens per prompt around it", () => {
+    // `n` days of 10 prompts each; with `perPrompt`, days whose usage is known.
+    const span = (month: number, day: number, n: number, perPrompt = 0, device?: string) => ({
+      prompts: Array.from({ length: n * 10 }, (_, i) => ({ tool: "claude" as const, at: at(month, day) + Math.floor(i / 10) * DAY, cwd: null, text: "", device })),
+      usage: perPrompt ? Array.from({ length: n }, (_, i) => ({ tool: "claude" as const, at: at(month, day) + i * DAY, tokens: perPrompt * 10, model: "m", session: "s", cwd: null, device })) : [],
+    });
+    const join = (...spans: Array<ReturnType<typeof span>>) => ({ prompts: spans.flatMap((x) => x.prompts), usage: spans.flatMap((x) => x.usage) });
+
+    // Known on both sides: between the two rates.
+    const between = claudeGapsOf(join(span(5, 1, 10, 2e6), span(6, 1, 10), span(7, 1, 10, 5e6)));
+    expect(between.map((g) => g.estimate)).toEqual([{ low: 2e8, high: 5e8 }]);
+    expect(claudeEstimateOf(between)).toEqual({ low: 2e8, high: 5e8 });
+
+    // Only recent logs, as for most people: today's rate at most, less the further back it reaches.
+    const near = claudeGapsOf(join(span(10, 1, 10), span(11, 1, 10, 5e6)))[0]!.estimate!;
+    const far = claudeGapsOf(join(span(2, 1, 10), span(11, 1, 10, 5e6)))[0]!.estimate!;
+    expect(far.high).toBe(5e8);
+    // Even the surest range is 2x wide, around today's rate.
+    expect(near.high / near.low).toBeCloseTo(2);
+    expect(near.low).toBeLessThan(5e8);
+    expect(near.high).toBeGreaterThan(5e8);
+    expect(far.low).toBeLessThan(1e8);
+
+    // Too little to go by: no figure rather than a wild one.
+    const thin = claudeGapsOf(join(span(6, 1, 10), span(7, 1, 2, 5e6)));
+    expect(thin.map((g) => g.estimate)).toEqual([null]);
+    expect(claudeEstimateOf(thin)).toBeNull();
+
+    // Another machine's rate says nothing about this one.
+    expect(claudeGapsOf(join(span(6, 1, 10, 0, "a"), span(7, 1, 10, 5e6, "b")))[0]!.estimate).toBeNull();
+  });
+
+  test("shows the estimate beside the total, never in it", async () => {
+    const base = await collectWrappedData(2026);
+    const days = (month: number) => Array.from({ length: 100 }, (_, i) => ({ tool: "claude" as const, at: at(month, 1) + Math.floor(i / 10) * DAY, cwd: null, text: "" }));
+    const usage = Array.from({ length: 10 }, (_, i) => ({ tool: "claude" as const, at: at(11, 1) + i * DAY, tokens: 5e9, model: "m", session: "s", cwd: null }));
+    const report = analyzeWrapped({ ...base, prompts: [...days(10), ...days(11)], usage }, at(12, 20));
+    expect(report.tokens.total).toBe(5e10);
+    expect(report.claudeEstimate!.high).toBeGreaterThan(5e10);
+    expect(buildStory(report, "zh")[0]!.note).toMatch(/估计另有约 \d+–\d+ 亿$/);
+    expect(coverageNotes(report, "zh").join()).toContain("未计入总数");
+    expect(buildStory(report, "en")[0]!.note).toMatch(/an estimated [\d.]+B–[\d.]+B more$/);
+    expect(coverageNotes(report, "en").join()).toContain("not in the total");
   });
 });

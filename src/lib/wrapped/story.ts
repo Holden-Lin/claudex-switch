@@ -126,6 +126,16 @@ function gapSpans(report: WrappedReport, lang: Lang): string {
     .map((gap) => `${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}`).join(lang === "zh" ? "、" : ", ");
 }
 
+/** "280–490 亿" / "28B–49B", or null when the lost usage could not be estimated. */
+function estimateSpan(report: WrappedReport, lang: Lang): string | null {
+  const e = report.claudeEstimate;
+  if (!e) return null;
+  const [low, high] = [fmtNum(e.low, lang), fmtNum(e.high, lang)];
+  const unit = / ?[^\d.,\s]+$/.exec(high)?.[0] ?? "";
+  // One unit is enough when both ends share it.
+  return unit && low.endsWith(unit) && lang === "zh" ? `${low.slice(0, -unit.length)}–${high}` : `${low}–${high}`;
+}
+
 export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
   const notes: string[] = [];
   const merged = multiNote(report, lang);
@@ -141,10 +151,11 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
   const late = (from: string | null) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
   if (report.claudeGaps.length) {
+    const estimate = estimateSpan(report, lang);
     const lost = report.claudeGaps.reduce((sum, gap) => sum + gap.prompts, 0);
     notes.push(lang === "zh"
-      ? `Claude Code 已自动清理 ${gapSpans(report, lang)}的会话日志，这些时段的 ${lost} 次提问没有 token 记录，实际用量更高。`
-      : `Claude Code has deleted its logs for ${gapSpans(report, lang)}: ${lost} prompts from then have no token record, so real usage is higher.`);
+      ? `Claude Code 已自动清理 ${gapSpans(report, lang)}的会话日志，这些时段的 ${lost} 次提问没有 token 记录。${estimate ? `按你自己前后时段每次提问的用量推算，约还有 ${estimate} token，未计入总数。` : "实际用量更高。"}`
+      : `Claude Code has deleted its logs for ${gapSpans(report, lang)}: ${lost} prompts from then have no token record. ${estimate ? `At your own usage per prompt around those dates, that is roughly ${estimate} more tokens, not in the total.` : "Real usage is higher."}`);
   } else if (late(claude)) {
     notes.push(lang === "zh"
       ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude!, lang)}算起。`
@@ -270,9 +281,10 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const i = report.insights;
   const ai = aiSpan(report);
   const gap = report.claudeGaps.length > 0;
+  const estimate = estimateSpan(report, lang);
   const gapNote = !gap ? "" : zh
-    ? `，缺 Claude Code ${gapSpans(report, lang)}的用量，实际更高`
-    : `; Claude Code usage for ${gapSpans(report, lang)} is missing, so the real total is higher`;
+    ? `，缺 Claude Code ${gapSpans(report, lang)}的用量，${estimate ? `估计另有约 ${estimate}` : "实际更高"}`
+    : `; Claude Code usage for ${gapSpans(report, lang)} is missing, ${estimate ? `an estimated ${estimate} more` : "so the real total is higher"}`;
   const aiNote = ai
     ? report.devices && report.devices.length >= 2
       ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}`

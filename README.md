@@ -225,7 +225,7 @@ npx @claudex-switch/wrapped --serve                      # 通过 Tailscale 在�
 
 只读本机已有的数据，不上传任何内容，也不需要提前配置：
 - **代码**：git 历史里你本人（仓库 `user.email`）提交的源码行数。只算本地和远程分支（备份引用、stash 不算），rebase / cherry-pick 的副本只算一次；生成目录、单文件一次超过 2000 行、单次提交超过 1 万行的不计。默认统计 AI 工具用过或 Claude Code 打开过的仓库。
-- **Token**：Claude Code、Codex、OpenCode 各自本地记录的用量、会话数、提问数和常用模型。Codex 与 OpenCode 保留全部历史；Claude Code 默认只保留 30 天会话日志：装了 claudex-switch 的电脑，运行 `list` 时会在后台每天把用量（只有数字、时间、会话编号、模型和项目名）记进 `~/.claudex-switch/usage-ledger/`，日志被清理后仍能统计；更早的用量尽量从 Claude Code 自己的统计文件补回，补不回来的时段会在报告里注明。
+- **Token**：Claude Code、Codex、OpenCode 各自本地记录的用量、会话数、提问数和常用模型。Codex 与 OpenCode 保留全部历史；Claude Code 默认只保留 30 天会话日志：装了 claudex-switch 的电脑，运行 `list` 时会在后台每天把用量（只有数字、时间、会话编号、模型和项目名）记进 `~/.claudex-switch/usage-ledger/`，日志被清理后仍能统计；更早的用量尽量从 Claude Code 自己的统计文件补回，补不回来的时段会在报告里注明，并按你自己前后时段「每次提问的平均用量」估算一个范围，单独列出，不计入总数。
 - **工作方式**：每次提问后 AI 自己做了多少步、跑了多久，最多同时开着几个会话，你和 AI 各在几点干活，以及你最常说的短语。短语只取 12 个字以内、出现 3 次以上的，长段提示词不会出现在报告里。
 
 ---

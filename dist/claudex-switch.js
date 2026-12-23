@@ -6200,45 +6200,92 @@ function coverageOf(days) {
   const sorted = [...new Set(days)].sort();
   return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
 }
+function rateOf(days) {
+  const near = days.slice(0, RATE_DAYS);
+  const prompts = near.reduce((sum, d) => sum + d.prompts, 0);
+  return near.length >= RATE_MIN_DAYS && prompts >= RATE_MIN_PROMPTS ? near.reduce((sum, d) => sum + d.tokens, 0) / prompts : null;
+}
+function estimateGap(gap, known) {
+  const range = (low, high) => {
+    const widen = Math.max(1, Math.sqrt(MIN_SPREAD / (high / low)));
+    return { low: gap.prompts * low / widen, high: gap.prompts * high * widen };
+  };
+  const before = rateOf(known.filter((d) => d.day < gap.from).reverse());
+  const later = known.filter((d) => d.day > gap.to);
+  const after = rateOf(later);
+  if (before !== null && after !== null)
+    return range(Math.min(before, after), Math.max(before, after));
+  if (after !== null) {
+    const middle = (Date.parse(gap.from) + Date.parse(gap.to)) / 2;
+    const daysBack = (Date.parse(later[0].day) - middle) / 86400000;
+    return range(after * 2 ** (-daysBack / RATE_DOUBLING_DAYS), after);
+  }
+  if (before !== null) {
+    const daysOn = (Date.parse(gap.to) - Date.parse(gap.from)) / 2 / 86400000;
+    return range(before, before * 2 ** (daysOn / RATE_DOUBLING_DAYS));
+  }
+  return null;
+}
 function claudeGapsOf(data) {
-  const used = new Set;
+  const machines = new Map;
+  const dayOn = (device, at) => {
+    const days = machines.get(device ?? "") ?? new Map;
+    machines.set(device ?? "", days);
+    const day = localDay3(at);
+    const entry = days.get(day) ?? { day, tokens: 0, prompts: 0 };
+    days.set(day, entry);
+    return entry;
+  };
   for (const u of data.usage)
     if (u.tool === "claude")
-      used.add(`${u.device ?? ""}\x00${localDay3(u.at)}`);
-  const machines = new Map;
-  for (const p of data.prompts) {
-    if (p.tool !== "claude")
-      continue;
-    const days = machines.get(p.device ?? "") ?? new Map;
-    machines.set(p.device ?? "", days);
-    const day = localDay3(p.at);
-    days.set(day, (days.get(day) ?? 0) + 1);
-  }
+      dayOn(u.device, u.at).tokens += u.tokens;
+  for (const p of data.prompts)
+    if (p.tool === "claude")
+      dayOn(p.device, p.at).prompts++;
   const runs = [];
-  for (const [device, days] of machines) {
+  for (const byDay of machines.values()) {
+    const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+    const known = days.filter((d) => d.tokens > 0 && d.prompts > 0);
+    const lost = [];
     let run = null;
-    for (const day of [...days.keys()].sort()) {
-      if (used.has(`${device}\x00${day}`)) {
+    for (const { day, tokens, prompts } of days) {
+      if (tokens > 0) {
         run = null;
         continue;
       }
       if (!run)
-        runs.push(run = { from: day, to: day, prompts: 0 });
+        lost.push(run = { from: day, to: day, prompts: 0, estimate: null });
       run.to = day;
-      run.prompts += days.get(day);
+      run.prompts += prompts;
+    }
+    for (const gap of lost) {
+      if (gap.prompts < 50 || Date.parse(gap.to) - Date.parse(gap.from) < 6 * 86400000)
+        continue;
+      runs.push({ ...gap, estimate: estimateGap(gap, known) });
     }
   }
   const gaps = [];
-  for (const run of runs.filter((r) => r.prompts >= 50 && Date.parse(r.to) - Date.parse(r.from) >= 6 * 86400000).sort((a, b) => a.from.localeCompare(b.from))) {
+  for (const run of runs.sort((a, b) => a.from.localeCompare(b.from))) {
     const last = gaps.at(-1);
     if (last && run.from <= last.to) {
       if (run.to > last.to)
         last.to = run.to;
       last.prompts += run.prompts;
+      last.estimate = last.estimate && run.estimate ? { low: last.estimate.low + run.estimate.low, high: last.estimate.high + run.estimate.high } : null;
     } else
       gaps.push(run);
   }
   return gaps;
+}
+function claudeEstimateOf(gaps) {
+  if (!gaps.length || gaps.some((gap) => !gap.estimate))
+    return null;
+  const round = (n, to) => {
+    const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1);
+    return to(n / unit) * unit;
+  };
+  const sum = (key) => gaps.reduce((total, gap) => total + gap.estimate[key], 0);
+  return { low: round(sum("low"), Math.floor), high: round(sum("high"), Math.ceil) };
 }
 function peak(entries) {
   let best = null;
@@ -6345,6 +6392,7 @@ function analyzeWrapped(data, now = Date.now()) {
   const codePeak = peak(Object.entries(days).map(([d, a]) => [d, a.added]));
   const hourPeak = peak(promptsByHour.map((n, h) => [String(h), n]));
   const coverage = Object.fromEntries(TOOLS.map((tool) => [tool, coverageOf([...usageDays[tool], ...promptDays[tool]])]));
+  const claudeGaps = claudeGapsOf(data);
   return {
     year: data.year,
     generatedAt: new Date(now).toISOString(),
@@ -6385,11 +6433,12 @@ function analyzeWrapped(data, now = Date.now()) {
     longestStreak,
     insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
     warnings: data.warnings,
-    claudeGaps: claudeGapsOf(data),
+    claudeGaps,
+    claudeEstimate: claudeEstimateOf(claudeGaps),
     ...devicesOf(data) ?? {}
   };
 }
-var SLOT_MS2, byTool = () => ({ claude: 0, codex: 0, opencode: 0 }), LANGUAGE_OF;
+var SLOT_MS2, byTool = () => ({ claude: 0, codex: 0, opencode: 0 }), RATE_DAYS = 30, RATE_MIN_DAYS = 5, RATE_MIN_PROMPTS = 30, RATE_DOUBLING_DAYS = 107, MIN_SPREAD = 2, LANGUAGE_OF;
 var init_analyze = __esm(() => {
   init_collect();
   init_insights();
@@ -23757,7 +23806,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.44.2",
+  version: "1.45.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -26569,6 +26618,14 @@ function multiNote(report, lang) {
 function gapSpans(report, lang) {
   return [...report.claudeGaps].sort((a, b) => b.prompts - a.prompts).slice(0, 3).sort((a, b) => a.from.localeCompare(b.from)).map((gap) => `${fmtDay(gap.from, lang)}–${fmtDay(gap.to, lang)}`).join(lang === "zh" ? "、" : ", ");
 }
+function estimateSpan(report, lang) {
+  const e = report.claudeEstimate;
+  if (!e)
+    return null;
+  const [low, high] = [fmtNum(e.low, lang), fmtNum(e.high, lang)];
+  const unit = / ?[^\d.,\s]+$/.exec(high)?.[0] ?? "";
+  return unit && low.endsWith(unit) && lang === "zh" ? `${low.slice(0, -unit.length)}–${high}` : `${low}–${high}`;
+}
 function coverageNotes(report, lang) {
   const notes = [];
   const merged = multiNote(report, lang);
@@ -26585,8 +26642,9 @@ function coverageNotes(report, lang) {
   const late = (from) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
   if (report.claudeGaps.length) {
+    const estimate = estimateSpan(report, lang);
     const lost = report.claudeGaps.reduce((sum, gap) => sum + gap.prompts, 0);
-    notes.push(lang === "zh" ? `Claude Code 已自动清理 ${gapSpans(report, lang)}的会话日志，这些时段的 ${lost} 次提问没有 token 记录，实际用量更高。` : `Claude Code has deleted its logs for ${gapSpans(report, lang)}: ${lost} prompts from then have no token record, so real usage is higher.`);
+    notes.push(lang === "zh" ? `Claude Code 已自动清理 ${gapSpans(report, lang)}的会话日志，这些时段的 ${lost} 次提问没有 token 记录。${estimate ? `按你自己前后时段每次提问的用量推算，约还有 ${estimate} token，未计入总数。` : "实际用量更高。"}` : `Claude Code has deleted its logs for ${gapSpans(report, lang)}: ${lost} prompts from then have no token record. ${estimate ? `At your own usage per prompt around those dates, that is roughly ${estimate} more tokens, not in the total.` : "Real usage is higher."}`);
   } else if (late(claude)) {
     notes.push(lang === "zh" ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude, lang)}算起。` : `Claude Code keeps 30 days of session logs by default, so its usage starts ${fmtDay(claude, lang)}.`);
   }
@@ -26695,7 +26753,8 @@ function buildStory(report, lang) {
   const i = report.insights;
   const ai = aiSpan(report);
   const gap = report.claudeGaps.length > 0;
-  const gapNote = !gap ? "" : zh ? `，缺 Claude Code ${gapSpans(report, lang)}的用量，实际更高` : `; Claude Code usage for ${gapSpans(report, lang)} is missing, so the real total is higher`;
+  const estimate = estimateSpan(report, lang);
+  const gapNote = !gap ? "" : zh ? `，缺 Claude Code ${gapSpans(report, lang)}的用量，${estimate ? `估计另有约 ${estimate}` : "实际更高"}` : `; Claude Code usage for ${gapSpans(report, lang)} is missing, ${estimate ? `an estimated ${estimate} more` : "so the real total is higher"}`;
   const aiNote = ai ? report.devices && report.devices.length >= 2 ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : "";
   const tokenNote = aiNote + gapNote;
   const gitNote = report.coverage.git.from ? zh ? `基于 git 记录，${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : `From git, ${fmtDay(report.coverage.git.from, lang)}–${fmtDay(report.coverage.git.to, lang)}` : "";

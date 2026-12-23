@@ -60,7 +60,9 @@ export interface WrappedReport {
   insights: Insights;
   warnings: Warning[];
   /** Stretches the user worked in Claude Code whose usage is lost: the logs were deleted. */
-  claudeGaps: Array<{ from: string; to: string; prompts: number }>;
+  claudeGaps: Array<{ from: string; to: string; prompts: number; /** What it probably used; never part of `tokens`. */ estimate: { low: number; high: number } | null }>;
+  /** The lost periods' estimates together, rounded. */
+  claudeEstimate: { low: number; high: number } | null;
   /** The person's own remark on the figures (`--note`), shown on the cover and with the notes. */
   note?: string;
   /** Present when several machines were merged: busiest (by tokens) first. */
@@ -152,41 +154,110 @@ function coverageOf(days: Iterable<string>): Coverage {
   return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null, days: sorted.length };
 }
 
+// How the usage of a lost period is estimated: its prompts are still in Claude
+// Code's prompt history, so they are multiplied by the person's own tokens per
+// prompt on the nearest days that have both. A period between two known ones
+// lies between their rates. With logs on one side only (most people: the last
+// 30 days), the rate is carried back in time, and the low end allows for it
+// having been smaller: in the real history this was checked on, tokens per
+// prompt grew 7x in ten months, i.e. doubled every 3.5. The ends are always at
+// least 2x apart, and it stays a rough figure: of six known stretches of that
+// history hidden and estimated, four fell inside their range.
+const RATE_DAYS = 30;
+const RATE_MIN_DAYS = 5;
+const RATE_MIN_PROMPTS = 30;
+const RATE_DOUBLING_DAYS = 107;
+const MIN_SPREAD = 2;
+
+interface KnownDay { day: string; tokens: number; prompts: number }
+
+/** Tokens per prompt over the first RATE_DAYS of `days`; null when that is too little to go by. */
+function rateOf(days: KnownDay[]): number | null {
+  const near = days.slice(0, RATE_DAYS);
+  const prompts = near.reduce((sum, d) => sum + d.prompts, 0);
+  return near.length >= RATE_MIN_DAYS && prompts >= RATE_MIN_PROMPTS ? near.reduce((sum, d) => sum + d.tokens, 0) / prompts : null;
+}
+
+/** Tokens the lost period probably took, from the days around it (`known` in date order). */
+function estimateGap(gap: { from: string; to: string; prompts: number }, known: KnownDay[]): { low: number; high: number } | null {
+  const range = (low: number, high: number) => {
+    const widen = Math.max(1, Math.sqrt(MIN_SPREAD / (high / low)));
+    return { low: gap.prompts * low / widen, high: gap.prompts * high * widen };
+  };
+  const before = rateOf(known.filter((d) => d.day < gap.from).reverse());
+  const later = known.filter((d) => d.day > gap.to);
+  const after = rateOf(later);
+  if (before !== null && after !== null) return range(Math.min(before, after), Math.max(before, after));
+  if (after !== null) {
+    const middle = (Date.parse(gap.from) + Date.parse(gap.to)) / 2;
+    const daysBack = (Date.parse(later[0]!.day) - middle) / 86_400_000;
+    return range(after * 2 ** (-daysBack / RATE_DOUBLING_DAYS), after);
+  }
+  // Known only before: usage per prompt has probably not shrunk since.
+  if (before !== null) {
+    const daysOn = (Date.parse(gap.to) - Date.parse(gap.from)) / 2 / 86_400_000;
+    return range(before, before * 2 ** (daysOn / RATE_DOUBLING_DAYS));
+  }
+  return null;
+}
+
 /**
  * Stretches of days with Claude Code prompts but no usage on that machine,
- * in date order. Stretches that overlap on two machines are one; those of a
- * few prompts or less than a week are not worth a note.
+ * in date order, each with what it probably used. Stretches that overlap on
+ * two machines are one; those of a few prompts or less than a week are not
+ * worth a note.
  */
 export function claudeGapsOf(data: Pick<WrappedData, "prompts" | "usage">): WrappedReport["claudeGaps"] {
-  const used = new Set<string>();
-  for (const u of data.usage) if (u.tool === "claude") used.add(`${u.device ?? ""}\0${localDay(u.at)}`);
-  const machines = new Map<string, Map<string, number>>();
-  for (const p of data.prompts) {
-    if (p.tool !== "claude") continue;
-    const days = machines.get(p.device ?? "") ?? new Map<string, number>();
-    machines.set(p.device ?? "", days);
-    const day = localDay(p.at);
-    days.set(day, (days.get(day) ?? 0) + 1);
-  }
+  const machines = new Map<string, Map<string, KnownDay>>();
+  const dayOn = (device: string | undefined, at: number) => {
+    const days = machines.get(device ?? "") ?? new Map<string, KnownDay>();
+    machines.set(device ?? "", days);
+    const day = localDay(at);
+    const entry = days.get(day) ?? { day, tokens: 0, prompts: 0 };
+    days.set(day, entry);
+    return entry;
+  };
+  for (const u of data.usage) if (u.tool === "claude") dayOn(u.device, u.at).tokens += u.tokens;
+  for (const p of data.prompts) if (p.tool === "claude") dayOn(p.device, p.at).prompts++;
+
   const runs: WrappedReport["claudeGaps"] = [];
-  for (const [device, days] of machines) {
+  for (const byDay of machines.values()) {
+    const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+    const known = days.filter((d) => d.tokens > 0 && d.prompts > 0);
+    const lost: WrappedReport["claudeGaps"] = [];
     let run: WrappedReport["claudeGaps"][number] | null = null;
-    for (const day of [...days.keys()].sort()) {
-      if (used.has(`${device}\0${day}`)) { run = null; continue; }
-      if (!run) runs.push(run = { from: day, to: day, prompts: 0 });
+    for (const { day, tokens, prompts } of days) {
+      if (tokens > 0) { run = null; continue; }
+      if (!run) lost.push(run = { from: day, to: day, prompts: 0, estimate: null });
       run.to = day;
-      run.prompts += days.get(day)!;
+      run.prompts += prompts;
+    }
+    for (const gap of lost) {
+      if (gap.prompts < 50 || Date.parse(gap.to) - Date.parse(gap.from) < 6 * 86_400_000) continue;
+      runs.push({ ...gap, estimate: estimateGap(gap, known) });
     }
   }
   const gaps: WrappedReport["claudeGaps"] = [];
-  for (const run of runs.filter((r) => r.prompts >= 50 && Date.parse(r.to) - Date.parse(r.from) >= 6 * 86_400_000).sort((a, b) => a.from.localeCompare(b.from))) {
+  for (const run of runs.sort((a, b) => a.from.localeCompare(b.from))) {
     const last = gaps.at(-1);
     if (last && run.from <= last.to) {
       if (run.to > last.to) last.to = run.to;
       last.prompts += run.prompts;
+      last.estimate = last.estimate && run.estimate ? { low: last.estimate.low + run.estimate.low, high: last.estimate.high + run.estimate.high } : null;
     } else gaps.push(run);
   }
   return gaps;
+}
+
+/** All lost periods together, to two figures; null when one of them could not be estimated. */
+export function claudeEstimateOf(gaps: WrappedReport["claudeGaps"]): { low: number; high: number } | null {
+  if (!gaps.length || gaps.some((gap) => !gap.estimate)) return null;
+  const round = (n: number, to: (x: number) => number) => {
+    const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1);
+    return to(n / unit) * unit;
+  };
+  const sum = (key: "low" | "high") => gaps.reduce((total, gap) => total + gap.estimate![key], 0);
+  return { low: round(sum("low"), Math.floor), high: round(sum("high"), Math.ceil) };
 }
 
 function peak<T extends string>(entries: Array<[T, number]>): [T, number] | null {
@@ -308,6 +379,8 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     TOOLS.map((tool) => [tool, coverageOf([...usageDays[tool], ...promptDays[tool]])]),
   ) as Record<Tool, Coverage>;
 
+  const claudeGaps = claudeGapsOf(data);
+
   return {
     year: data.year,
     generatedAt: new Date(now).toISOString(),
@@ -351,7 +424,8 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     longestStreak,
     insights: insightsOf(data, { byMonth: codeByMonth }, longestStreak?.days ?? 0, hourPeak ? Number(hourPeak[0]) : null, now),
     warnings: data.warnings,
-    claudeGaps: claudeGapsOf(data),
+    claudeGaps,
+    claudeEstimate: claudeEstimateOf(claudeGaps),
     ...(devicesOf(data) ?? {}),
   };
 }
