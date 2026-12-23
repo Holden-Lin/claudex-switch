@@ -113,8 +113,10 @@ export interface WrappedData {
   codexCache: CodexCache;
   /** Project name → day of the repo's first commit ever. */
   repoBorn: Record<string, string>;
-  /** Project name → hashes of the repo's root commits: two machines' "app" are one project only if these meet. */
+  /** Project name → root commits, used alongside remote identities when merging. */
   repoRoots?: Record<string, string[]>;
+  /** Project → hashes of canonical remote identities, never remote URLs or credentials. */
+  repoOrigins?: Record<string, string[]>;
   /** Machines merged into this data, this one first; absent for a single machine. */
   devices?: DeviceInfo[];
   /** What merging removed as copies seen on more than one machine. */
@@ -198,8 +200,12 @@ export async function collectWrappedData(year: number, options: CollectOptions =
   const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
   const repoBorn: Record<string, string> = {};
   const repoRoots: Record<string, string[]> = {};
+  const repoOrigins: Record<string, string[]> = {};
   const scanned = await Promise.all(repos.map(async ([common, top]) => {
     const name = names.get(common)!;
+    const origin = await git(["-C", top, "config", "--get", "remote.origin.url"]);
+    const identity = origin ? repoIdentity(origin.trim()) : null;
+    if (identity) repoOrigins[name] = [...new Set([...(repoOrigins[name] ?? []), identity])];
     const roots = (await git(["-C", top, "log", "--max-parents=0", "--branches", "--remotes", "--format=%H %ad", "--date=short"]))
       ?.trim().split("\n").filter(Boolean).map((line) => line.split(" ")) ?? [];
     const born = roots.map(([, day]) => day!).filter(Boolean).sort()[0];
@@ -213,7 +219,7 @@ export async function collectWrappedData(year: number, options: CollectOptions =
   return {
     year, since, until,
     usage: sink.usage, prompts: sink.prompts, turns: sink.turns, pings: sink.pings, warnings: sink.warnings, codexCache: sink.codexCache,
-    commits, repos: repos.map(([, top]) => top), repoBorn, repoRoots, projectOf,
+    commits, repos: repos.map(([, top]) => top), repoBorn, repoRoots, repoOrigins, projectOf,
   };
 }
 
@@ -632,4 +638,17 @@ async function queryWithRetry(db: string, sql: string): Promise<Record<string, u
 
 function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** HTTPS and SSH forms of the same hosted repository share one opaque identity. */
+export function repoIdentity(remote: string): string | null {
+  const scp = /^[^/@:]+@([^/:]+):(.+)$/.exec(remote);
+  try {
+    const url = new URL(scp ? "ssh://" + scp[1] + "/" + scp[2] : remote);
+    if (!["https:", "http:", "ssh:", "git:"].includes(url.protocol)) return null;
+    const host = url.hostname.toLowerCase();
+    let path = url.pathname.replace(/\/$/, "").replace(/\.git$/, "");
+    if (host === "github.com") path = path.toLowerCase();
+    return createHash("sha256").update(host + (url.port ? ":" + url.port : "") + path).digest("hex");
+  } catch { return null; }
 }

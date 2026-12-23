@@ -5309,8 +5309,13 @@ async function collectWrappedData(year, options = {}) {
   const repos = [...tops].sort(([a], [b]) => a.localeCompare(b));
   const repoBorn = {};
   const repoRoots = {};
+  const repoOrigins = {};
   const scanned = await Promise.all(repos.map(async ([common, top]) => {
     const name = names.get(common);
+    const origin = await git(["-C", top, "config", "--get", "remote.origin.url"]);
+    const identity = origin ? repoIdentity(origin.trim()) : null;
+    if (identity)
+      repoOrigins[name] = [...new Set([...repoOrigins[name] ?? [], identity])];
     const roots = (await git(["-C", top, "log", "--max-parents=0", "--branches", "--remotes", "--format=%H %ad", "--date=short"]))?.trim().split(`
 `).filter(Boolean).map((line) => line.split(" ")) ?? [];
     const born = roots.map(([, day]) => day).filter(Boolean).sort()[0];
@@ -5335,6 +5340,7 @@ async function collectWrappedData(year, options = {}) {
     repos: repos.map(([, top]) => top),
     repoBorn,
     repoRoots,
+    repoOrigins,
     projectOf
   };
 }
@@ -5758,6 +5764,21 @@ async function queryWithRetry(db, sql) {
 }
 function num3(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+function repoIdentity(remote) {
+  const scp = /^[^/@:]+@([^/:]+):(.+)$/.exec(remote);
+  try {
+    const url = new URL(scp ? "ssh://" + scp[1] + "/" + scp[2] : remote);
+    if (!["https:", "http:", "ssh:", "git:"].includes(url.protocol))
+      return null;
+    const host = url.hostname.toLowerCase();
+    let path = url.pathname.replace(/\/$/, "").replace(/\.git$/, "");
+    if (host === "github.com")
+      path = path.toLowerCase();
+    return createHash9("sha256").update(host + (url.port ? ":" + url.port : "") + path).digest("hex");
+  } catch {
+    return null;
+  }
 }
 var TOOLS, TURN_IDLE_MS;
 var init_collect = __esm(() => {
@@ -6557,8 +6578,15 @@ function machineKind() {
     try {
       const out = execFileSync("system_profiler", ["SPHardwareDataType", "-json"], { encoding: "utf-8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] });
       const name = JSON.parse(out)?.SPHardwareDataType?.[0]?.machine_name;
-      if (typeof name === "string" && /^[A-Za-z0-9 ]{2,40}$/.test(name))
+      if (typeof name === "string" && /^[A-Za-z0-9 ]{2,40}$/.test(name) && !/^(unknown|unknown model|n\/a)$/i.test(name))
         return name;
+    } catch {}
+    try {
+      const model = execFileSync("sysctl", ["-n", "hw.model"], { encoding: "utf-8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      for (const kind of ["MacBook Pro", "MacBook Air", "MacBook", "Mac mini", "Mac Studio", "Mac Pro", "iMac"]) {
+        if (model.startsWith(kind.replace(/ /g, "")))
+          return kind;
+      }
     } catch {}
     return "Mac";
   }
@@ -6590,6 +6618,7 @@ function exportData(data, device) {
     repos: [...new Set(data.commits.map((c) => c.repo).concat(Object.keys(data.repoBorn)))].sort(),
     repoBorn: data.repoBorn,
     repoRoots: data.repoRoots ?? {},
+    repoOrigins: data.repoOrigins ?? {},
     warnings: data.warnings,
     codexCache: data.codexCache
   };
@@ -6635,7 +6664,7 @@ function parseExport(bytes) {
     v: 1,
     year,
     createdAt: str2(raw.createdAt, 40) ?? "",
-    device: { id: device.id, label: device.label ?? "device", kind: device.kind ?? "device" },
+    device: { id: device.id, label: device.label ?? "device", kind: device.kind && !/^(unknown|unknown model|n\/a)$/i.test(device.kind) ? device.kind : "Computer" },
     usage: rows(raw.usage).filter((r) => tool(r[0]) && num4(r[1]) !== null && num4(r[2]) !== null).map((r) => [r[0], r[1], r[2], num4(r[3]), str2(r[4], 120) ?? "unknown", str2(r[5], 300), str2(r[6], 120)]),
     prompts: rows(raw.prompts).filter((r) => tool(r[0]) && num4(r[1]) !== null).map((r) => [r[0], r[1], str2(r[2], 120)]),
     turns: rows(raw.turns).filter((r) => tool(r[0]) && num4(r[1]) !== null).map((r) => [r[0], r[1], num4(r[2]) ?? 0, num4(r[3]) ?? 0]),
@@ -6644,6 +6673,7 @@ function parseExport(bytes) {
     repos: names(raw.repos),
     repoBorn: record(raw.repoBorn, (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null),
     repoRoots: record(raw.repoRoots, (x) => Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{7,64}$/.test(h)) : null),
+    repoOrigins: record(raw.repoOrigins, (x) => Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{64}$/.test(h)) : null),
     warnings: (Array.isArray(raw.warnings) ? raw.warnings : []).filter((w) => WARNINGS.includes(w)),
     codexCache: {
       tokens: num4(raw.codexCache?.tokens) ?? 0,
@@ -6672,22 +6702,39 @@ function mergeData(local, here, imports) {
     }
   }
   const roots = { ...local.repoRoots ?? {} };
+  const origins = { ...local.repoOrigins ?? {} };
   const projectOf = { ...local.projectOf };
   const repoBorn = { ...local.repoBorn };
   const localNames = new Set([...Object.values(local.projectOf), ...local.commits.map((c) => c.repo)]);
   const taken = new Set(localNames);
+  const groups = new Map([...localNames].map((name) => [name, [name]]));
   const renames = kept.map((file) => {
     const rename = new Map;
-    for (const name of new Set([...file.repos, ...Object.keys(file.repoRoots)])) {
-      const mine = roots[name] ?? [];
+    for (const name of new Set([...file.repos, ...Object.keys(file.repoRoots), ...Object.keys(file.repoOrigins ?? {})])) {
       const theirs = file.repoRoots[name] ?? [];
-      const clash = taken.has(name) && mine.length > 0 && theirs.length > 0 && !theirs.some((h) => mine.includes(h));
-      const final = clash ? `${name} (${file.device.label})` : name;
+      const theirOrigins = file.repoOrigins?.[name] ?? [];
+      const candidates = groups.get(name) ?? [];
+      const match = candidates.find((candidate) => {
+        const mine = roots[candidate] ?? [];
+        const myOrigins = origins[candidate] ?? [];
+        return theirs.some((h) => mine.includes(h)) || theirOrigins.some((h) => myOrigins.includes(h)) || mine.length + myOrigins.length === 0 || theirs.length + theirOrigins.length === 0;
+      });
+      let final = match ?? name;
+      if (!match && taken.has(final)) {
+        const kind = /^(unknown|n\/a)$/i.test(file.device.kind) ? "Computer" : file.device.kind;
+        const base = name + " · " + kind;
+        final = base;
+        let index = 2;
+        while (taken.has(final))
+          final = base + " " + index++;
+      }
       rename.set(name, final);
       roots[final] = [...new Set([...roots[final] ?? [], ...theirs])];
-    }
-    for (const final of rename.values())
+      origins[final] = [...new Set([...origins[final] ?? [], ...theirOrigins])];
+      if (!match)
+        groups.set(name, [...candidates, final]);
       taken.add(final);
+    }
     return rename;
   });
   const nameIn = (i, name) => name === null ? null : renames[i].get(name) ?? name;
@@ -6809,6 +6856,7 @@ function mergeData(local, here, imports) {
       codexCache,
       repoBorn,
       repoRoots: roots,
+      repoOrigins: origins,
       projectOf,
       devices,
       duplicates
@@ -23876,7 +23924,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.47.0",
+  version: "1.47.1",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {

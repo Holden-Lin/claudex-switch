@@ -28,7 +28,13 @@ function machineKind(): string {
     try {
       const out = execFileSync("system_profiler", ["SPHardwareDataType", "-json"], { encoding: "utf-8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] });
       const name = JSON.parse(out)?.SPHardwareDataType?.[0]?.machine_name;
-      if (typeof name === "string" && /^[A-Za-z0-9 ]{2,40}$/.test(name)) return name;
+      if (typeof name === "string" && /^[A-Za-z0-9 ]{2,40}$/.test(name) && !/^(unknown|unknown model|n\/a)$/i.test(name)) return name;
+    } catch {}
+    try {
+      const model = execFileSync("sysctl", ["-n", "hw.model"], { encoding: "utf-8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      for (const kind of ["MacBook Pro", "MacBook Air", "MacBook", "Mac mini", "Mac Studio", "Mac Pro", "iMac"]) {
+        if (model.startsWith(kind.replace(/ /g, ""))) return kind;
+      }
     } catch {}
     return "Mac";
   }
@@ -64,6 +70,7 @@ export interface ExportFile {
   repos: string[];
   repoBorn: Record<string, string>;
   repoRoots: Record<string, string[]>;
+  repoOrigins?: Record<string, string[]>;
   warnings: Warning[];
   codexCache: CodexCache;
 }
@@ -86,6 +93,7 @@ export function exportData(data: WrappedData, device: DeviceInfo): ExportFile {
     repos: [...new Set(data.commits.map((c) => c.repo).concat(Object.keys(data.repoBorn)))].sort(),
     repoBorn: data.repoBorn,
     repoRoots: data.repoRoots ?? {},
+    repoOrigins: data.repoOrigins ?? {},
     warnings: data.warnings,
     codexCache: data.codexCache,
   };
@@ -132,7 +140,7 @@ export function parseExport(bytes: Buffer): ExportFile {
   };
   return {
     format: EXPORT_FORMAT, v: 1, year, createdAt: str(raw.createdAt, 40) ?? "",
-    device: { id: device.id, label: device.label ?? "device", kind: device.kind ?? "device" },
+    device: { id: device.id, label: device.label ?? "device", kind: device.kind && !/^(unknown|unknown model|n\/a)$/i.test(device.kind) ? device.kind : "Computer" },
     usage: rows(raw.usage).filter((r) => tool(r[0]) && num(r[1]) !== null && num(r[2]) !== null)
       .map((r) => [r[0], r[1], r[2], num(r[3]), str(r[4], 120) ?? "unknown", str(r[5], 300), str(r[6], 120)]),
     prompts: rows(raw.prompts).filter((r) => tool(r[0]) && num(r[1]) !== null).map((r) => [r[0], r[1], str(r[2], 120)]),
@@ -143,6 +151,7 @@ export function parseExport(bytes: Buffer): ExportFile {
     repos: names(raw.repos),
     repoBorn: record(raw.repoBorn, (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null)),
     repoRoots: record(raw.repoRoots, (x) => (Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{7,64}$/.test(h)) : null)),
+    repoOrigins: record(raw.repoOrigins, (x) => (Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{64}$/.test(h)) : null)),
     warnings: (Array.isArray(raw.warnings) ? raw.warnings : []).filter((w: unknown) => WARNINGS.includes(w as Warning)),
     codexCache: {
       tokens: num(raw.codexCache?.tokens) ?? 0,
@@ -187,26 +196,41 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
     }
   }
 
-  // Project names: another machine's "app" joins this one's only when their
-  // root commits meet (or one side has none to compare); otherwise it keeps
-  // its own name, marked with its machine.
+  // Match all groups of a name, including groups first seen on an imported machine.
+  // The same remote can have rewritten history or a shallow clone with a different root.
   const roots: Record<string, string[]> = { ...(local.repoRoots ?? {}) };
+  const origins: Record<string, string[]> = { ...(local.repoOrigins ?? {}) };
   const projectOf: Record<string, string> = { ...local.projectOf };
   const repoBorn: Record<string, string> = { ...local.repoBorn };
   const localNames = new Set([...Object.values(local.projectOf), ...local.commits.map((c) => c.repo)]);
-  // Names already taken, by this machine or an import before: a later import is compared with all of them.
   const taken = new Set(localNames);
+  const groups = new Map([...localNames].map((name) => [name, [name]]));
   const renames = kept.map((file) => {
     const rename = new Map<string, string>();
-    for (const name of new Set([...file.repos, ...Object.keys(file.repoRoots)])) {
-      const mine = roots[name] ?? [];
+    for (const name of new Set([...file.repos, ...Object.keys(file.repoRoots), ...Object.keys(file.repoOrigins ?? {})])) {
       const theirs = file.repoRoots[name] ?? [];
-      const clash = taken.has(name) && mine.length > 0 && theirs.length > 0 && !theirs.some((h) => mine.includes(h));
-      const final = clash ? `${name} (${file.device.label})` : name;
+      const theirOrigins = file.repoOrigins?.[name] ?? [];
+      const candidates = groups.get(name) ?? [];
+      const match = candidates.find((candidate) => {
+        const mine = roots[candidate] ?? [];
+        const myOrigins = origins[candidate] ?? [];
+        return theirs.some((h) => mine.includes(h)) || theirOrigins.some((h) => myOrigins.includes(h))
+          || (mine.length + myOrigins.length === 0) || (theirs.length + theirOrigins.length === 0);
+      });
+      let final = match ?? name;
+      if (!match && taken.has(final)) {
+        const kind = /^(unknown|n\/a)$/i.test(file.device.kind) ? "Computer" : file.device.kind;
+        const base = name + " · " + kind;
+        final = base;
+        let index = 2;
+        while (taken.has(final)) final = base + " " + index++;
+      }
       rename.set(name, final);
       roots[final] = [...new Set([...(roots[final] ?? []), ...theirs])];
+      origins[final] = [...new Set([...(origins[final] ?? []), ...theirOrigins])];
+      if (!match) groups.set(name, [...candidates, final]);
+      taken.add(final);
     }
-    for (const final of rename.values()) taken.add(final);
     return rename;
   });
   const nameIn = (i: number, name: string | null) => (name === null ? null : renames[i]!.get(name) ?? name);
@@ -327,6 +351,7 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
       codexCache,
       repoBorn,
       repoRoots: roots,
+      repoOrigins: origins,
       projectOf,
       devices,
       duplicates,

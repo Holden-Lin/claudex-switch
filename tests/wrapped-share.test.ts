@@ -7,10 +7,11 @@ import { analyzeWrapped, type WrappedReport } from "../src/lib/wrapped/analyze";
 import type { DeviceInfo, RepoCommit, UsageEvent, WrappedData } from "../src/lib/wrapped/collect";
 import { renderCardSvg, renderHtml } from "../src/lib/wrapped/cards";
 import { buildStory, withoutPhrases } from "../src/lib/wrapped/story";
-import { encodeExport, exportData, mergeData, parseExport, type ExportFile } from "../src/lib/wrapped/devices";
+import { encodeExport, exportData, localDevice, mergeData, parseExport, type ExportFile } from "../src/lib/wrapped/devices";
 import { collectRemote, HOST_PATTERN, remotePlan, remoteScript } from "../src/lib/wrapped/remote";
 import { buildShareSource, KIT_SCRIPT, loadKit, recommended, shareFor, type ShareData, type TemplateId } from "../src/lib/wrapped/share/share";
 import { AGENT_PROMPTS, renderSite, SAMPLE_CARDS } from "../src/lib/wrapped/share/site";
+import { repoIdentity } from "../src/lib/wrapped/collect";
 import { findRenderer, isPng } from "../src/lib/wrapped/png";
 import { reportHandler } from "../src/lib/wrapped/serve";
 import { createServer } from "http";
@@ -270,7 +271,7 @@ describe("several machines", () => {
     expect(report.devices![0]!.tokens).toBe(500 + 700 + 2000);
     expect(report.multi!.peakDevices).toBe(2);
     expect(report.multi!.firstParallelDay).toBe("2026-03-05");
-    expect(report.projects.map((p) => p.name).sort()).toEqual(["app", "app (box)", "shared"]);
+    expect(report.projects.map((p) => p.name).sort()).toEqual(["app", "app · Linux", "shared"]);
     expect(report.activeDays).toBe(new Set(["2026-03-01", "2026-03-02", "2026-03-03", "2026-03-05", "2026-03-06", "2026-04-01"]).size);
 
     // Importing the same machine again, or this machine's own export, changes nothing.
@@ -298,7 +299,45 @@ describe("several machines", () => {
     const empty = emptyData();
     const { data } = mergeData(empty, mini, [a, b, c].map((d, i) => exportData(d, [laptop, server, { id: "dddddddddddd", label: "third", kind: "Linux" }][i]!)));
     const projects = analyzeWrapped(data, at(12, 20)).projects;
-    expect(projects.map((p) => [p.name, p.tokens]).sort()).toEqual([["app (box)", 300], ["app", 150]]);
+    expect(projects.map((p) => [p.name, p.tokens]).sort()).toEqual([["app · Linux", 300], ["app", 150]]);
+  });
+
+  test("matches a later import against a previously disambiguated project", () => {
+    const a = machine((d) => { d.repoRoots = { app: ["aaaaaaa"] }; d.usage.push(usage("a", at(5, 1), 100, "/w/app")); });
+    const b = machine((d) => { d.repoRoots = { app: ["bbbbbbb"] }; d.usage.push(usage("b", at(5, 2), 300, "/w/app")); });
+    const c = machine((d) => { d.repoRoots = { app: ["bbbbbbb"] }; d.usage.push(usage("c", at(5, 3), 50, "/w/app")); });
+    const imports = [b, c].map((d, i) => exportData(d, [laptop, server][i]!));
+    const projects = analyzeWrapped(mergeData(a, mini, imports).data, at(12, 20)).projects;
+    expect(projects.map((p) => [p.name, p.tokens]).sort()).toEqual([["app · MacBook Pro", 350], ["app", 100]]);
+  });
+
+  test("merges rewritten clones by remote identity and old exports by shared roots", () => {
+    const id = repoIdentity("git@github.com:Owner/app.git")!;
+    expect(id).toBe(repoIdentity("https://user:secret@github.com/owner/app.git"));
+    expect(id).not.toBe(repoIdentity("https://github.com/another/app"));
+    const a = machine((d) => { d.repoOrigins = { app: [id] }; d.repoRoots = { app: ["aaaaaaa"] }; d.usage.push(usage("a", at(5, 1), 100, "/w/app")); });
+    const b = machine((d) => { d.repoOrigins = { app: [id] }; d.repoRoots = { app: ["bbbbbbb"] }; d.usage.push(usage("b", at(5, 2), 300, "/w/app")); });
+    const c = machine((d) => { d.repoRoots = { app: ["bbbbbbb"] }; d.usage.push(usage("c", at(5, 3), 50, "/w/app")); });
+    const file = parseExport(encodeExport(exportData(b, laptop)));
+    expect(file.repoOrigins).toEqual({ app: [id] });
+    expect(JSON.stringify(file)).not.toContain("github.com");
+    const old = exportData(c, server);
+    delete old.repoOrigins;
+    const projects = analyzeWrapped(mergeData(a, mini, [file, parseExport(encodeExport(old))]).data, at(12, 20)).projects;
+    expect(projects.map((p) => [p.name, p.tokens])).toEqual([["app", 450]]);
+  });
+
+  test.skipIf(process.platform !== "darwin")("falls back from Unknown hardware name to the Mac model identifier", async () => {
+    const bin = join(TEST_HOME, "model-bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, "system_profiler"), `#!/bin/sh\necho '{"SPHardwareDataType":[{"machine_name":"Unknown"}]}'\n`);
+    await writeFile(join(bin, "sysctl"), '#!/bin/sh\necho MacBookPro16,1\n');
+    await chmod(join(bin, "system_profiler"), 0o755);
+    await chmod(join(bin, "sysctl"), 0o755);
+    const previous = process.env.PATH;
+    process.env.PATH = bin;
+    try { expect(localDevice().kind).toBe("MacBook Pro"); }
+    finally { process.env.PATH = previous; }
   });
 
   test("a Codex thread copied to two machines adds its cache split once", () => {
