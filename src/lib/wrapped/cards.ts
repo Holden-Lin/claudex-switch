@@ -588,7 +588,6 @@ export function renderTerminal(report: WrappedReport, lang: Lang): string[] {
   const cards = buildStory(report, lang);
   const lines: string[] = [""];
   cards.forEach((card, index) => {
-    if (card.id === "cover") return;
     if (card.id === "persona" && card.viz?.kind === "persona") {
       lines.push(`  ${chalk.dim(String(index + 1).padStart(2))}  ${card.headline}${lang === "zh" ? "：" : ": "}${chalk.bold.yellow(card.viz.title)}`);
       lines.push(`      ${chalk.dim(card.viz.tagline)}`);

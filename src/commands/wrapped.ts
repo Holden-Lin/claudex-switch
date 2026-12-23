@@ -161,7 +161,7 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
   ].join("\n"));
   const progress = (message: string) => process.stderr.write(chalk.dim(`  ${message}…\n`));
   const extraDirs = (await Promise.all(options.scan.map((dir) => findRepos(dir)))).flat();
-  let data = await collectWrappedData(options.year, { progress, extraDirs });
+  let data = await collectWrappedData(options.year, { progress, extraDirs, lang: options.lang });
   const here = localDevice();
 
   if (options.exportTo) {
@@ -254,8 +254,10 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
     await serveOnTailnet(html, options, zh);
     return;
   }
-  if (options.open && options.png === undefined && !openExternalUrl(pathToFileURL(out).href)) {
-    console.log(chalk.dim(zh ? "    没能自动打开浏览器，请手动打开上面的文件。" : "    Could not open a browser automatically; open the file above."));
+  if (options.open && options.png === undefined) {
+    console.log(chalk.dim(openExternalUrl(pathToFileURL(out).href)
+      ? (zh ? "    已在浏览器中打开。" : "    Opened in your browser.")
+      : (zh ? "    没能自动打开浏览器，请手动打开上面的文件。" : "    Could not open a browser automatically; open the file above.")));
   }
   if (entry === "npx") {
     blank();

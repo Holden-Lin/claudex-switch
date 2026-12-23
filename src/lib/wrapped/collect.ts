@@ -136,6 +136,8 @@ export function yearRange(year: number): { since: number; until: number } {
 
 export interface CollectOptions {
   progress?: Progress;
+  /** Language of the progress messages (default: English). */
+  lang?: "zh" | "en";
   /** More directories whose repos count, besides those the AI tools worked in. */
   extraDirs?: string[];
 }
@@ -175,14 +177,15 @@ export async function collectWrappedData(year: number, options: CollectOptions =
     codexCache: { tokens: 0, cacheRead: 0, bySession: {} },
   };
 
-  progress("Reading Claude Code logs");
+  const reading = (zh: string, en: string) => progress(options.lang === "zh" ? `正在读取 ${zh}` : `Reading ${en}`);
+  reading("Claude Code 日志", "Claude Code logs");
   await collectClaude(sink).catch(() => {});
-  progress("Reading Codex history");
+  reading("Codex 记录", "Codex history");
   await collectCodex(sink).catch(() => {});
-  progress("Reading OpenCode history");
+  reading("OpenCode 记录", "OpenCode history");
   await collectOpenCode(sink).catch(() => {});
 
-  progress("Reading git history");
+  reading("git 提交历史", "git history");
   if ((await git(["--version"])) === null) warn(sink, "git-missing");
   const projectOf: Record<string, string> = {};
   const commonOf: Record<string, string> = {};

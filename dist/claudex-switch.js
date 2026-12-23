@@ -4454,13 +4454,14 @@ async function collectWrappedData(year, options = {}) {
     warnings: [],
     codexCache: { tokens: 0, cacheRead: 0, bySession: {} }
   };
-  progress("Reading Claude Code logs");
+  const reading = (zh, en) => progress(options.lang === "zh" ? `正在读取 ${zh}` : `Reading ${en}`);
+  reading("Claude Code 日志", "Claude Code logs");
   await collectClaude(sink).catch(() => {});
-  progress("Reading Codex history");
+  reading("Codex 记录", "Codex history");
   await collectCodex(sink).catch(() => {});
-  progress("Reading OpenCode history");
+  reading("OpenCode 记录", "OpenCode history");
   await collectOpenCode(sink).catch(() => {});
-  progress("Reading git history");
+  reading("git 提交历史", "git history");
   if (await git(["--version"]) === null)
     warn2(sink, "git-missing");
   const projectOf = {};
@@ -23494,7 +23495,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.43.1",
+  version: "1.43.2",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -30429,8 +30430,6 @@ function renderTerminal(report, lang) {
   const cards = buildStory(report, lang);
   const lines = [""];
   cards.forEach((card, index) => {
-    if (card.id === "cover")
-      return;
     if (card.id === "persona" && card.viz?.kind === "persona") {
       lines.push(`  ${source_default.dim(String(index + 1).padStart(2))}  ${card.headline}${lang === "zh" ? "：" : ": "}${source_default.bold.yellow(card.viz.title)}`);
       lines.push(`      ${source_default.dim(card.viz.tagline)}`);
@@ -30699,7 +30698,7 @@ async function wrapped(args = [], entry = "installed") {
   const progress = (message) => process.stderr.write(source_default.dim(`  ${message}…
 `));
   const extraDirs = (await Promise.all(options.scan.map((dir) => findRepos(dir)))).flat();
-  let data = await collectWrappedData(options.year, { progress, extraDirs });
+  let data = await collectWrappedData(options.year, { progress, extraDirs, lang: options.lang });
   const here = localDevice();
   if (options.exportTo) {
     await writeExport(options.exportTo, exportData(data, here));
@@ -30788,8 +30787,8 @@ async function wrapped(args = [], entry = "installed") {
     await serveOnTailnet(html, options, zh);
     return;
   }
-  if (options.open && options.png === undefined && !openExternalUrl(pathToFileURL3(out).href)) {
-    console.log(source_default.dim(zh ? "    没能自动打开浏览器，请手动打开上面的文件。" : "    Could not open a browser automatically; open the file above."));
+  if (options.open && options.png === undefined) {
+    console.log(source_default.dim(openExternalUrl(pathToFileURL3(out).href) ? zh ? "    已在浏览器中打开。" : "    Opened in your browser." : zh ? "    没能自动打开浏览器，请手动打开上面的文件。" : "    Could not open a browser automatically; open the file above."));
   }
   if (entry === "npx") {
     blank();

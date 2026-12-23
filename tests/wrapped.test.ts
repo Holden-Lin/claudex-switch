@@ -15,6 +15,7 @@ import { nodeSqliteNeedsFlag, queryRows } from "../src/providers/opencode/native
 import { forEachJsonLine, recentJsonlFiles } from "../src/lib/jsonl-files";
 import { zstdCompressSync } from "zlib";
 import { existsSync, rmSync } from "fs";
+import { stripVTControlCharacters } from "util";
 import { OPENCODE_GLOBAL_DATA_DIR } from "../src/lib/paths";
 import { resetTestHome, TEST_HOME } from "./helpers";
 
@@ -324,6 +325,18 @@ describe("wrapped report", () => {
     const terminal = renderTerminal(report, "en").join("\n");
     expect(terminal).toContain("Your phrase of the year: “继续”");
     expect(terminal).toContain("The Midnight Hacker");
+    // Every card is listed under the number printed on it, the cover included.
+    const numbers = renderTerminal(report, "zh").map((line) => /^\s+(\d+)  /.exec(stripVTControlCharacters(line))?.[1]).filter(Boolean).map(Number);
+    expect(numbers).toEqual(buildStory(report, "zh").map((_, i) => i + 1));
+  });
+
+  test("shows progress in the report's language", async () => {
+    for (const [lang, start] of [["zh", "正在读取 "], ["en", "Reading "]] as const) {
+      const lines: string[] = [];
+      await collectWrappedData(2026, { lang, progress: (line) => lines.push(line) });
+      expect(lines).toHaveLength(4);
+      expect(lines.every((line) => line.startsWith(start))).toBe(true);
+    }
   });
 
   test("share text has the year's figures and the command, never a project name", () => {
