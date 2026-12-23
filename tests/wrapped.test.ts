@@ -215,16 +215,16 @@ describe("wrapped report", () => {
 
   test("sums each tool's tokens once, from the Codex database first", () => {
     // Claude 10 (deduplicated) + 5; Codex 100 + 50 + 30 (database) + 70 (rollout it lacks); OpenCode 150.
-    expect(report.tokens.byTool).toEqual({ claude: 15, codex: 250, opencode: 150 });
+    expect(report.tokens.byTool).toEqual({ claude: 15, codex: 250, opencode: 150, antigravity: 0, cursor: 0, codebuddy: 0 });
     expect(report.tokens.total).toBe(415);
     // Codex helper runs are not sessions of their own.
-    expect(report.sessions.byTool).toEqual({ claude: 2, codex: 3, opencode: 1 });
+    expect(report.sessions.byTool).toMatchObject({ claude: 2, codex: 3, opencode: 1 });
     expect(report.tokens.topModels[0]).toEqual({ model: "gpt-x", tool: "codex", tokens: 180 });
     expect(report.tokens.topModels.map((m) => m.model)).toContain("claude-opus-5-5");
   });
 
   test("counts prompts from each tool's history", () => {
-    expect(report.prompts.byTool).toEqual({ claude: 2, codex: 1, opencode: 1 });
+    expect(report.prompts.byTool).toMatchObject({ claude: 2, codex: 1, opencode: 1 });
     expect(report.prompts.lateNight).toBe(1);
     expect(report.prompts.byHour[23]).toBe(1);
   });
@@ -254,7 +254,7 @@ describe("wrapped report", () => {
     expect(report.coverage.claude).toEqual({ from: "2026-06-14", to: "2026-06-15", days: 2 });
     const notes = coverageNotes(report);
     expect(notes[0]).toContain("30 days");
-    expect(notes.join(" ")).toContain("Codex history on this machine starts Jun 14");
+    expect(notes.join(" ")).toContain("the other tools' history on this machine starts: Codex Jun 14, OpenCode Jun 13.");
   });
 
   test("collects each request's steps and time, from Claude transcripts and Codex rollouts", async () => {
@@ -310,9 +310,9 @@ describe("wrapped report", () => {
     expect(html).not.toMatch(/<script[^>]+src=/);
     expect(html.match(/<\/script>/g)!.length).toBe(2);
     expect(html).toContain('data-anon="项目 A"');
-    // One jump button per slide (the closing page included); hovering one never shows a project name.
+    // One jump button per slide (the share card and the closing page included); hovering one never shows a project name.
     const jumps = /<div class="progress">([\s\S]*?)<\/div>/.exec(html)![1]!;
-    expect(jumps.match(/<button /g)!.length).toBe(buildStory(report, "zh").length + 1);
+    expect(jumps.match(/<button /g)!.length).toBe(buildStory(report, "zh").length + 2);
     for (const project of report.projects) expect(jumps).not.toContain(project.name);
     expect(html).toContain("Claudex-Switch-Wrapped-2026");
     // Every card is its own SVG with an explicit size, so it saves as a PNG on its own.
@@ -338,7 +338,7 @@ describe("wrapped report", () => {
     for (const [lang, start] of [["zh", "正在读取 "], ["en", "Reading "]] as const) {
       const lines: string[] = [];
       await collectWrappedData(2026, { lang, progress: (line) => lines.push(line) });
-      expect(lines).toHaveLength(4);
+      expect(lines).toHaveLength(5);
       expect(lines.every((line) => line.startsWith(start))).toBe(true);
     }
   });

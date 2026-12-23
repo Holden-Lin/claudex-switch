@@ -222,14 +222,14 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
     return;
   }
 
-  if (options.png !== undefined) {
-    await exportPngs(report, options);
-    if (!options.out && !options.serve) return;
-  }
-
-  const out = options.out ?? join(tmpdir(), `${fileStem(options.year)}.html`);
+  // One output: the report page holds every story card and the share card, and
+  // the image files are the same cards beside it.
+  const pngDir = options.png === undefined ? null : options.png || join(tmpdir(), fileStem(options.year));
+  const out = options.out ?? join(pngDir ?? tmpdir(), `${fileStem(options.year)}.html`);
   const html = renderHtml(report, options.lang);
+  if (pngDir) await mkdir(pngDir, { recursive: true });
   await writeFile(out, html);
+  if (pngDir) await exportPngs(report, options, pngDir, out);
   if (options.png === undefined) {
     for (const line of renderTerminal(report, options.lang)) console.log(line);
     blank();
@@ -241,8 +241,9 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
     blank();
   }
   console.log(`    ${zh ? "报告：" : "Report saved to "}${chalk.cyan(out)}`);
+  if (pngDir) console.log(chalk.dim(zh ? "    报告页含项目名，只给自己看；分享请发上面的图片。" : "    The report page names your projects, so keep it to yourself; share the images above."));
   if (options.png === undefined) {
-    console.log(chalk.dim(zh ? "    逐张翻看，最后点「制作我的年度名片」，挑一张最能代表你的发出去。" : "    Flip through, then hit “Make my card” to pick the one that's most you."));
+    console.log(chalk.dim(zh ? "    逐张翻看，最后一张就是可以发出去的年度名片，模板和数字都能换。" : "    Flip through: the last card is the one to share, and its template and figures are yours to change."));
     if (!options.scan.length) {
       console.log(chalk.dim(zh
         ? `    只统计了 AI 工具用过的仓库；加 --scan <目录> 可把某个目录下的仓库都算进来。`
@@ -263,6 +264,10 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
       ? (zh ? "    已在浏览器中打开。" : "    Opened in your browser.")
       : (zh ? "    没能自动打开浏览器，请手动打开上面的文件。" : "    Could not open a browser automatically; open the file above.")));
   }
+  if (pngDir) {
+    blank();
+    return;
+  }
   if (entry === "npx") {
     blank();
     console.log(zh ? "  用 Claudex Switch 管理你的 AI 编程账号与额度：" : "  Manage your AI coding accounts and quotas");
@@ -275,12 +280,10 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
 }
 
 /** Share cards as PNG files: the recommended templates, or the one asked for; the story too with --all. */
-async function exportPngs(report: WrappedReport, options: WrappedOptions): Promise<void> {
+async function exportPngs(report: WrappedReport, options: WrappedOptions, dir: string, reportFile: string): Promise<void> {
   const zh = options.lang === "zh";
   const kit = loadKit();
   const source = buildShareSource(report);
-  const dir = options.png || join(tmpdir(), fileStem(options.year));
-  await mkdir(dir, { recursive: true });
   let templates = recommended(source);
   if (options.template) {
     if (!source.templates.some((t) => t.id === options.template)) {
@@ -323,6 +326,7 @@ async function exportPngs(report: WrappedReport, options: WrappedOptions): Promi
   await writeFile(join(dir, "share.txt"), `${text}\n`);
   const summary = {
     year: report.year,
+    report: reportFile,
     cards: cards.map((card, i) => ({ file: files[i], template: card.template, title: kit.cardTitle(card), theme: card.theme, ratio: card.ratio, lang: card.lang })),
     story: files.slice(cards.length),
     shareText: text,
@@ -351,7 +355,6 @@ async function exportPngs(report: WrappedReport, options: WrappedOptions): Promi
   console.log(chalk.dim(options.showProjects
     ? zh ? "    卡片里含项目名，分享前请确认。" : "    These cards include project names: check before sharing."
     : zh ? "    卡片只含数字，不含项目名、路径和口头禅。" : "    Cards hold figures only: no project names, paths or prompts."));
-  blank();
 }
 
 /** Lets the person pick machines found through Tailscale and SSH config. */

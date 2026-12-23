@@ -464,10 +464,10 @@ var init_lock = __esm(() => {
   init_file_lock();
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/key.js
+// node_modules/@inquirer/core/dist/esm/lib/key.js
 var isUpKey = (key, keybindings = []) => key.name === "up" || keybindings.includes("vim") && key.name === "k" || keybindings.includes("emacs") && key.ctrl && key.name === "p", isDownKey = (key, keybindings = []) => key.name === "down" || keybindings.includes("vim") && key.name === "j" || keybindings.includes("emacs") && key.ctrl && key.name === "n", isSpaceKey = (key) => key.name === "space", isBackspaceKey = (key) => key.name === "backspace", isTabKey = (key) => key.name === "tab", isNumberKey = (key) => "1234567890".includes(key.name), isEnterKey = (key) => key.name === "enter" || key.name === "return";
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/errors.js
+// node_modules/@inquirer/core/dist/esm/lib/errors.js
 var AbortPromptError, CancelPromptError, ExitPromptError, HookError, ValidationError;
 var init_errors = __esm(() => {
   AbortPromptError = class AbortPromptError extends Error {
@@ -493,7 +493,7 @@ var init_errors = __esm(() => {
   };
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/hook-engine.js
+// node_modules/@inquirer/core/dist/esm/lib/hook-engine.js
 import { AsyncLocalStorage, AsyncResource } from "node:async_hooks";
 function createStore(rl) {
   const store = {
@@ -602,7 +602,7 @@ var init_hook_engine = __esm(() => {
   };
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/use-state.js
+// node_modules/@inquirer/core/dist/esm/lib/use-state.js
 import { AsyncResource as AsyncResource2 } from "node:async_hooks";
 function useState(defaultValue) {
   return withPointer((pointer) => {
@@ -624,7 +624,7 @@ var init_use_state = __esm(() => {
   init_hook_engine();
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/use-effect.js
+// node_modules/@inquirer/core/dist/esm/lib/use-effect.js
 function useEffect(cb, depArray) {
   withPointer((pointer) => {
     const oldDeps = pointer.get();
@@ -639,7 +639,7 @@ var init_use_effect = __esm(() => {
   init_hook_engine();
 });
 
-// ../../node_modules/yoctocolors-cjs/index.js
+// node_modules/yoctocolors-cjs/index.js
 var require_yoctocolors_cjs = __commonJS(function(exports, module) {
   var tty = __require("node:tty");
   var hasColors = tty?.WriteStream?.prototype?.hasColors?.() ?? false;
@@ -713,7 +713,7 @@ var require_yoctocolors_cjs = __commonJS(function(exports, module) {
   module.exports = colors;
 });
 
-// ../../node_modules/@inquirer/figures/dist/esm/index.js
+// node_modules/@inquirer/figures/dist/esm/index.js
 import process2 from "node:process";
 function isUnicodeSupported() {
   if (process2.platform !== "win32") {
@@ -1005,7 +1005,7 @@ var init_esm = __esm(() => {
   replacements = Object.entries(specialMainSymbols);
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/theme.js
+// node_modules/@inquirer/core/dist/esm/lib/theme.js
 var import_yoctocolors_cjs, defaultTheme;
 var init_theme = __esm(() => {
   init_esm();
@@ -1031,7 +1031,7 @@ var init_theme = __esm(() => {
   };
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/make-theme.js
+// node_modules/@inquirer/core/dist/esm/lib/make-theme.js
 function isPlainObject(value) {
   if (typeof value !== "object" || value === null)
     return false;
@@ -1062,7 +1062,7 @@ var init_make_theme = __esm(() => {
   init_theme();
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/use-prefix.js
+// node_modules/@inquirer/core/dist/esm/lib/use-prefix.js
 function usePrefix({ status = "idle", theme }) {
   const [showLoader, setShowLoader] = useState(false);
   const [tick, setTick] = useState(0);
@@ -1098,7 +1098,7 @@ var init_use_prefix = __esm(() => {
   init_make_theme();
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/use-memo.js
+// node_modules/@inquirer/core/dist/esm/lib/use-memo.js
 function useMemo(fn, dependencies) {
   return withPointer((pointer) => {
     const prev = pointer.get();
@@ -1114,7 +1114,7 @@ var init_use_memo = __esm(() => {
   init_hook_engine();
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/use-ref.js
+// node_modules/@inquirer/core/dist/esm/lib/use-ref.js
 function useRef(val) {
   return useState({ current: val })[0];
 }
@@ -1122,7 +1122,7 @@ var init_use_ref = __esm(() => {
   init_use_state();
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/use-keypress.js
+// node_modules/@inquirer/core/dist/esm/lib/use-keypress.js
 function useKeypress(userHandler) {
   const signal = useRef(userHandler);
   signal.current = userHandler;
@@ -1146,7 +1146,7 @@ var init_use_keypress = __esm(() => {
   init_hook_engine();
 });
 
-// ../../node_modules/cli-width/index.js
+// node_modules/cli-width/index.js
 var require_cli_width = __commonJS(function(exports, module) {
   module.exports = cliWidth;
   function normalizeOpts(options) {
@@ -1186,7 +1186,7 @@ var require_cli_width = __commonJS(function(exports, module) {
   }
 });
 
-// ../../node_modules/ansi-regex/index.js
+// node_modules/ansi-regex/index.js
 var require_ansi_regex = __commonJS(function(exports, module) {
   module.exports = ({ onlyFirst = false } = {}) => {
     const pattern = [
@@ -1197,13 +1197,13 @@ var require_ansi_regex = __commonJS(function(exports, module) {
   };
 });
 
-// ../../node_modules/strip-ansi/index.js
+// node_modules/strip-ansi/index.js
 var require_strip_ansi = __commonJS(function(exports, module) {
   var ansiRegex = require_ansi_regex();
   module.exports = (string) => typeof string === "string" ? string.replace(ansiRegex(), "") : string;
 });
 
-// ../../node_modules/is-fullwidth-code-point/index.js
+// node_modules/is-fullwidth-code-point/index.js
 var require_is_fullwidth_code_point = __commonJS(function(exports, module) {
   var isFullwidthCodePoint = (codePoint) => {
     if (Number.isNaN(codePoint)) {
@@ -1218,14 +1218,14 @@ var require_is_fullwidth_code_point = __commonJS(function(exports, module) {
   module.exports.default = isFullwidthCodePoint;
 });
 
-// ../../node_modules/emoji-regex/index.js
+// node_modules/emoji-regex/index.js
 var require_emoji_regex = __commonJS(function(exports, module) {
   module.exports = function() {
     return /\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62(?:\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67|\uDB40\uDC73\uDB40\uDC63\uDB40\uDC74|\uDB40\uDC77\uDB40\uDC6C\uDB40\uDC73)\uDB40\uDC7F|\uD83D\uDC68(?:\uD83C\uDFFC\u200D(?:\uD83E\uDD1D\u200D\uD83D\uDC68\uD83C\uDFFB|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\uD83C\uDFFF\u200D(?:\uD83E\uDD1D\u200D\uD83D\uDC68(?:\uD83C[\uDFFB-\uDFFE])|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\uD83C\uDFFE\u200D(?:\uD83E\uDD1D\u200D\uD83D\uDC68(?:\uD83C[\uDFFB-\uDFFD])|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\uD83C\uDFFD\u200D(?:\uD83E\uDD1D\u200D\uD83D\uDC68(?:\uD83C[\uDFFB\uDFFC])|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\u200D(?:\u2764\uFE0F\u200D(?:\uD83D\uDC8B\u200D)?\uD83D\uDC68|(?:\uD83D[\uDC68\uDC69])\u200D(?:\uD83D\uDC66\u200D\uD83D\uDC66|\uD83D\uDC67\u200D(?:\uD83D[\uDC66\uDC67]))|\uD83D\uDC66\u200D\uD83D\uDC66|\uD83D\uDC67\u200D(?:\uD83D[\uDC66\uDC67])|(?:\uD83D[\uDC68\uDC69])\u200D(?:\uD83D[\uDC66\uDC67])|[\u2695\u2696\u2708]\uFE0F|\uD83D[\uDC66\uDC67]|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|(?:\uD83C\uDFFB\u200D[\u2695\u2696\u2708]|\uD83C\uDFFF\u200D[\u2695\u2696\u2708]|\uD83C\uDFFE\u200D[\u2695\u2696\u2708]|\uD83C\uDFFD\u200D[\u2695\u2696\u2708]|\uD83C\uDFFC\u200D[\u2695\u2696\u2708])\uFE0F|\uD83C\uDFFB\u200D(?:\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\uD83C[\uDFFB-\uDFFF])|(?:\uD83E\uDDD1\uD83C\uDFFB\u200D\uD83E\uDD1D\u200D\uD83E\uDDD1|\uD83D\uDC69\uD83C\uDFFC\u200D\uD83E\uDD1D\u200D\uD83D\uDC69)\uD83C\uDFFB|\uD83E\uDDD1(?:\uD83C\uDFFF\u200D\uD83E\uDD1D\u200D\uD83E\uDDD1(?:\uD83C[\uDFFB-\uDFFF])|\u200D\uD83E\uDD1D\u200D\uD83E\uDDD1)|(?:\uD83E\uDDD1\uD83C\uDFFE\u200D\uD83E\uDD1D\u200D\uD83E\uDDD1|\uD83D\uDC69\uD83C\uDFFF\u200D\uD83E\uDD1D\u200D(?:\uD83D[\uDC68\uDC69]))(?:\uD83C[\uDFFB-\uDFFE])|(?:\uD83E\uDDD1\uD83C\uDFFC\u200D\uD83E\uDD1D\u200D\uD83E\uDDD1|\uD83D\uDC69\uD83C\uDFFD\u200D\uD83E\uDD1D\u200D\uD83D\uDC69)(?:\uD83C[\uDFFB\uDFFC])|\uD83D\uDC69(?:\uD83C\uDFFE\u200D(?:\uD83E\uDD1D\u200D\uD83D\uDC68(?:\uD83C[\uDFFB-\uDFFD\uDFFF])|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\uD83C\uDFFC\u200D(?:\uD83E\uDD1D\u200D\uD83D\uDC68(?:\uD83C[\uDFFB\uDFFD-\uDFFF])|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\uD83C\uDFFB\u200D(?:\uD83E\uDD1D\u200D\uD83D\uDC68(?:\uD83C[\uDFFC-\uDFFF])|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\uD83C\uDFFD\u200D(?:\uD83E\uDD1D\u200D\uD83D\uDC68(?:\uD83C[\uDFFB\uDFFC\uDFFE\uDFFF])|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\u200D(?:\u2764\uFE0F\u200D(?:\uD83D\uDC8B\u200D(?:\uD83D[\uDC68\uDC69])|\uD83D[\uDC68\uDC69])|\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD])|\uD83C\uDFFF\u200D(?:\uD83C[\uDF3E\uDF73\uDF93\uDFA4\uDFA8\uDFEB\uDFED]|\uD83D[\uDCBB\uDCBC\uDD27\uDD2C\uDE80\uDE92]|\uD83E[\uDDAF-\uDDB3\uDDBC\uDDBD]))|\uD83D\uDC69\u200D\uD83D\uDC69\u200D(?:\uD83D\uDC66\u200D\uD83D\uDC66|\uD83D\uDC67\u200D(?:\uD83D[\uDC66\uDC67]))|(?:\uD83E\uDDD1\uD83C\uDFFD\u200D\uD83E\uDD1D\u200D\uD83E\uDDD1|\uD83D\uDC69\uD83C\uDFFE\u200D\uD83E\uDD1D\u200D\uD83D\uDC69)(?:\uD83C[\uDFFB-\uDFFD])|\uD83D\uDC69\u200D\uD83D\uDC66\u200D\uD83D\uDC66|\uD83D\uDC69\u200D\uD83D\uDC69\u200D(?:\uD83D[\uDC66\uDC67])|(?:\uD83D\uDC41\uFE0F\u200D\uD83D\uDDE8|\uD83D\uDC69(?:\uD83C\uDFFF\u200D[\u2695\u2696\u2708]|\uD83C\uDFFE\u200D[\u2695\u2696\u2708]|\uD83C\uDFFC\u200D[\u2695\u2696\u2708]|\uD83C\uDFFB\u200D[\u2695\u2696\u2708]|\uD83C\uDFFD\u200D[\u2695\u2696\u2708]|\u200D[\u2695\u2696\u2708])|(?:(?:\u26F9|\uD83C[\uDFCB\uDFCC]|\uD83D\uDD75)\uFE0F|\uD83D\uDC6F|\uD83E[\uDD3C\uDDDE\uDDDF])\u200D[\u2640\u2642]|(?:\u26F9|\uD83C[\uDFCB\uDFCC]|\uD83D\uDD75)(?:\uD83C[\uDFFB-\uDFFF])\u200D[\u2640\u2642]|(?:\uD83C[\uDFC3\uDFC4\uDFCA]|\uD83D[\uDC6E\uDC71\uDC73\uDC77\uDC81\uDC82\uDC86\uDC87\uDE45-\uDE47\uDE4B\uDE4D\uDE4E\uDEA3\uDEB4-\uDEB6]|\uD83E[\uDD26\uDD37-\uDD39\uDD3D\uDD3E\uDDB8\uDDB9\uDDCD-\uDDCF\uDDD6-\uDDDD])(?:(?:\uD83C[\uDFFB-\uDFFF])\u200D[\u2640\u2642]|\u200D[\u2640\u2642])|\uD83C\uDFF4\u200D\u2620)\uFE0F|\uD83D\uDC69\u200D\uD83D\uDC67\u200D(?:\uD83D[\uDC66\uDC67])|\uD83C\uDFF3\uFE0F\u200D\uD83C\uDF08|\uD83D\uDC15\u200D\uD83E\uDDBA|\uD83D\uDC69\u200D\uD83D\uDC66|\uD83D\uDC69\u200D\uD83D\uDC67|\uD83C\uDDFD\uD83C\uDDF0|\uD83C\uDDF4\uD83C\uDDF2|\uD83C\uDDF6\uD83C\uDDE6|[#\*0-9]\uFE0F\u20E3|\uD83C\uDDE7(?:\uD83C[\uDDE6\uDDE7\uDDE9-\uDDEF\uDDF1-\uDDF4\uDDF6-\uDDF9\uDDFB\uDDFC\uDDFE\uDDFF])|\uD83C\uDDF9(?:\uD83C[\uDDE6\uDDE8\uDDE9\uDDEB-\uDDED\uDDEF-\uDDF4\uDDF7\uDDF9\uDDFB\uDDFC\uDDFF])|\uD83C\uDDEA(?:\uD83C[\uDDE6\uDDE8\uDDEA\uDDEC\uDDED\uDDF7-\uDDFA])|\uD83E\uDDD1(?:\uD83C[\uDFFB-\uDFFF])|\uD83C\uDDF7(?:\uD83C[\uDDEA\uDDF4\uDDF8\uDDFA\uDDFC])|\uD83D\uDC69(?:\uD83C[\uDFFB-\uDFFF])|\uD83C\uDDF2(?:\uD83C[\uDDE6\uDDE8-\uDDED\uDDF0-\uDDFF])|\uD83C\uDDE6(?:\uD83C[\uDDE8-\uDDEC\uDDEE\uDDF1\uDDF2\uDDF4\uDDF6-\uDDFA\uDDFC\uDDFD\uDDFF])|\uD83C\uDDF0(?:\uD83C[\uDDEA\uDDEC-\uDDEE\uDDF2\uDDF3\uDDF5\uDDF7\uDDFC\uDDFE\uDDFF])|\uD83C\uDDED(?:\uD83C[\uDDF0\uDDF2\uDDF3\uDDF7\uDDF9\uDDFA])|\uD83C\uDDE9(?:\uD83C[\uDDEA\uDDEC\uDDEF\uDDF0\uDDF2\uDDF4\uDDFF])|\uD83C\uDDFE(?:\uD83C[\uDDEA\uDDF9])|\uD83C\uDDEC(?:\uD83C[\uDDE6\uDDE7\uDDE9-\uDDEE\uDDF1-\uDDF3\uDDF5-\uDDFA\uDDFC\uDDFE])|\uD83C\uDDF8(?:\uD83C[\uDDE6-\uDDEA\uDDEC-\uDDF4\uDDF7-\uDDF9\uDDFB\uDDFD-\uDDFF])|\uD83C\uDDEB(?:\uD83C[\uDDEE-\uDDF0\uDDF2\uDDF4\uDDF7])|\uD83C\uDDF5(?:\uD83C[\uDDE6\uDDEA-\uDDED\uDDF0-\uDDF3\uDDF7-\uDDF9\uDDFC\uDDFE])|\uD83C\uDDFB(?:\uD83C[\uDDE6\uDDE8\uDDEA\uDDEC\uDDEE\uDDF3\uDDFA])|\uD83C\uDDF3(?:\uD83C[\uDDE6\uDDE8\uDDEA-\uDDEC\uDDEE\uDDF1\uDDF4\uDDF5\uDDF7\uDDFA\uDDFF])|\uD83C\uDDE8(?:\uD83C[\uDDE6\uDDE8\uDDE9\uDDEB-\uDDEE\uDDF0-\uDDF5\uDDF7\uDDFA-\uDDFF])|\uD83C\uDDF1(?:\uD83C[\uDDE6-\uDDE8\uDDEE\uDDF0\uDDF7-\uDDFB\uDDFE])|\uD83C\uDDFF(?:\uD83C[\uDDE6\uDDF2\uDDFC])|\uD83C\uDDFC(?:\uD83C[\uDDEB\uDDF8])|\uD83C\uDDFA(?:\uD83C[\uDDE6\uDDEC\uDDF2\uDDF3\uDDF8\uDDFE\uDDFF])|\uD83C\uDDEE(?:\uD83C[\uDDE8-\uDDEA\uDDF1-\uDDF4\uDDF6-\uDDF9])|\uD83C\uDDEF(?:\uD83C[\uDDEA\uDDF2\uDDF4\uDDF5])|(?:\uD83C[\uDFC3\uDFC4\uDFCA]|\uD83D[\uDC6E\uDC71\uDC73\uDC77\uDC81\uDC82\uDC86\uDC87\uDE45-\uDE47\uDE4B\uDE4D\uDE4E\uDEA3\uDEB4-\uDEB6]|\uD83E[\uDD26\uDD37-\uDD39\uDD3D\uDD3E\uDDB8\uDDB9\uDDCD-\uDDCF\uDDD6-\uDDDD])(?:\uD83C[\uDFFB-\uDFFF])|(?:\u26F9|\uD83C[\uDFCB\uDFCC]|\uD83D\uDD75)(?:\uD83C[\uDFFB-\uDFFF])|(?:[\u261D\u270A-\u270D]|\uD83C[\uDF85\uDFC2\uDFC7]|\uD83D[\uDC42\uDC43\uDC46-\uDC50\uDC66\uDC67\uDC6B-\uDC6D\uDC70\uDC72\uDC74-\uDC76\uDC78\uDC7C\uDC83\uDC85\uDCAA\uDD74\uDD7A\uDD90\uDD95\uDD96\uDE4C\uDE4F\uDEC0\uDECC]|\uD83E[\uDD0F\uDD18-\uDD1C\uDD1E\uDD1F\uDD30-\uDD36\uDDB5\uDDB6\uDDBB\uDDD2-\uDDD5])(?:\uD83C[\uDFFB-\uDFFF])|(?:[\u231A\u231B\u23E9-\u23EC\u23F0\u23F3\u25FD\u25FE\u2614\u2615\u2648-\u2653\u267F\u2693\u26A1\u26AA\u26AB\u26BD\u26BE\u26C4\u26C5\u26CE\u26D4\u26EA\u26F2\u26F3\u26F5\u26FA\u26FD\u2705\u270A\u270B\u2728\u274C\u274E\u2753-\u2755\u2757\u2795-\u2797\u27B0\u27BF\u2B1B\u2B1C\u2B50\u2B55]|\uD83C[\uDC04\uDCCF\uDD8E\uDD91-\uDD9A\uDDE6-\uDDFF\uDE01\uDE1A\uDE2F\uDE32-\uDE36\uDE38-\uDE3A\uDE50\uDE51\uDF00-\uDF20\uDF2D-\uDF35\uDF37-\uDF7C\uDF7E-\uDF93\uDFA0-\uDFCA\uDFCF-\uDFD3\uDFE0-\uDFF0\uDFF4\uDFF8-\uDFFF]|\uD83D[\uDC00-\uDC3E\uDC40\uDC42-\uDCFC\uDCFF-\uDD3D\uDD4B-\uDD4E\uDD50-\uDD67\uDD7A\uDD95\uDD96\uDDA4\uDDFB-\uDE4F\uDE80-\uDEC5\uDECC\uDED0-\uDED2\uDED5\uDEEB\uDEEC\uDEF4-\uDEFA\uDFE0-\uDFEB]|\uD83E[\uDD0D-\uDD3A\uDD3C-\uDD45\uDD47-\uDD71\uDD73-\uDD76\uDD7A-\uDDA2\uDDA5-\uDDAA\uDDAE-\uDDCA\uDDCD-\uDDFF\uDE70-\uDE73\uDE78-\uDE7A\uDE80-\uDE82\uDE90-\uDE95])|(?:[#\*0-9\xA9\xAE\u203C\u2049\u2122\u2139\u2194-\u2199\u21A9\u21AA\u231A\u231B\u2328\u23CF\u23E9-\u23F3\u23F8-\u23FA\u24C2\u25AA\u25AB\u25B6\u25C0\u25FB-\u25FE\u2600-\u2604\u260E\u2611\u2614\u2615\u2618\u261D\u2620\u2622\u2623\u2626\u262A\u262E\u262F\u2638-\u263A\u2640\u2642\u2648-\u2653\u265F\u2660\u2663\u2665\u2666\u2668\u267B\u267E\u267F\u2692-\u2697\u2699\u269B\u269C\u26A0\u26A1\u26AA\u26AB\u26B0\u26B1\u26BD\u26BE\u26C4\u26C5\u26C8\u26CE\u26CF\u26D1\u26D3\u26D4\u26E9\u26EA\u26F0-\u26F5\u26F7-\u26FA\u26FD\u2702\u2705\u2708-\u270D\u270F\u2712\u2714\u2716\u271D\u2721\u2728\u2733\u2734\u2744\u2747\u274C\u274E\u2753-\u2755\u2757\u2763\u2764\u2795-\u2797\u27A1\u27B0\u27BF\u2934\u2935\u2B05-\u2B07\u2B1B\u2B1C\u2B50\u2B55\u3030\u303D\u3297\u3299]|\uD83C[\uDC04\uDCCF\uDD70\uDD71\uDD7E\uDD7F\uDD8E\uDD91-\uDD9A\uDDE6-\uDDFF\uDE01\uDE02\uDE1A\uDE2F\uDE32-\uDE3A\uDE50\uDE51\uDF00-\uDF21\uDF24-\uDF93\uDF96\uDF97\uDF99-\uDF9B\uDF9E-\uDFF0\uDFF3-\uDFF5\uDFF7-\uDFFF]|\uD83D[\uDC00-\uDCFD\uDCFF-\uDD3D\uDD49-\uDD4E\uDD50-\uDD67\uDD6F\uDD70\uDD73-\uDD7A\uDD87\uDD8A-\uDD8D\uDD90\uDD95\uDD96\uDDA4\uDDA5\uDDA8\uDDB1\uDDB2\uDDBC\uDDC2-\uDDC4\uDDD1-\uDDD3\uDDDC-\uDDDE\uDDE1\uDDE3\uDDE8\uDDEF\uDDF3\uDDFA-\uDE4F\uDE80-\uDEC5\uDECB-\uDED2\uDED5\uDEE0-\uDEE5\uDEE9\uDEEB\uDEEC\uDEF0\uDEF3-\uDEFA\uDFE0-\uDFEB]|\uD83E[\uDD0D-\uDD3A\uDD3C-\uDD45\uDD47-\uDD71\uDD73-\uDD76\uDD7A-\uDDA2\uDDA5-\uDDAA\uDDAE-\uDDCA\uDDCD-\uDDFF\uDE70-\uDE73\uDE78-\uDE7A\uDE80-\uDE82\uDE90-\uDE95])\uFE0F|(?:[\u261D\u26F9\u270A-\u270D]|\uD83C[\uDF85\uDFC2-\uDFC4\uDFC7\uDFCA-\uDFCC]|\uD83D[\uDC42\uDC43\uDC46-\uDC50\uDC66-\uDC78\uDC7C\uDC81-\uDC83\uDC85-\uDC87\uDC8F\uDC91\uDCAA\uDD74\uDD75\uDD7A\uDD90\uDD95\uDD96\uDE45-\uDE47\uDE4B-\uDE4F\uDEA3\uDEB4-\uDEB6\uDEC0\uDECC]|\uD83E[\uDD0F\uDD18-\uDD1F\uDD26\uDD30-\uDD39\uDD3C-\uDD3E\uDDB5\uDDB6\uDDB8\uDDB9\uDDBB\uDDCD-\uDDCF\uDDD1-\uDDDD])/g;
   };
 });
 
-// ../../node_modules/string-width/index.js
+// node_modules/string-width/index.js
 var require_string_width = __commonJS(function(exports, module) {
   var stripAnsi = require_strip_ansi();
   var isFullwidthCodePoint = require_is_fullwidth_code_point();
@@ -1259,7 +1259,7 @@ var require_string_width = __commonJS(function(exports, module) {
   module.exports.default = stringWidth;
 });
 
-// ../../node_modules/color-name/index.js
+// node_modules/color-name/index.js
 var require_color_name = __commonJS(function(exports, module) {
   module.exports = {
     aliceblue: [240, 248, 255],
@@ -1413,7 +1413,7 @@ var require_color_name = __commonJS(function(exports, module) {
   };
 });
 
-// ../../node_modules/color-convert/conversions.js
+// node_modules/color-convert/conversions.js
 var require_conversions = __commonJS(function(exports, module) {
   var cssKeywords = require_color_name();
   var reverseKeywords = {};
@@ -2082,7 +2082,7 @@ var require_conversions = __commonJS(function(exports, module) {
   };
 });
 
-// ../../node_modules/color-convert/route.js
+// node_modules/color-convert/route.js
 var require_route = __commonJS(function(exports, module) {
   var conversions = require_conversions();
   function buildGraph() {
@@ -2148,7 +2148,7 @@ var require_route = __commonJS(function(exports, module) {
   };
 });
 
-// ../../node_modules/color-convert/index.js
+// node_modules/color-convert/index.js
 var require_color_convert = __commonJS(function(exports, module) {
   var conversions = require_conversions();
   var route = require_route();
@@ -2207,7 +2207,7 @@ var require_color_convert = __commonJS(function(exports, module) {
   module.exports = convert;
 });
 
-// ../../node_modules/ansi-styles/index.js
+// node_modules/ansi-styles/index.js
 var require_ansi_styles = __commonJS(function(exports, module) {
   var wrapAnsi16 = (fn, offset) => (...args) => {
     const code = fn(...args);
@@ -2343,7 +2343,7 @@ var require_ansi_styles = __commonJS(function(exports, module) {
   });
 });
 
-// ../../node_modules/wrap-ansi/index.js
+// node_modules/wrap-ansi/index.js
 var require_wrap_ansi = __commonJS(function(exports, module) {
   var stringWidth = require_string_width();
   var stripAnsi = require_strip_ansi();
@@ -2479,7 +2479,7 @@ var require_wrap_ansi = __commonJS(function(exports, module) {
   };
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/utils.js
+// node_modules/@inquirer/core/dist/esm/lib/utils.js
 function breakLines(content, width) {
   return content.split(`
 `).flatMap((line) => import_wrap_ansi.default(line, width, { trim: false, hard: true }).split(`
@@ -2496,7 +2496,7 @@ var init_utils = __esm(() => {
   import_wrap_ansi = __toESM(require_wrap_ansi(), 1);
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/pagination/use-pagination.js
+// node_modules/@inquirer/core/dist/esm/lib/pagination/use-pagination.js
 function usePointerPosition({ active, renderedItems, pageSize, loop }) {
   const state = useRef({
     lastPointer: active,
@@ -2567,7 +2567,7 @@ var init_use_pagination = __esm(() => {
   init_utils();
 });
 
-// ../../node_modules/mute-stream/lib/index.js
+// node_modules/mute-stream/lib/index.js
 var require_lib = __commonJS(function(exports, module) {
   var Stream = __require("stream");
 
@@ -2687,7 +2687,7 @@ var require_lib = __commonJS(function(exports, module) {
   module.exports = MuteStream;
 });
 
-// ../../node_modules/signal-exit/dist/mjs/signals.js
+// node_modules/signal-exit/dist/mjs/signals.js
 var signals;
 var init_signals = __esm(() => {
   signals = [];
@@ -2700,7 +2700,7 @@ var init_signals = __esm(() => {
   }
 });
 
-// ../../node_modules/signal-exit/dist/mjs/index.js
+// node_modules/signal-exit/dist/mjs/index.js
 class Emitter {
   emitted = {
     afterExit: false,
@@ -2897,7 +2897,7 @@ var init_mjs = __esm(() => {
   } = signalExitWrap(processOk(process3) ? new SignalExit(process3) : new SignalExitFallback));
 });
 
-// ../../node_modules/@inquirer/ansi/dist/esm/index.js
+// node_modules/@inquirer/ansi/dist/esm/index.js
 var ESC = "\x1B[", cursorLeft, cursorHide, cursorShow, cursorUp = (rows = 1) => rows > 0 ? `${ESC}${rows}A` : "", cursorDown = (rows = 1) => rows > 0 ? `${ESC}${rows}B` : "", cursorTo = (x, y) => {
   if (typeof y === "number" && !Number.isNaN(y)) {
     return `${ESC}${y + 1};${x + 1}H`;
@@ -2911,7 +2911,7 @@ var init_esm2 = __esm(() => {
   eraseLine = ESC + "2K";
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/screen-manager.js
+// node_modules/@inquirer/core/dist/esm/lib/screen-manager.js
 import { stripVTControlCharacters } from "node:util";
 
 class ScreenManager {
@@ -2980,7 +2980,7 @@ var init_screen_manager = __esm(() => {
   init_esm2();
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/promise-polyfill.js
+// node_modules/@inquirer/core/dist/esm/lib/promise-polyfill.js
 var PromisePolyfill;
 var init_promise_polyfill = __esm(() => {
   PromisePolyfill = class PromisePolyfill extends Promise {
@@ -2996,7 +2996,7 @@ var init_promise_polyfill = __esm(() => {
   };
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/create-prompt.js
+// node_modules/@inquirer/core/dist/esm/lib/create-prompt.js
 import * as readline2 from "node:readline";
 import { AsyncResource as AsyncResource3 } from "node:async_hooks";
 function getCallSites() {
@@ -3094,7 +3094,7 @@ var init_create_prompt = __esm(() => {
   import_mute_stream = __toESM(require_lib(), 1);
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/lib/Separator.js
+// node_modules/@inquirer/core/dist/esm/lib/Separator.js
 class Separator {
   separator = import_yoctocolors_cjs2.default.dim(Array.from({ length: 15 }).join(esm_default.line));
   type = "separator";
@@ -3113,7 +3113,7 @@ var init_Separator = __esm(() => {
   import_yoctocolors_cjs2 = __toESM(require_yoctocolors_cjs(), 1);
 });
 
-// ../../node_modules/@inquirer/core/dist/esm/index.js
+// node_modules/@inquirer/core/dist/esm/index.js
 var init_esm3 = __esm(() => {
   init_use_prefix();
   init_use_state();
@@ -3128,7 +3128,7 @@ var init_esm3 = __esm(() => {
   init_errors();
 });
 
-// ../../node_modules/@inquirer/checkbox/dist/esm/index.js
+// node_modules/@inquirer/checkbox/dist/esm/index.js
 function isSelectable(item) {
   return !Separator.isSeparator(item) && !item.disabled;
 }
@@ -3322,7 +3322,7 @@ var init_esm4 = __esm(() => {
   });
 });
 
-// ../../node_modules/@inquirer/confirm/dist/esm/index.js
+// node_modules/@inquirer/confirm/dist/esm/index.js
 function getBooleanValue(value, defaultValue) {
   let answer = defaultValue !== false;
   if (/^(y|yes)/i.test(value))
@@ -3372,7 +3372,7 @@ var init_esm5 = __esm(() => {
   });
 });
 
-// ../../node_modules/@inquirer/input/dist/esm/index.js
+// node_modules/@inquirer/input/dist/esm/index.js
 var inputTheme, esm_default4;
 var init_esm6 = __esm(() => {
   init_esm3();
@@ -3461,7 +3461,7 @@ var init_esm6 = __esm(() => {
   });
 });
 
-// ../../node_modules/@inquirer/password/dist/esm/index.js
+// node_modules/@inquirer/password/dist/esm/index.js
 var esm_default5;
 var init_esm7 = __esm(() => {
   init_esm3();
@@ -3515,7 +3515,7 @@ var init_esm7 = __esm(() => {
   });
 });
 
-// ../../node_modules/@inquirer/select/dist/esm/index.js
+// node_modules/@inquirer/select/dist/esm/index.js
 function isSelectable2(item) {
   return !Separator.isSeparator(item) && !item.disabled;
 }
@@ -3686,7 +3686,7 @@ var init_esm8 = __esm(() => {
   });
 });
 
-// ../../node_modules/@inquirer/prompts/dist/esm/index.js
+// node_modules/@inquirer/prompts/dist/esm/index.js
 var init_esm9 = __esm(() => {
   init_esm4();
   init_esm5();
@@ -3695,7 +3695,7 @@ var init_esm9 = __esm(() => {
   init_esm8();
 });
 
-// ../../node_modules/chalk/source/vendor/ansi-styles/index.js
+// node_modules/chalk/source/vendor/ansi-styles/index.js
 function assembleStyles() {
   const codes = new Map;
   for (const [groupName, group] of Object.entries(styles)) {
@@ -3871,7 +3871,7 @@ var init_ansi_styles = __esm(() => {
   ansi_styles_default = ansiStyles;
 });
 
-// ../../node_modules/chalk/source/vendor/supports-color/index.js
+// node_modules/chalk/source/vendor/supports-color/index.js
 import process4 from "node:process";
 import os from "node:os";
 import tty from "node:tty";
@@ -4005,7 +4005,7 @@ var init_supports_color = __esm(() => {
   supports_color_default = supportsColor;
 });
 
-// ../../node_modules/chalk/source/utilities.js
+// node_modules/chalk/source/utilities.js
 function stringReplaceAll(string, substring, replacer) {
   let index = string.indexOf(substring);
   if (index === -1) {
@@ -4038,7 +4038,7 @@ function stringEncaseCRLFWithFirstIndex(string, prefix, postfix, index) {
   return returnValue;
 }
 
-// ../../node_modules/chalk/source/index.js
+// node_modules/chalk/source/index.js
 function createChalk(options) {
   return chalkFactory(options);
 }
@@ -4205,6 +4205,15 @@ async function queryRows(dbPath, sql) {
   if (!await fileExists(dbPath))
     return null;
   return queryRowsAt(`${pathToFileURL(dbPath).href}?immutable=1`, sql);
+}
+async function queryWithRetry(db, sql) {
+  for (let attempt = 0;attempt < 3; attempt++) {
+    const rows = await queryRows(db, sql);
+    if (rows !== null)
+      return rows;
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+  }
+  return null;
 }
 async function queryRowsAt(dbPath, sql) {
   try {
@@ -4877,10 +4886,323 @@ async function forEachJsonLine(file, marker, onLine, accept) {
 }
 var init_jsonl_files = () => {};
 
+// src/lib/harness-logs.ts
+import { readdir as readdir11, readFile as readFile17, stat as stat10 } from "fs/promises";
+import { basename as basename5, dirname as dirname11, join as join26 } from "path";
+import { fileURLToPath as fileURLToPath2 } from "url";
+async function under(root, ...rest) {
+  return (await readdir11(root).catch(() => [])).map((name) => join26(root, name, ...rest));
+}
+async function readHarnessLogs(since, sink) {
+  await Promise.all([
+    readAntigravity(since, sink).catch(() => sink.warn?.("antigravity-db-unreadable")),
+    readCursor(since, sink).catch(() => {}),
+    readCodeBuddy(since, sink).catch(() => {})
+  ]);
+}
+function protoFields(bytes) {
+  const fields = new Map;
+  let i = 0;
+  const varint = () => {
+    let value = 0;
+    let scale = 1;
+    while (i < bytes.length) {
+      const byte = bytes[i++];
+      value += (byte & 127) * scale;
+      if (byte < 128)
+        return value;
+      scale *= 128;
+    }
+    return NaN;
+  };
+  while (i < bytes.length) {
+    const tag = varint();
+    const field = Math.floor(tag / 8);
+    const wire = tag % 8;
+    if (!(field > 0))
+      break;
+    let value;
+    if (wire === 0)
+      value = varint();
+    else if (wire === 1 || wire === 5) {
+      value = 0;
+      i += wire === 1 ? 8 : 4;
+    } else if (wire === 2) {
+      const length = varint();
+      value = bytes.subarray(i, i + length);
+      i += length;
+    } else
+      break;
+    if (Number.isNaN(value) || !(i <= bytes.length))
+      break;
+    if (!fields.has(field))
+      fields.set(field, value);
+  }
+  return fields;
+}
+async function readAntigravity(since, sink) {
+  const roots = [join26(homeDir(), ".gemini", "antigravity-cli"), ...await under(CLAUDE_PROFILES_DIR(), "agy-native", "antigravity-cli")];
+  const seen = new Set;
+  for (const root of roots) {
+    const files = [];
+    for (const name of await readdir11(join26(root, "conversations")).catch(() => [])) {
+      if (!name.endsWith(".db"))
+        continue;
+      const file = join26(root, "conversations", name);
+      const times = await Promise.all([file, `${file}-wal`].map((f) => stat10(f).then((s) => s.mtimeMs, () => 0)));
+      if (Math.max(...times) >= since)
+        files.push(file);
+    }
+    const typed = new Set;
+    await forEachJsonLine(join26(root, "history.jsonl"), '"timestamp"', (record) => {
+      if (typeof record?.conversationId === "string")
+        typed.add(record.conversationId);
+      const at = num2(record?.timestamp);
+      if (at < since || record.type === "slash_command")
+        return;
+      sink.prompt?.({
+        tool: "antigravity",
+        at,
+        cwd: typeof record.workspace === "string" && record.workspace ? record.workspace : null,
+        text: typeof record.display === "string" ? record.display : ""
+      });
+    });
+    if (!files.length)
+      continue;
+    const about = new Map;
+    for (const row of await queryWithRetry(join26(root, "conversation_summaries.db"), "SELECT conversation_id AS id, workspace_uris AS uris, parent_conversation_id AS parent FROM conversation_summaries") ?? []) {
+      let cwd = null;
+      try {
+        cwd = fileURLToPath2(JSON.parse(String(row.uris))[0]);
+      } catch {}
+      about.set(String(row.id), { cwd, helper: !!row.parent });
+    }
+    const count = (file, rows) => {
+      const id = basename5(file, ".db");
+      if (rows === null)
+        return sink.warn?.("antigravity-db-unreadable");
+      const { cwd, helper } = about.get(id) ?? { cwd: null, helper: false };
+      const add = (at, model, usage, fallbackKey) => {
+        const cacheRead = int(usage, 5);
+        const tokens = int(usage, 2) + int(usage, 3) + int(usage, 4) + cacheRead;
+        const key = string(usage, 11) || `${id}:${fallbackKey}`;
+        if (tokens <= 0 || !(at >= since) || seen.has(key))
+          return;
+        seen.add(key);
+        sink.usage({ tool: "antigravity", at, tokens, cacheRead, model, session: helper ? null : id, cwd });
+      };
+      const stepAt = new Map;
+      let turn = null;
+      const closeTurn = () => {
+        if (turn)
+          sink.turn?.(turn);
+        turn = null;
+      };
+      const compactions = [];
+      for (const row of rows) {
+        if (row.kind !== 1)
+          continue;
+        const idx = Number(row.idx);
+        const type = Number(row.type);
+        const meta = protoFields(Buffer.from(String(row.data ?? ""), "hex"));
+        const at = time(sub(meta, 1));
+        if (!at)
+          continue;
+        stepAt.set(idx, at);
+        if (type === COMPACTION_STEP)
+          compactions.push({ at, usage: sub(meta, 9), idx });
+        if (type === USER_STEP) {
+          closeTurn();
+          if (typed.has(id) && !helper && at >= since)
+            turn = { tool: "antigravity", at, steps: 0, durationMs: 0 };
+        } else if (turn) {
+          const t = turn;
+          if (at - (t.at + t.durationMs) > TURN_IDLE_MS)
+            closeTurn();
+          else {
+            t.durationMs = Math.max(t.durationMs, at - t.at);
+            if (!NOT_A_TOOL.has(type))
+              t.steps++;
+          }
+        }
+      }
+      closeTurn();
+      let at = Math.min(...stepAt.values());
+      let model = "unknown";
+      for (const row of rows) {
+        if (row.kind !== 0)
+          continue;
+        const record = protoFields(Buffer.from(String(row.data ?? ""), "hex"));
+        const steps = record.get(2);
+        const first = Buffer.isBuffer(steps) ? firstVarint(steps) : steps;
+        at = (first === undefined ? undefined : stepAt.get(first)) ?? at;
+        const call = sub(record, 1);
+        model = string(call, 19).replace(/-control$/, "") || model;
+        add(at, model, sub(call, 4), `g${row.idx}`);
+      }
+      for (const c of compactions)
+        add(c.at, model, c.usage, `s${c.idx}`);
+    };
+    files.sort();
+    for (let i = 0;i < files.length; i += 8) {
+      const batch = files.slice(i, i + 8);
+      const read = await Promise.all(batch.map((file) => queryWithRetry(file, CONVERSATION_SQL)));
+      batch.forEach((file, k) => count(file, read[k]));
+    }
+  }
+}
+function firstVarint(bytes) {
+  let value = 0;
+  let scale = 1;
+  for (const byte of bytes) {
+    value += (byte & 127) * scale;
+    if (byte < 128)
+      return value;
+    scale *= 128;
+  }
+  return;
+}
+async function readCursor(since, sink) {
+  const json = async (file) => {
+    try {
+      return JSON.parse(await readFile17(file, "utf-8"));
+    } catch {
+      return null;
+    }
+  };
+  const headless = new Set;
+  await Promise.all((await under(join26(cursorHome(), "agent-host", "sessions"))).map(async (dir) => {
+    const id = basename5(dir);
+    if (await stat10(join26(dir, "grok-headless")).catch(() => null))
+      headless.add(id);
+    const file = join26(dir, "usage.json");
+    const info = await stat10(file).catch(() => null);
+    if (!info || info.mtimeMs < since)
+      return;
+    const [record, meta] = await Promise.all([json(file), json(join26(dir, "meta.json"))]);
+    const cwd = typeof meta?.workspacePaths?.[0] === "string" ? meta.workspacePaths[0] : null;
+    for (const turn of Array.isArray(record?.turns) ? record.turns : []) {
+      const at = Date.parse(turn?.endedAt);
+      if (!(at >= since))
+        continue;
+      for (const [model, u] of Object.entries(turn.modelUsage ?? {})) {
+        const tokens = num2(u?.inputTokens) + num2(u?.outputTokens) + num2(u?.cacheCreationTokens);
+        if (tokens > 0)
+          sink.usage({ tool: "cursor", at, tokens, cacheRead: num2(u?.cachedReadTokens), model, session: id, cwd });
+      }
+    }
+  }));
+  for (const file of await recentJsonlFiles([join26(cursorHome(), "sessions")], since)) {
+    if (basename5(file) !== "prompt_history.jsonl")
+      continue;
+    let cwd = null;
+    try {
+      cwd = decodeURIComponent(basename5(dirname11(file)));
+    } catch {}
+    await forEachJsonLine(file, '"prompt"', (record) => {
+      const at = Date.parse(record?.timestamp);
+      if (!(at >= since) || headless.has(record.session_id) || record.is_bash)
+        return;
+      sink.prompt?.({ tool: "cursor", at, cwd, text: typeof record.prompt === "string" ? record.prompt : "" });
+    });
+  }
+  const chats = [join26(homeDir(), ".cursor", "chats"), ...await under(cliProxyDir(), "cursor-native", "chats")];
+  for (const chat of (await Promise.all((await Promise.all(chats.map((dir) => under(dir)))).flat().map((dir) => under(dir)))).flat()) {
+    const info = await stat10(join26(chat, "store.db")).catch(() => null);
+    if (info && info.mtimeMs >= since)
+      return sink.warn?.("cursor-old-sessions");
+  }
+}
+async function readCodeBuddy(since, sink) {
+  const dirs = [
+    process.env.CODEBUDDY_CONFIG_DIR?.trim() || join26(homeDir(), ".codebuddy"),
+    join26(homeDir(), ".codebuddy"),
+    join26(homeDir(), ".workbuddy"),
+    join26(homeDir(), ".workbuddy-ai"),
+    ...await under(cliProxyDir(), "codebuddy-native")
+  ];
+  const seen = new Set;
+  for (const file of await recentJsonlFiles(dirs.map((dir) => join26(dir, "projects")), since)) {
+    let turn = null;
+    const closeTurn = () => {
+      if (turn)
+        sink.turn?.(turn);
+      turn = null;
+    };
+    await forEachJsonLine(file, ['"usage"', '"role":"user"', '"type":"function_call"'], (record) => {
+      const at = num2(record?.timestamp);
+      if (at < since)
+        return;
+      const cwd = typeof record.cwd === "string" && record.cwd ? record.cwd : null;
+      const extra = record.providerData ?? {};
+      if (record.type === "message" && record.role === "user") {
+        const text = codeBuddyHumanText(record);
+        if (text === null)
+          return;
+        closeTurn();
+        turn = { tool: "codebuddy", at, steps: 0, durationMs: 0 };
+        sink.prompt?.({ tool: "codebuddy", at, cwd, text });
+        return;
+      }
+      if (turn) {
+        const t = turn;
+        if (at - (t.at + t.durationMs) > TURN_IDLE_MS)
+          closeTurn();
+        else {
+          t.durationMs = Math.max(t.durationMs, at - t.at);
+          if (record.type === "function_call")
+            t.steps++;
+        }
+      }
+      const usage = extra.usage;
+      const tokens = num2(usage?.inputTokens) + num2(usage?.outputTokens);
+      const key = String(extra.messageId ?? record.id);
+      if (tokens <= 0 || seen.has(key))
+        return;
+      seen.add(key);
+      sink.usage({
+        tool: "codebuddy",
+        at,
+        tokens,
+        cacheRead: num2(record.message?.usage?.cache_read_input_tokens),
+        model: typeof extra.model === "string" && extra.model ? extra.model : "unknown",
+        session: typeof record.sessionId === "string" ? record.sessionId : basename5(file, ".jsonl"),
+        cwd
+      });
+    });
+    closeTurn();
+  }
+}
+function codeBuddyHumanText(record) {
+  if (record.providerData?.skipRun || !Array.isArray(record.content))
+    return null;
+  const text = record.content.filter((b) => b?.type === "input_text").map((b) => b.text).join(`
+`);
+  const typed = (/<user_query>([\s\S]*)<\/user_query>/.exec(text)?.[1] ?? text).trim();
+  return typed && !typed.startsWith("<") ? typed : null;
+}
+var num2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0, TURN_IDLE_MS, cliProxyDir = () => join26(CLAUDEX_DIR(), "cliproxyapi"), sub = (fields, id) => {
+  const value = fields.get(id);
+  return Buffer.isBuffer(value) ? protoFields(value) : new Map;
+}, int = (fields, id) => num2(fields.get(id)), string = (fields, id) => {
+  const value = fields.get(id);
+  return Buffer.isBuffer(value) ? value.toString("utf-8") : "";
+}, time = (fields) => int(fields, 1) * 1000 + Math.floor(int(fields, 2) / 1e6), USER_STEP = 14, COMPACTION_STEP = 23, NOT_A_TOOL, CONVERSATION_SQL, cursorHome = () => process.env.GROK_HOME?.trim() || join26(homeDir(), ".grok");
+var init_harness_logs = __esm(() => {
+  init_native();
+  init_jsonl_files();
+  init_paths();
+  TURN_IDLE_MS = 30 * 60000;
+  NOT_A_TOOL = new Set([USER_STEP, 15, 17, COMPACTION_STEP, 90, 98, 99, 101]);
+  CONVERSATION_SQL = `SELECT 0 AS kind, idx, 0 AS type, hex(data) AS data FROM gen_metadata
+  UNION ALL SELECT 1, idx, step_type, hex(CASE WHEN step_type = ${COMPACTION_STEP} THEN metadata ELSE substr(metadata, 1, 32) END) FROM steps
+  ORDER BY 1, 2`;
+});
+
 // src/lib/git-lines.ts
 import { execFile as execFile4 } from "child_process";
-import { stat as stat10 } from "fs/promises";
-import { basename as basename5, dirname as dirname11 } from "path";
+import { stat as stat11 } from "fs/promises";
+import { basename as basename6, dirname as dirname12 } from "path";
 import { promisify as promisify3 } from "util";
 function claudeModelOf(coAuthors) {
   const match = /\bClaude (Opus|Sonnet|Haiku|Fable) (\d+(?:\.\d+)?)/i.exec(coAuthors);
@@ -4904,9 +5226,9 @@ async function repoName(top) {
   if (fromUrl)
     return fromUrl;
   const common = (await git(["-C", top, "rev-parse", "--path-format=absolute", "--git-common-dir"]))?.trim();
-  if (common && basename5(common) === ".git")
-    return basename5(dirname11(common));
-  return basename5(top);
+  if (common && basename6(common) === ".git")
+    return basename6(dirname12(common));
+  return basename6(top);
 }
 function repoNameFromUrl(url) {
   const name = url.trim().replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
@@ -4915,7 +5237,7 @@ function repoNameFromUrl(url) {
 async function resolveRepos(dirs) {
   const repos = new Map;
   await Promise.all([...new Set(dirs)].map(async (dir) => {
-    if (!(await stat10(dir).catch(() => null))?.isDirectory())
+    if (!(await stat11(dir).catch(() => null))?.isDirectory())
       return;
     const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
     const [common, top] = out?.trim().split(`
@@ -5054,14 +5376,14 @@ var init_git_lines = __esm(() => {
 });
 
 // src/lib/activity.ts
-import { mkdir as mkdir24, readdir as readdir11, readFile as readFile17, rename as rename12, stat as stat11, writeFile as writeFile12 } from "fs/promises";
-import { basename as basename6, join as join26 } from "path";
+import { mkdir as mkdir24, readdir as readdir12, readFile as readFile18, rename as rename12, stat as stat12, writeFile as writeFile12 } from "fs/promises";
+import { basename as basename7, join as join27 } from "path";
 function emptyActivityCache() {
   return { version: 1, startedAt: null, finishedAt: null, repos: 0, days: {} };
 }
 async function readActivityCache() {
   try {
-    const parsed = JSON.parse(await readFile17(ACTIVITY_CACHE_FILE(), "utf-8"));
+    const parsed = JSON.parse(await readFile18(ACTIVITY_CACHE_FILE(), "utf-8"));
     if (parsed?.version !== 1 || !parsed.days || typeof parsed.days !== "object") {
       return emptyActivityCache();
     }
@@ -5112,19 +5434,26 @@ async function computeActivity(now) {
   await Promise.all([
     collectClaudeTokens(since, addTokens, cwds).catch(() => {}),
     collectCodexTokens(since, addTokens, cwds).catch(() => {}),
-    collectOpenCodeTokens(since, addTokens, cwds).catch(() => {})
+    collectOpenCodeTokens(since, addTokens, cwds).catch(() => {}),
+    readHarnessLogs(since, {
+      usage: ({ at, tokens, cwd }) => {
+        addTokens(at, tokens);
+        if (cwd)
+          cwds.add(cwd);
+      }
+    }).catch(() => {})
   ]);
   const repos = await collectCommittedLines(cwds, since, days).catch(() => 0);
   return { repos, days };
 }
 async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join26(CLAUDE_DIR(), "projects")];
-  for (const profile of await readdir11(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join26(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+  const roots = [join27(CLAUDE_DIR(), "projects")];
+  for (const profile of await readdir12(CLAUDE_PROFILES_DIR()).catch(() => [])) {
+    roots.push(join27(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
   const seen = new Set;
   for (const file of await recentJsonlFiles(roots, since)) {
-    const text = await readFile17(file, "utf-8").catch(() => "");
+    const text = await readFile18(file, "utf-8").catch(() => "");
     for (const line of text.split(`
 `)) {
       if (!line.includes('"usage"'))
@@ -5145,15 +5474,15 @@ async function collectClaudeTokens(since, addTokens, cwds) {
       seen.add(key);
       if (typeof record.cwd === "string")
         cwds.add(record.cwd);
-      addTokens(at, num2(usage.input_tokens) + num2(usage.output_tokens) + num2(usage.cache_creation_input_tokens) + num2(usage.cache_read_input_tokens));
+      addTokens(at, num3(usage.input_tokens) + num3(usage.output_tokens) + num3(usage.cache_creation_input_tokens) + num3(usage.cache_read_input_tokens));
     }
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join26(CODEX_DIR(), "sessions"), join26(CODEX_DIR(), "archived_sessions")], since, true);
+  const files = await recentJsonlFiles([join27(CODEX_DIR(), "sessions"), join27(CODEX_DIR(), "archived_sessions")], since, true);
   const seen = new Set;
   for (const file of files) {
-    const rollout = basename6(file).replace(/\.jsonl(\.zst)?$/, "");
+    const rollout = basename7(file).replace(/\.jsonl(\.zst)?$/, "");
     if (seen.has(rollout))
       continue;
     seen.add(rollout);
@@ -5161,7 +5490,7 @@ async function collectCodexTokens(since, addTokens, cwds) {
     await forEachJsonLine(file, ['"token_count"', '"turn_context"', '"session_meta"'], (record) => {
       const payload = record?.payload;
       if (payload?.type === "token_count") {
-        const total = num2(payload.info?.total_token_usage?.total_tokens);
+        const total = num3(payload.info?.total_token_usage?.total_tokens);
         if (total <= previous)
           return;
         const at = Date.parse(record.timestamp);
@@ -5176,12 +5505,12 @@ async function collectCodexTokens(since, addTokens, cwds) {
 }
 async function collectOpenCodeTokens(since, addTokens, cwds) {
   const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir11(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+  for (const profileId of await readdir12(OPENCODE_PROFILES_DIR()).catch(() => [])) {
     dbs.push(openCodeProfileV2DatabaseFile(profileId));
   }
   const seen = new Set;
   for (const db of dbs) {
-    if (!await stat11(db).catch(() => null))
+    if (!await stat12(db).catch(() => null))
       continue;
     const messages = await queryRows(db, `SELECT id, time_created AS at,
          coalesce(json_extract(data, '$.tokens.input'), 0) + coalesce(json_extract(data, '$.tokens.output'), 0) +
@@ -5192,7 +5521,7 @@ async function collectOpenCodeTokens(since, addTokens, cwds) {
       if (typeof row.id !== "string" || seen.has(row.id))
         continue;
       seen.add(row.id);
-      addTokens(num2(row.at), num2(row.tokens));
+      addTokens(num3(row.at), num3(row.tokens));
     }
     const sessions = await queryRows(db, `SELECT DISTINCT directory FROM session_v2 WHERE time_updated >= ${Math.floor(since)}`);
     for (const row of sessions ?? []) {
@@ -5213,7 +5542,7 @@ async function collectCommittedLines(cwds, since, days) {
   }
   return perRepo.length;
 }
-function num2(value) {
+function num3(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 function sparkline(values) {
@@ -5260,6 +5589,7 @@ var init_activity = __esm(() => {
   init_source();
   init_paths();
   init_usage_cache();
+  init_harness_logs();
   init_jsonl_files();
   init_git_lines();
   init_native();
@@ -5268,9 +5598,9 @@ var init_activity = __esm(() => {
 });
 
 // src/lib/wrapped/collect.ts
-import { readdir as readdir13, readFile as readFile19, realpath as realpath5, stat as stat12 } from "fs/promises";
+import { readdir as readdir14, readFile as readFile20, realpath as realpath5, stat as stat13 } from "fs/promises";
 import { createHash as createHash9 } from "crypto";
-import { basename as basename7, join as join28 } from "path";
+import { basename as basename8, join as join29 } from "path";
 function yearRange(year) {
   return {
     since: new Date(year, 0, 1).getTime(),
@@ -5301,6 +5631,28 @@ async function collectWrappedData(year, options = {}) {
   await collectCodex(sink).catch(() => {});
   reading("OpenCode 记录", "OpenCode history");
   await collectOpenCode(sink).catch(() => {});
+  reading("Antigravity、Cursor、CodeBuddy 记录", "Antigravity, Cursor and CodeBuddy history");
+  await readHarnessLogs(since, {
+    usage: (event) => {
+      if (!sink.inYear(event.at))
+        return;
+      if (event.cwd)
+        sink.dirs.add(event.cwd);
+      sink.usage.push(event);
+    },
+    prompt: (event) => {
+      if (!sink.inYear(event.at))
+        return;
+      if (event.cwd)
+        sink.dirs.add(event.cwd);
+      sink.prompts.push(event);
+    },
+    turn: (turn) => {
+      if (sink.inYear(turn.at))
+        sink.turns.push(turn);
+    },
+    warn: (warning) => warn2(sink, warning)
+  });
   reading("git 提交历史", "git history");
   if (await git(["--version"]) === null)
     warn2(sink, "git-missing");
@@ -5349,9 +5701,9 @@ async function nameProjects(dirs, originOf = new Map) {
   const commonOf = {};
   const tops = new Map;
   await Promise.all([...dirs].map(async (dir) => {
-    if (!(await stat12(dir).catch(() => null))?.isDirectory())
+    if (!(await stat13(dir).catch(() => null))?.isDirectory())
       return;
-    projectOf[dir] = dir === homeDir() ? "~" : basename7(dir);
+    projectOf[dir] = dir === homeDir() ? "~" : basename8(dir);
     const out = await git(["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"]);
     const [common, top] = out?.trim().split(`
 `) ?? [];
@@ -5381,7 +5733,7 @@ function claudeConfigDirs() {
   const override = process.env.CLAUDE_CONFIG_DIR?.trim();
   if (override)
     dirs.push(override);
-  return readdir13(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join28(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
+  return readdir14(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join29(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
 }
 async function uniqueExisting(paths) {
   const real = await Promise.all(paths.map((p) => realpath5(p).catch(() => null)));
@@ -5410,7 +5762,7 @@ function claudeHumanText(record) {
   return text;
 }
 async function claudeLogFiles(since) {
-  return recentJsonlFiles((await claudeConfigDirs()).map((d) => join28(d, "projects")), since);
+  return recentJsonlFiles((await claudeConfigDirs()).map((d) => join29(d, "projects")), since);
 }
 async function readClaudeLogs(files, onUsage, onTurn) {
   const seen = new Set;
@@ -5436,7 +5788,7 @@ async function readClaudeLogs(files, onUsage, onTurn) {
         return;
       if (turn && !record.isSidechain) {
         const t = turn;
-        if (at - (t.at + t.durationMs) > TURN_IDLE_MS) {
+        if (at - (t.at + t.durationMs) > TURN_IDLE_MS2) {
           closeTurn();
         } else {
           if (Array.isArray(message.content))
@@ -5448,8 +5800,8 @@ async function readClaudeLogs(files, onUsage, onTurn) {
       if (seen.has(key))
         return;
       seen.add(key);
-      const cacheRead = num3(u.cache_read_input_tokens);
-      const tokens = num3(u.input_tokens) + num3(u.output_tokens) + num3(u.cache_creation_input_tokens) + cacheRead;
+      const cacheRead = num4(u.cache_read_input_tokens);
+      const tokens = num4(u.input_tokens) + num4(u.output_tokens) + num4(u.cache_creation_input_tokens) + cacheRead;
       if (tokens <= 0)
         return;
       onUsage({
@@ -5499,17 +5851,17 @@ async function collectClaude(sink) {
   for (const turn of ledger.turns)
     if (!turnsAt.has(turn.at))
       sink.turns.push({ tool: "claude", ...turn });
-  for (const file of await uniqueExisting(configDirs.map((d) => join28(d, "stats-cache.json")))) {
+  for (const file of await uniqueExisting(configDirs.map((d) => join29(d, "stats-cache.json")))) {
     try {
-      for (const event of claudeStatsUsage(JSON.parse(await readFile19(file, "utf-8")))) {
+      for (const event of claudeStatsUsage(JSON.parse(await readFile20(file, "utf-8")))) {
         if (sink.inYear(event.at) && !loggedDays.has(localDay(event.at)))
           sink.usage.push(event);
       }
     } catch {}
   }
-  for (const file of await uniqueExisting(configDirs.map((d) => join28(d, "history.jsonl")))) {
+  for (const file of await uniqueExisting(configDirs.map((d) => join29(d, "history.jsonl")))) {
     await forEachJsonLine(file, '"timestamp"', (record) => {
-      const at = num3(record?.timestamp);
+      const at = num4(record?.timestamp);
       if (!sink.inYear(at))
         return;
       const cwd = typeof record.project === "string" ? record.project : null;
@@ -5518,9 +5870,9 @@ async function collectClaude(sink) {
       sink.prompts.push({ tool: "claude", at, cwd, text: typeof record.display === "string" ? record.display : "" });
     });
   }
-  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join28(d, ".claude.json"))])) {
+  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join29(d, ".claude.json"))])) {
     try {
-      const projects = JSON.parse(await readFile19(file, "utf-8"))?.projects;
+      const projects = JSON.parse(await readFile20(file, "utf-8"))?.projects;
       if (projects && typeof projects === "object")
         for (const dir of Object.keys(projects))
           sink.dirs.add(dir);
@@ -5532,15 +5884,15 @@ function claudeStatsUsage(stats) {
   const sums = new Map;
   for (const day of daily)
     for (const [model, n] of Object.entries(day.tokensByModel))
-      sums.set(model, (sums.get(model) ?? 0) + num3(n));
+      sums.set(model, (sums.get(model) ?? 0) + num4(n));
   const offset = parseInt(createHash9("sha256").update(String(stats?.firstSessionDate)).digest("hex").slice(0, 8), 16) % 3600000;
   const events = [];
   for (const day of daily) {
     for (const [model, n] of Object.entries(day.tokensByModel)) {
       const u = stats.modelUsage?.[model];
-      const share = num3(n) / (sums.get(model) || 1);
-      const cacheRead = num3(u?.cacheReadInputTokens);
-      const total = num3(u?.inputTokens) + num3(u?.outputTokens) + num3(u?.cacheCreationInputTokens) + cacheRead;
+      const share = num4(n) / (sums.get(model) || 1);
+      const cacheRead = num4(u?.cacheReadInputTokens);
+      const total = num4(u?.inputTokens) + num4(u?.outputTokens) + num4(u?.cacheCreationInputTokens) + cacheRead;
       if (total * share < 1)
         continue;
       events.push({
@@ -5560,9 +5912,9 @@ function codexHome() {
   return process.env.CODEX_HOME?.trim() || CODEX_DIR();
 }
 async function codexStateDatabase() {
-  const names = await readdir13(codexHome()).catch(() => []);
+  const names = await readdir14(codexHome()).catch(() => []);
   const versions = names.map((name) => /^state_(\d+)\.sqlite$/.exec(name)).filter((m) => m !== null).sort((a, b) => Number(b[1]) - Number(a[1]));
-  return versions[0] ? join28(codexHome(), versions[0][0]) : null;
+  return versions[0] ? join29(codexHome(), versions[0][0]) : null;
 }
 async function collectCodex(sink) {
   const covered = new Set;
@@ -5585,8 +5937,8 @@ async function collectCodex(sink) {
     const helper = typeof row.source === "string" && row.source.startsWith("{");
     if (helper)
       helperThreads.add(row.id);
-    const at = num3(row.created_at) * 1000;
-    const tokens = num3(row.tokens_used);
+    const at = num4(row.created_at) * 1000;
+    const tokens = num4(row.tokens_used);
     if (!sink.inYear(at) || tokens <= 0)
       continue;
     if (cwd)
@@ -5600,7 +5952,7 @@ async function collectCodex(sink) {
       cwd
     });
   }
-  const files = await recentJsonlFiles([join28(codexHome(), "sessions"), join28(codexHome(), "archived_sessions")], sink.since, true);
+  const files = await recentJsonlFiles([join29(codexHome(), "sessions"), join29(codexHome(), "archived_sessions")], sink.since, true);
   const seenIds = new Set;
   for (const file of files.sort()) {
     const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/.exec(file)?.[1];
@@ -5652,7 +6004,7 @@ async function collectCodex(sink) {
       } else if (payload?.type === "task_complete") {
         if (turn) {
           const t = turn;
-          t.durationMs = num3(payload.duration_ms) || Math.max(0, at - t.at);
+          t.durationMs = num4(payload.duration_ms) || Math.max(0, at - t.at);
         }
         closeTurn();
       } else if (record?.type === "response_item" && (payload?.type === "function_call" || payload?.type === "custom_tool_call")) {
@@ -5660,10 +6012,10 @@ async function collectCodex(sink) {
           turn.steps++;
       } else if (payload?.type === "token_count") {
         const usage = payload?.info?.total_token_usage;
-        const total = num3(usage?.total_tokens);
+        const total = num4(usage?.total_tokens);
         if (total <= previous)
           return;
-        const cached = num3(usage?.cached_input_tokens);
+        const cached = num4(usage?.cached_input_tokens);
         if (sink.inYear(at)) {
           if (!helper)
             sink.pings.push({ tool: "codex", at, session, cwd });
@@ -5692,8 +6044,8 @@ async function collectCodex(sink) {
       sink.codexCache.bySession[fileId] = [previous, previousCached];
     }
   }
-  await forEachJsonLine(join28(codexHome(), "history.jsonl"), '"ts"', (record) => {
-    const at = num3(record?.ts) * 1000;
+  await forEachJsonLine(join29(codexHome(), "history.jsonl"), '"ts"', (record) => {
+    const at = num4(record?.ts) * 1000;
     if (!sink.inYear(at))
       return;
     sink.prompts.push({
@@ -5706,7 +6058,7 @@ async function collectCodex(sink) {
 }
 async function collectOpenCode(sink) {
   const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir13(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+  for (const profileId of await readdir14(OPENCODE_PROFILES_DIR()).catch(() => [])) {
     dbs.push(openCodeProfileV2DatabaseFile(profileId));
   }
   const seen = new Set;
@@ -5738,14 +6090,14 @@ async function collectOpenCode(sink) {
       if (cwd)
         sink.dirs.add(cwd);
       if (row.type === "user") {
-        sink.prompts.push({ tool: "opencode", at: num3(row.at), cwd, text: typeof row.text === "string" ? row.text : "" });
-      } else if (num3(row.tokens) > 0) {
+        sink.prompts.push({ tool: "opencode", at: num4(row.at), cwd, text: typeof row.text === "string" ? row.text : "" });
+      } else if (num4(row.tokens) > 0) {
         sink.usage.push({
           tool: "opencode",
-          at: num3(row.at),
-          tokens: num3(row.tokens),
-          cacheRead: num3(row.cache_read),
-          model: typeof row.model === "string" && row.model ? basename7(row.model) : "unknown",
+          at: num4(row.at),
+          tokens: num4(row.tokens),
+          cacheRead: num4(row.cache_read),
+          model: typeof row.model === "string" && row.model ? basename8(row.model) : "unknown",
           session: typeof row.session_id === "string" ? row.session_id : null,
           cwd
         });
@@ -5753,16 +6105,7 @@ async function collectOpenCode(sink) {
     }
   }
 }
-async function queryWithRetry(db, sql) {
-  for (let attempt = 0;attempt < 3; attempt++) {
-    const rows = await queryRows(db, sql);
-    if (rows !== null)
-      return rows;
-    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-  }
-  return null;
-}
-function num3(value) {
+function num4(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 function repoIdentity(remote) {
@@ -5780,21 +6123,30 @@ function repoIdentity(remote) {
     return null;
   }
 }
-var TOOLS, TURN_IDLE_MS;
+var TOOLS, TURN_IDLE_MS2, WARNINGS;
 var init_collect = __esm(() => {
   init_jsonl_files();
   init_git_lines();
   init_paths();
   init_activity();
+  init_harness_logs();
   init_usage_ledger();
   init_native();
-  TOOLS = ["claude", "codex", "opencode"];
-  TURN_IDLE_MS = 30 * 60000;
+  TOOLS = ["claude", "codex", "opencode", "antigravity", "cursor", "codebuddy"];
+  TURN_IDLE_MS2 = 30 * 60000;
+  WARNINGS = [
+    "codex-db-unreadable",
+    "codex-compressed-unreadable",
+    "opencode-db-unreadable",
+    "antigravity-db-unreadable",
+    "cursor-old-sessions",
+    "git-missing"
+  ];
 });
 
 // src/lib/usage-ledger.ts
-import { mkdir as mkdir25, readFile as readFile20, rename as rename13, writeFile as writeFile13 } from "fs/promises";
-import { basename as basename8, join as join29 } from "path";
+import { mkdir as mkdir25, readFile as readFile21, rename as rename13, writeFile as writeFile13 } from "fs/promises";
+import { basename as basename9, join as join30 } from "path";
 import { gunzipSync as gunzipSync2, gzipSync } from "zlib";
 function isRow(row) {
   if (!Array.isArray(row) || !Number.isFinite(row[1]))
@@ -5804,7 +6156,7 @@ function isRow(row) {
 async function readMonth(month) {
   let bytes;
   try {
-    bytes = await readFile20(monthFile(month));
+    bytes = await readFile21(monthFile(month));
   } catch (err) {
     if (err.code === "ENOENT")
       return [];
@@ -5820,20 +6172,20 @@ async function replaceFile2(path, content) {
 }
 async function captureUsage(now = Date.now()) {
   const due = async () => {
-    const last = await readFile20(stateFile2(), "utf-8").then((text) => Number(JSON.parse(text).capturedAt) || 0).catch(() => 0);
+    const last = await readFile21(stateFile2(), "utf-8").then((text) => Number(JSON.parse(text).capturedAt) || 0).catch(() => 0);
     return { last, due: now - last >= CAPTURE_INTERVAL_MS };
   };
   if (!(await due()).due)
     return false;
   await mkdir25(USAGE_LEDGER_DIR(), { recursive: true, mode: 448 });
-  const release = await acquireFileLock(join29(USAGE_LEDGER_DIR(), ".lock"), "usage ledger", 1000, "Claude Code");
+  const release = await acquireFileLock(join30(USAGE_LEDGER_DIR(), ".lock"), "usage ledger", 1000, "Claude Code");
   try {
     const state = await due();
     if (!state.due)
       return false;
     const usage = [];
     const turns = [];
-    await readClaudeLogs(await claudeLogFiles(Math.max(0, state.last - OVERLAP_MS)), (e) => usage.push({ key: e.key, at: e.at, tokens: e.tokens, cacheRead: e.cacheRead ?? 0, model: e.model, session: basename8(e.session), project: null, cwd: e.cwd }), (t) => {
+    await readClaudeLogs(await claudeLogFiles(Math.max(0, state.last - OVERLAP_MS)), (e) => usage.push({ key: e.key, at: e.at, tokens: e.tokens, cacheRead: e.cacheRead ?? 0, model: e.model, session: basename9(e.session), project: null, cwd: e.cwd }), (t) => {
       if (Number.isFinite(t.at))
         turns.push(t);
     });
@@ -5900,7 +6252,7 @@ async function readUsageLedger(since, until) {
 var CAPTURE_INTERVAL_MS, OVERLAP_MS, rowId = (row) => row[0] === "u" ? `u${row[2]}` : `t${row[1]}`, monthOf = (at) => {
   const d = new Date(at);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}, monthFile = (month) => join29(USAGE_LEDGER_DIR(), `${month}.jsonl.gz`), stateFile2 = () => join29(USAGE_LEDGER_DIR(), "state.json");
+}, monthFile = (month) => join30(USAGE_LEDGER_DIR(), `${month}.jsonl.gz`), stateFile2 = () => join30(USAGE_LEDGER_DIR(), "state.json");
 var init_usage_ledger = __esm(() => {
   init_file_lock();
   init_paths();
@@ -6407,8 +6759,8 @@ function analyzeWrapped(data, now = Date.now()) {
   const tokensByTool = byTool();
   const tokensByMonth = Array(12).fill(0);
   const models = new Map;
-  const sessions = { claude: new Set, codex: new Set, opencode: new Set };
-  const usageDays = { claude: [], codex: [], opencode: [] };
+  const sessions = perTool(() => new Set);
+  const usageDays = perTool(() => []);
   const recorded = new Map;
   const modelsUsed = new Set;
   const count = (event, estimated) => {
@@ -6439,7 +6791,7 @@ function analyzeWrapped(data, now = Date.now()) {
     count(event, true);
   const promptsByTool = byTool();
   const promptsByHour = Array(24).fill(0);
-  const promptDays = { claude: [], codex: [], opencode: [] };
+  const promptDays = perTool(() => []);
   for (const prompt of data.prompts) {
     const day = localDay3(prompt.at);
     promptsByTool[prompt.tool]++;
@@ -6482,7 +6834,7 @@ function analyzeWrapped(data, now = Date.now()) {
   const tokenPeak = peak([...recorded]);
   const codePeak = peak(Object.entries(days).map(([d, a]) => [d, a.added]));
   const hourPeak = peak(promptsByHour.map((n, h) => [String(h), n]));
-  const coverage = Object.fromEntries(TOOLS.map((tool) => [tool, coverageOf([...usageDays[tool], ...promptDays[tool]])]));
+  const coverage = perTool((tool) => coverageOf([...usageDays[tool], ...promptDays[tool]]));
   const claudeGaps = claudeGapsOf(data);
   return {
     year: data.year,
@@ -6498,7 +6850,7 @@ function analyzeWrapped(data, now = Date.now()) {
     },
     sessions: {
       total: TOOLS.reduce((sum, tool) => sum + sessions[tool].size, 0),
-      byTool: { claude: sessions.claude.size, codex: sessions.codex.size, opencode: sessions.opencode.size }
+      byTool: perTool((tool) => sessions[tool].size)
     },
     prompts: {
       total: data.prompts.length,
@@ -6529,7 +6881,7 @@ function analyzeWrapped(data, now = Date.now()) {
     ...devicesOf(estimates.length ? { ...data, usage: data.usage.concat(estimates) } : data) ?? {}
   };
 }
-var SLOT_MS2, byTool = () => ({ claude: 0, codex: 0, opencode: 0 }), RATE_DAYS = 30, RATE_MIN_DAYS = 5, RATE_MIN_PROMPTS = 30, RATE_DOUBLING_DAYS = 107, MIN_SPREAD = 2, DAY_MS = 86400000, LANGUAGE_OF;
+var SLOT_MS2, perTool = (make) => Object.fromEntries(TOOLS.map((tool) => [tool, make(tool)])), byTool = () => perTool(() => 0), RATE_DAYS = 30, RATE_MIN_DAYS = 5, RATE_MIN_PROMPTS = 30, RATE_DOUBLING_DAYS = 107, MIN_SPREAD = 2, DAY_MS = 86400000, LANGUAGE_OF;
 var init_analyze = __esm(() => {
   init_collect();
   init_insights();
@@ -6570,7 +6922,7 @@ var init_analyze = __esm(() => {
 // src/lib/wrapped/devices.ts
 import { execFileSync } from "child_process";
 import { createHash as createHash10 } from "crypto";
-import { readFile as readFile21, writeFile as writeFile14 } from "fs/promises";
+import { readFile as readFile22, writeFile as writeFile14 } from "fs/promises";
 import { homedir as homedir6, hostname } from "os";
 import { gunzipSync as gunzipSync3, gzipSync as gzipSync2 } from "zlib";
 function machineKind() {
@@ -6642,7 +6994,7 @@ function parseExport(bytes) {
   }
   if (raw?.format !== EXPORT_FORMAT || raw.v !== 1)
     throw new Error("not a Wrapped export file (format or version)");
-  const year = num4(raw.year);
+  const year = num5(raw.year);
   const d = raw.device ?? {};
   const device = { id: str2(d.id, 64), label: str2(d.label, 40), kind: str2(d.kind, 40) };
   if (!year || !device.id || !/^[0-9a-f]{6,64}$/.test(device.id))
@@ -6665,25 +7017,25 @@ function parseExport(bytes) {
     year,
     createdAt: str2(raw.createdAt, 40) ?? "",
     device: { id: device.id, label: device.label ?? "device", kind: device.kind && !/^(unknown|unknown model|n\/a)$/i.test(device.kind) ? device.kind : "Computer" },
-    usage: rows(raw.usage).filter((r) => tool(r[0]) && num4(r[1]) !== null && num4(r[2]) !== null).map((r) => [r[0], r[1], r[2], num4(r[3]), str2(r[4], 120) ?? "unknown", str2(r[5], 300), str2(r[6], 120)]),
-    prompts: rows(raw.prompts).filter((r) => tool(r[0]) && num4(r[1]) !== null).map((r) => [r[0], r[1], str2(r[2], 120)]),
-    turns: rows(raw.turns).filter((r) => tool(r[0]) && num4(r[1]) !== null).map((r) => [r[0], r[1], num4(r[2]) ?? 0, num4(r[3]) ?? 0]),
-    pings: rows(raw.pings).filter((r) => tool(r[0]) && num4(r[1]) !== null && str2(r[2], 300)).map((r) => [r[0], r[1], r[2], str2(r[3], 120)]),
-    commits: rows(raw.commits).filter((r) => str2(r[0], 64) && str2(r[1], 64) && num4(r[2]) !== null && str2(r[5], 120)).map((r) => [r[0], r[1], r[2], num4(r[3]) ?? 0, num4(r[4]) ?? 0, r[5], names(r[6]).slice(0, 500), str2(r[7], 60)]),
+    usage: rows(raw.usage).filter((r) => tool(r[0]) && num5(r[1]) !== null && num5(r[2]) !== null).map((r) => [r[0], r[1], r[2], num5(r[3]), str2(r[4], 120) ?? "unknown", str2(r[5], 300), str2(r[6], 120)]),
+    prompts: rows(raw.prompts).filter((r) => tool(r[0]) && num5(r[1]) !== null).map((r) => [r[0], r[1], str2(r[2], 120)]),
+    turns: rows(raw.turns).filter((r) => tool(r[0]) && num5(r[1]) !== null).map((r) => [r[0], r[1], num5(r[2]) ?? 0, num5(r[3]) ?? 0]),
+    pings: rows(raw.pings).filter((r) => tool(r[0]) && num5(r[1]) !== null && str2(r[2], 300)).map((r) => [r[0], r[1], r[2], str2(r[3], 120)]),
+    commits: rows(raw.commits).filter((r) => str2(r[0], 64) && str2(r[1], 64) && num5(r[2]) !== null && str2(r[5], 120)).map((r) => [r[0], r[1], r[2], num5(r[3]) ?? 0, num5(r[4]) ?? 0, r[5], names(r[6]).slice(0, 500), str2(r[7], 60)]),
     repos: names(raw.repos),
     repoBorn: record(raw.repoBorn, (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null),
     repoRoots: record(raw.repoRoots, (x) => Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{7,64}$/.test(h)) : null),
     repoOrigins: record(raw.repoOrigins, (x) => Array.isArray(x) ? names(x).filter((h) => /^[0-9a-f]{64}$/.test(h)) : null),
     warnings: (Array.isArray(raw.warnings) ? raw.warnings : []).filter((w) => WARNINGS.includes(w)),
     codexCache: {
-      tokens: num4(raw.codexCache?.tokens) ?? 0,
-      cacheRead: num4(raw.codexCache?.cacheRead) ?? 0,
-      ...raw.codexCache?.bySession ? { bySession: record(raw.codexCache.bySession, (x) => Array.isArray(x) && num4(x[0]) !== null && num4(x[1]) !== null ? [x[0], x[1]] : null) } : {}
+      tokens: num5(raw.codexCache?.tokens) ?? 0,
+      cacheRead: num5(raw.codexCache?.cacheRead) ?? 0,
+      ...raw.codexCache?.bySession ? { bySession: record(raw.codexCache.bySession, (x) => Array.isArray(x) && num5(x[0]) !== null && num5(x[1]) !== null ? [x[0], x[1]] : null) } : {}
     }
   };
 }
 async function readExport(path) {
-  return parseExport(await readFile21(path));
+  return parseExport(await readFile22(path));
 }
 function mergeData(local, here, imports) {
   const skipped = [];
@@ -6864,19 +7216,18 @@ function mergeData(local, here, imports) {
     skipped
   };
 }
-var EXPORT_FORMAT = "claudex-wrapped-export", hash2 = (text) => createHash10("sha256").update(text).digest("hex"), str2 = (v, max = 200) => typeof v === "string" && v.length <= max ? v : null, num4 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null, tool = (v) => TOOLS.includes(v) ? v : null, WARNINGS, PROJECT = "@project:";
+var EXPORT_FORMAT = "claudex-wrapped-export", hash2 = (text) => createHash10("sha256").update(text).digest("hex"), str2 = (v, max = 200) => typeof v === "string" && v.length <= max ? v : null, num5 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null, tool = (v) => TOOLS.includes(v) ? v : null, PROJECT = "@project:";
 var init_devices = __esm(() => {
   init_git_lines();
   init_analyze();
   init_collect();
-  WARNINGS = ["codex-db-unreadable", "codex-compressed-unreadable", "opencode-db-unreadable", "git-missing"];
 });
 
 // src/lib/wrapped/remote.ts
 import { execFile as execFile5, spawn as spawn12 } from "child_process";
 import { existsSync as existsSync2 } from "fs";
-import { readFile as readFile22 } from "fs/promises";
-import { join as join33 } from "path";
+import { readFile as readFile23 } from "fs/promises";
+import { join as join34 } from "path";
 import { promisify as promisify4 } from "util";
 function remoteScript(run) {
   return [
@@ -6890,11 +7241,11 @@ function remoteScript(run) {
 async function remotePlan(year, version, script = process.argv[1]) {
   const args = `--export - --year ${Math.trunc(year)}`;
   if (script && /(^|[\\/])cli\.js$/.test(script) && existsSync2(script)) {
-    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile22(script) };
+    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile23(script) };
   }
-  const bundled = script ? join33(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
+  const bundled = script ? join34(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
   if (bundled && existsSync2(bundled))
-    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile22(bundled) };
+    return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile23(bundled) };
   if (!/^\d+\.\d+\.\d+$/.test(version))
     throw new Error("unknown version");
   return { command: remoteScript(`npx -y @claudex-switch/wrapped@${version} ${args}`), stdin: null };
@@ -6962,7 +7313,7 @@ async function discoverHosts(home) {
       continue;
     found.push({ host, source: "tailscale", os, online: peer.Online === true });
   }
-  const config = await readFile22(join33(home, ".ssh", "config"), "utf-8").catch(() => "");
+  const config = await readFile23(join34(home, ".ssh", "config"), "utf-8").catch(() => "");
   for (const line of config.split(`
 `)) {
     const m = /^\s*Host\s+(.+)$/i.exec(line);
@@ -8075,7 +8426,7 @@ function pickOpenCodeGoModels(catalog) {
   };
 }
 
-// ../../node_modules/@magpie-community/opencode-cursor-auth/native-session.mjs
+// node_modules/@magpie-community/opencode-cursor-auth/native-session.mjs
 import { createHash as createHash2, randomBytes } from "node:crypto";
 var NATIVE_LIMITS = {
   resultWait: 120000,
@@ -9120,7 +9471,7 @@ class NativeSession {
 }
 var nativeSessions = new NativeSessionPool;
 
-// ../../node_modules/@magpie-community/opencode-cursor-auth/index.mjs
+// node_modules/@magpie-community/opencode-cursor-auth/index.mjs
 import { isDeepStrictEqual } from "node:util";
 import http2 from "node:http2";
 import { STATUS_CODES } from "node:http";
@@ -11605,7 +11956,7 @@ async function CursorAuthPlugin() {
   };
 }
 
-// ../../node_modules/@magpie-community/opencode-workbuddy-auth/index.mjs
+// node_modules/@magpie-community/opencode-workbuddy-auth/index.mjs
 import { createHash as createHash4, randomBytes as randomBytes3 } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
@@ -16145,7 +16496,7 @@ async function aliasSection(entry) {
 // src/index.ts
 init_esm9();
 import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
-import { basename as basename9, dirname as dirname13, join as join36, resolve as resolve5 } from "path";
+import { basename as basename10, dirname as dirname14, join as join37, resolve as resolve5 } from "path";
 
 // src/alias/store.ts
 init_paths();
@@ -22511,8 +22862,8 @@ function parseSnapshot(snapshot) {
 
 // src/providers/cliproxyapi/usage.ts
 init_paths();
-import { readFile as readFile18, readdir as readdir12 } from "node:fs/promises";
-import { join as join27 } from "node:path";
+import { readFile as readFile19, readdir as readdir13 } from "node:fs/promises";
+import { join as join28 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
   if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
@@ -22521,10 +22872,10 @@ async function fetchCLIProxyAPIUsage(profile) {
     return { usage: null, note: null };
   try {
     const directory = cliProxyAPIAuthDir(profile.profileId);
-    const files = (await readdir12(directory)).filter((name) => name.endsWith(".json"));
+    const files = (await readdir13(directory)).filter((name) => name.endsWith(".json"));
     if (files.length !== 1)
       return { usage: null, note: "usage n/a" };
-    const auth = JSON.parse(await readFile18(join27(directory, files[0]), "utf8"));
+    const auth = JSON.parse(await readFile19(join28(directory, files[0]), "utf8"));
     if (auth.type !== "antigravity" || typeof auth.access_token !== "string" || !auth.access_token) {
       return { usage: null, note: "usage n/a" };
     }
@@ -23380,7 +23731,7 @@ async function current2() {
 // src/commands/import.ts
 init_source();
 init_paths();
-import { readdir as readdir14 } from "fs/promises";
+import { readdir as readdir15 } from "fs/promises";
 init_fs();
 async function importAccounts() {
   blank();
@@ -23412,7 +23763,7 @@ async function importClaudeProfiles(reg) {
     return { imported: 0, skipped: 0 };
   let imported = 0;
   let skipped = 0;
-  const entries = await readdir14(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
+  const entries = await readdir15(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
   const linked = await linkedClaudeProfileNames();
   for (const entry of entries) {
     if (!entry.isDirectory())
@@ -23501,8 +23852,8 @@ import { spawn as spawn11 } from "child_process";
 init_source();
 init_esm9();
 import { randomUUID as randomUUID14 } from "node:crypto";
-import { rm as rm15, stat as stat13 } from "node:fs/promises";
-import { join as join30 } from "node:path";
+import { rm as rm15, stat as stat14 } from "node:fs/promises";
+import { join as join31 } from "node:path";
 init_fs();
 init_paths();
 async function refresh(aliasOrName, options = {}) {
@@ -23723,17 +24074,17 @@ async function refreshNativeAntigravity(alias, profileName) {
 }
 async function stagedNativeAntigravityLogin(alias, profileName) {
   const live = await prepareNativeAntigravity(profileName);
-  const staging = join30(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
+  const staging = join31(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
   try {
     const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
     const exitCode = await runLoginCommand("agy", args, env);
-    const staged = await stat13(tokenFile).catch(() => null);
+    const staged = await stat14(tokenFile).catch(() => null);
     if (exitCode !== 0)
       return { failed: "Antigravity login failed or was cancelled." };
     if (!staged?.isFile() || staged.size === 0)
       return { failed: "agy exited without a new sign-in." };
     const account = await readNativeAntigravityAccount(tokenFile);
-    const current = await stat13(live.tokenFile).catch(() => null);
+    const current = await stat14(live.tokenFile).catch(() => null);
     if (current?.isFile() && current.size > 0) {
       const expected = await readNativeAntigravityAccount(live.tokenFile);
       if (expected && account && expected !== account) {
@@ -23919,12 +24270,12 @@ async function runLoginCommand(command, args, extraEnv) {
 
 // src/lib/update.ts
 import { realpathSync as realpathSync3 } from "fs";
-import { join as join31 } from "path";
+import { join as join32 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.47.1",
+  version: "1.48.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -24055,7 +24406,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join31(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join32(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -24270,7 +24621,7 @@ init_paths();
 import { spawnSync as spawnSync11 } from "child_process";
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4 } from "fs";
 import { homedir as homedir5 } from "os";
-import { dirname as dirname12, join as join32 } from "path";
+import { dirname as dirname13, join as join33 } from "path";
 
 // src/lib/sync-check.ts
 function parseVersion(text) {
@@ -24426,7 +24777,7 @@ function runningUsers(binary) {
     return 0;
   let root;
   try {
-    root = dirname12(realpathSync4(which.out.split(`
+    root = dirname13(realpathSync4(which.out.split(`
 `)[0]));
   } catch {
     return 0;
@@ -24484,13 +24835,13 @@ function changeHold(flag, value) {
     if (installed !== version)
       console.log(`Note: ${name} ${installed ?? "?"} is installed. --hold does not install ${version}; until you do, sync-check reports the mismatch.`);
   }
-  mkdirSync2(dirname12(CLI_HOLDS_FILE()), { recursive: true });
+  mkdirSync2(dirname13(CLI_HOLDS_FILE()), { recursive: true });
   writeTextAtomicSync(CLI_HOLDS_FILE(), JSON.stringify(holds, null, 2) + `
 `);
   console.log(flag === "--hold" ? `${name} held at ${holds[name]}: sync-check will not upgrade it. Resume: claudex-switch sync-check --unhold ${name}` : `${name} released: the next sync-check --apply upgrades it again.`);
 }
 function stateDir(env = process.env) {
-  return env.CLAUDEX_SYNC_STATE_DIR || join32(homedir5(), ".local", "state", "claudex-switch", "sync");
+  return env.CLAUDEX_SYNC_STATE_DIR || join33(homedir5(), ".local", "state", "claudex-switch", "sync");
 }
 async function fetchCatalog(env) {
   try {
@@ -24515,7 +24866,7 @@ async function fetchCatalog(env) {
 }
 function codexModelList() {
   try {
-    const data = JSON.parse(readFileSync3(join32(homedir5(), ".codex", "models_cache.json"), "utf-8"));
+    const data = JSON.parse(readFileSync3(join33(homedir5(), ".codex", "models_cache.json"), "utf-8"));
     const models = Array.isArray(data) ? data : data.models ?? [];
     const ids = new Set(models.map((m) => m.slug ?? m.id ?? "").filter(Boolean));
     return ids.size ? { ids, fetched: String(data.fetched_at ?? "?"), version: firstVersion(String(data.client_version ?? "")) } : null;
@@ -24569,12 +24920,12 @@ function writeReport(report, env = process.env) {
   mkdirSync2(dir, { recursive: true });
   const text = JSON.stringify(report, null, 2) + `
 `;
-  writeTextAtomicSync(join32(dir, `${report.at.slice(0, 10)}.json`), text);
-  writeTextAtomicSync(join32(dir, "latest.json"), text);
-  return join32(dir, "latest.json");
+  writeTextAtomicSync(join33(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeTextAtomicSync(join33(dir, "latest.json"), text);
+  return join33(dir, "latest.json");
 }
 function health(env = process.env, now = new Date) {
-  const path = join32(stateDir(env), "latest.json");
+  const path = join33(stateDir(env), "latest.json");
   if (!existsSync(path))
     return { code: 1, text: `claudex-switch sync: no report yet (${path}); run claudex-switch sync-check --apply` };
   const report = JSON.parse(readFileSync3(path, "utf-8"));
@@ -26631,9 +26982,9 @@ function fail(message) {
 
 // src/commands/wrapped.ts
 init_source();
-import { mkdir as mkdir26, readdir as readdir15, writeFile as writeFile16 } from "fs/promises";
+import { mkdir as mkdir26, readdir as readdir16, writeFile as writeFile16 } from "fs/promises";
 import { homedir as homedir7, tmpdir as tmpdir6 } from "os";
-import { join as join35, resolve as resolve4 } from "path";
+import { join as join36, resolve as resolve4 } from "path";
 import { pathToFileURL as pathToFileURL3 } from "url";
 init_collect();
 init_analyze();
@@ -26658,7 +27009,14 @@ function fileStem(year) {
 }
 
 // src/lib/wrapped/story.ts
-var TOOL_NAMES = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
+var TOOL_NAMES = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
+  cursor: "Cursor",
+  codebuddy: "CodeBuddy"
+};
 var MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 var MONTHS_EN_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 function detectLang(env = process.env) {
@@ -26782,11 +27140,12 @@ function coverageNotes(report, lang) {
   } else if (late(claude)) {
     notes.push(lang === "zh" ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude, lang)}算起。` : `Claude Code keeps 30 days of session logs by default, so its usage starts ${fmtDay(claude, lang)}.`);
   }
-  for (const tool of ["codex", "opencode"]) {
-    const from = report.coverage[tool].from;
-    if (late(from)) {
-      notes.push(lang === "zh" ? `本机的 ${TOOL_NAMES[tool]} 记录从 ${fmtDay(from, lang)}开始。` : `${TOOL_NAMES[tool]} history on this machine starts ${fmtDay(from, lang)}.`);
-    }
+  const starts = TOOLS.filter((tool) => tool !== "claude" && late(report.coverage[tool].from)).map((tool) => ({ name: TOOL_NAMES[tool], day: fmtDay(report.coverage[tool].from, lang) }));
+  if (starts.length === 1) {
+    notes.push(lang === "zh" ? `本机的 ${starts[0].name} 记录从 ${starts[0].day}开始。` : `${starts[0].name} history on this machine starts ${starts[0].day}.`);
+  } else if (starts.length) {
+    const list = starts.map((s) => `${s.name} ${s.day}`);
+    notes.push(lang === "zh" ? `本机其他工具的记录起点：${list.join("、")}。` : `Where the other tools' history on this machine starts: ${list.join(", ")}.`);
   }
   const zh = lang === "zh";
   for (const warning of new Set(report.warnings)) {
@@ -26794,8 +27153,10 @@ function coverageNotes(report, lang) {
       notes.push(zh ? "没找到 git，代码量没有统计。装好 git 后重新运行即可。" : "git was not found, so lines of code are not counted. Install git and run again.");
     } else if (warning === "codex-compressed-unreadable") {
       notes.push(zh ? "这个 Node 版本读不了 Codex 的压缩记录，Codex 的部分统计可能偏少。用 Node 22.15 以上版本运行可补全。" : "This Node version cannot read Codex's compressed logs, so some Codex figures may be low. Run with Node 22.15+ to include them.");
+    } else if (warning === "cursor-old-sessions") {
+      notes.push(zh ? "Cursor 旧版 CLI 的会话不记录 token，没有计入。" : "Sessions of older Cursor CLI versions have no token record and are not counted.");
     } else {
-      const tool = warning.startsWith("codex") ? "Codex" : "OpenCode";
+      const tool = TOOL_NAMES[warning.split("-")[0]];
       notes.push(zh ? `${tool} 的数据库没能读取，它的用量可能偏少。安装 sqlite3，或用 Node 22.13 以上版本运行即可。` : `Could not read ${tool}'s database, so its usage may be undercounted. Install sqlite3 or run with Node 22.13+.`);
     }
   }
@@ -26834,7 +27195,7 @@ var PERSONAS = {
 function personaText(report, lang) {
   const i = report.insights;
   if (report.activeDays === 0) {
-    return lang === "zh" ? { title: "新手上路", tagline: "本机还没有 AI 编程记录。用 Claude Code、Codex 或 OpenCode 写点代码，再来看看。" } : { title: "Just Getting Started", tagline: "No AI coding history on this machine yet. Code with Claude Code, Codex or OpenCode, then come back." };
+    return lang === "zh" ? { title: "新手上路", tagline: "本机还没有 AI 编程记录。用 Claude Code、Codex 或其他支持的工具写点代码，再来看看。" } : { title: "Just Getting Started", tagline: "No AI coding history on this machine yet. Code with Claude Code, Codex or another supported tool, then come back." };
   }
   const [title, template] = PERSONAS[i.persona][lang];
   const values = {
@@ -26861,7 +27222,7 @@ var KICKERS = {
   cache: { zh: "上下文", en: "CONTEXT" },
   phrases: { zh: "口头禅", en: "YOUR WORDS" },
   moments: { zh: "高光时刻", en: "MOMENTS" },
-  persona: { zh: "年度名片", en: "YOUR CARD" }
+  persona: { zh: "年度称号", en: "YOUR TITLE" }
 };
 var PALETTE = {
   cover: { colors: ["#0b1026", "#3b1d6e"], accent: "#c4b5fd" },
@@ -30226,6 +30587,7 @@ var STUDIO_CSS = `
 .studio header h2 { margin: 0; font-size: 22px; } .studio header p { margin: 2px 0 0; color: rgba(255,255,255,.6); }
 .studio .preview { position: sticky; top: 12px; display: flex; justify-content: center; }
 .studio .preview svg { width: 100%; height: auto; max-height: calc(100vh - 120px); border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.own svg { max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; border-radius: 10px; }
 .studio .panel { display: flex; flex-direction: column; gap: 14px; }
 .studio fieldset { border: 1px solid rgba(255,255,255,.14); border-radius: 12px; padding: 10px 12px; margin: 0; }
 .studio legend { color: rgba(255,255,255,.65); font-size: 12px; padding: 0 4px; }
@@ -30351,6 +30713,8 @@ function studioScript(source, lang) {
     $("stProjects").parentElement.style.display = SRC.projects.length ? "" : "none";
     statRows();
     $("studioPreview").innerHTML = K.render(data());
+    // The same card on its slide in the report.
+    $("shareSlide").innerHTML = K.render(data());
   };
   $("stNick").oninput = (e) => { state.nick = e.target.value; update(); };
   $("stTitle").oninput = (e) => { state.title = e.target.value; update(); };
@@ -30358,14 +30722,16 @@ function studioScript(source, lang) {
   $("stPhrase").onchange = (e) => { state.phrase = e.target.checked; update(); };
   $("stQr").onchange = (e) => { state.qr = e.target.checked; update(); };
   const open = () => { $("studio").classList.add("open"); update(); };
-  for (const id of ["openStudio", "openStudioEnd"]) { const el = $(id); if (el) el.onclick = open; }
+  for (const id of ["openStudio", "openStudioShare", "openStudioEnd"]) { const el = $(id); if (el) el.onclick = open; }
   $("studioClose").onclick = () => $("studio").classList.remove("open");
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("studio").classList.remove("open"); }, true);
-  $("stSave").onclick = async () => {
+  const save = async () => {
     const d = data();
     const [w, h] = K.size(d);
     download(await K.toPng(K.render(d), w, h), K.fileName(d));
   };
+  $("stSave").onclick = save;
+  $("saveShare").onclick = save;
   $("stCopy").onclick = () => copy(K.shareText(data()));
   $("stPhone").onclick = () => {
     const url = K.shareUrl(data());
@@ -30376,7 +30742,8 @@ function studioScript(source, lang) {
     $("phoneDialog").showModal();
   };
   $("phoneClose").onclick = () => $("phoneDialog").close();
-  window.__wrappedStudio = { data, render: () => K.render(data()), state, update, kit: K };
+  update();
+  window.__wrappedStudio = { data, save, render: () => K.render(data()), state, update, kit: K };
 })();`;
 }
 
@@ -30385,7 +30752,14 @@ var W = 1080;
 var H = 1350;
 var PAD = 80;
 var FONT = `"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif`;
-var TOOL_COLORS = { codex: "#338ced", claude: "#e76624", opencode: "#00a888" };
+var TOOL_COLORS = {
+  codex: "#338ced",
+  claude: "#e76624",
+  opencode: "#00a888",
+  antigravity: "#d28e05",
+  cursor: "#9887ef",
+  codebuddy: "#e24d8b"
+};
 function esc(text) {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -30470,16 +30844,19 @@ function drawViz(viz, box, accent) {
       let cx = x;
       const gap = 6;
       const usable = w - gap * (viz.items.length - 1);
+      const widths = viz.items.map((item) => Math.max(14, usable * item.share));
+      widths[widths.indexOf(Math.max(...widths))] -= widths.reduce((a, b) => a + b, 0) - usable;
       parts.push('<g class="a" style="--d:2">');
-      viz.items.forEach((item) => {
-        const segment = Math.max(8, usable * item.share);
+      viz.items.forEach((item, index) => {
+        const segment = widths[index];
         parts.push(roundedBar(cx, y, segment, 64, TOOL_COLORS[item.tool]));
         cx += segment + gap;
       });
       parts.push("</g>");
+      const rowH = Math.min(110, (h - 170) / Math.max(1, viz.items.length - 1));
       viz.items.forEach((item, index) => {
-        const ry = y + 150 + index * 110;
-        parts.push(`<g class="a" style="--d:${3 + index}">`, `<rect x="${x}" y="${ry - 32}" width="34" height="34" rx="8" fill="${TOOL_COLORS[item.tool]}"/>`, text(x + 56, ry, item.label, `font-size="44" font-weight="700" fill="#fff"`), text(x + w, ry, `${item.value} · ${Math.round(item.share * 100)}%`, `font-size="44" text-anchor="end" fill="#fff" fill-opacity="0.85"`), "</g>");
+        const ry = y + 150 + index * rowH;
+        parts.push(`<g class="a" style="--d:${3 + index}">`, `<rect x="${x}" y="${ry - 32}" width="34" height="34" rx="8" fill="${TOOL_COLORS[item.tool]}"/>`, text(x + 56, ry, item.label, `font-size="44" font-weight="700" fill="#fff"`), text(x + w, ry, `${item.value} · ${item.share < 0.01 ? "<1" : Math.round(item.share * 100)}%`, `font-size="44" text-anchor="end" fill="#fff" fill-opacity="0.85"`), "</g>");
       });
       break;
     }
@@ -30688,7 +31065,11 @@ function renderHtml(report, lang) {
     star: "Star on GitHub",
     demo: "示例数据，不是你的账号",
     local: "本地生成 · 无需注册 · 不上传任何编程记录",
-    studio: "制作我的年度名片"
+    studio: "制作我的年度名片",
+    cardKicker: "年度名片",
+    cardTitle: "一张卡，带走你的这一年",
+    saveCard: "保存名片",
+    editCard: "换模板、改数字"
   } : {
     prev: "Back",
     next: "Next",
@@ -30709,7 +31090,11 @@ function renderHtml(report, lang) {
     star: "Star on GitHub",
     demo: "Example data, not your accounts",
     local: "Made on your machine · no sign-up · nothing uploaded",
-    studio: "Make my card"
+    studio: "Make my card",
+    cardKicker: "Your card",
+    cardTitle: "Your year on one card",
+    saveCard: "Save card",
+    editCard: "Change template or figures"
   };
   const stem = fileStem(report.year);
   return `<!DOCTYPE html>
@@ -30737,6 +31122,12 @@ html, body { margin: 0; height: 100%; background: #05060a; color: #fff; font: 15
 .card.active .a { animation: rise .7s cubic-bezier(.2,.7,.2,1) forwards; animation-delay: calc(var(--d) * 110ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card.active .a { animation: none; opacity: 1; } }
+.sharecard { background: linear-gradient(160deg, #0b1026, #1d1440 60%, #2a1650); padding: clamp(12px, 3.5%, 28px); cursor: default; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.sharecard .kicker { color: #c4b5fd; font-weight: 700; letter-spacing: .18em; font-size: 11px; text-transform: uppercase; }
+.sharecard h2 { margin: 0; font-size: clamp(16px, 2.8vh, 22px); }
+/* The card keeps its own shape (1:1, 4:5 or 9:16) inside the slide. */
+.sharecard .own { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+.sharecard .links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .end { background: linear-gradient(160deg, #0b1026, #1d1440 60%, #2a1650); padding: clamp(16px, 4.5%, 34px); overflow-y: auto; cursor: default; display: flex; flex-direction: column; gap: 12px; }
 .end .kicker { color: #c4b5fd; font-weight: 700; letter-spacing: .18em; font-size: 11px; text-transform: uppercase; }
 .end h2 { margin: 0; font-size: clamp(18px, 3.4vh, 26px); line-height: 1.25; }
@@ -30768,12 +31159,18 @@ dialog textarea { width: 100%; height: 220px; background: #05060a; color: #fff; 
 </head>
 <body>
 <div class="stage">
-  <div class="progress">${[...cards, null].map((card, index) => {
-    const label = esc(`${index + 1} · ${card ? card.headlineAnon ?? card.headline : t.endKicker}`);
+  <div class="progress">${[...cards, t.cardTitle, t.endKicker].map((card, index) => {
+    const label = esc(`${index + 1} · ${typeof card === "string" ? card : card.headlineAnon ?? card.headline}`);
     return `<button type="button"${index === 0 ? ` class="done" aria-current="true"` : ""} title="${label}" aria-label="${label}"></button>`;
   }).join("")}</div>
   <div class="deck" id="deck">
 ${figures}
+  <section class="card sharecard" data-id="share">
+    <div class="kicker">${esc(t.cardKicker)}</div>
+    <h2>${esc(t.cardTitle)}</h2>
+    <div class="own" id="shareSlide"></div>
+    <div class="links"><button id="saveShare" class="primary">${esc(t.saveCard)}</button><button id="openStudioShare">${esc(t.editCard)}</button></div>
+  </section>
   <section class="card end" data-id="end">
     <div class="kicker">${esc(t.endKicker)}</div>
     <h2>${esc(promo.title)}</h2>
@@ -30827,7 +31224,7 @@ ${studioMarkup(lang)}
       if (i === current) bar.setAttribute("aria-current", "true"); else bar.removeAttribute("aria-current");
     });
     const onCard = current < cards.length;
-    document.getElementById("save").disabled = !onCard;
+    document.getElementById("save").disabled = !onCard && slides[current].dataset.id !== "share";
   };
   document.getElementById("deck").addEventListener("click", (e) => {
     if (e.target.closest("a, button, code, pre, textarea")) return;
@@ -30917,12 +31314,16 @@ ${studioMarkup(lang)}
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
   const name = (i) => ${JSON.stringify(stem)} + "-" + String(i + 1).padStart(2, "0") + ".png";
-  document.getElementById("save").onclick = async () => { if (current < cards.length) download(await png(cards[current]), name(current)); };
+  document.getElementById("save").onclick = async () => {
+    if (current < cards.length) download(await png(cards[current]), name(current));
+    else await window.__wrappedStudio.save();
+  };
   const saveAll = async () => {
     for (let i = 0; i < cards.length; i++) {
       download(await png(cards[i]), name(i));
       await new Promise((r) => setTimeout(r, 350));
     }
+    await window.__wrappedStudio.save();
   };
   document.getElementById("saveAll").onclick = saveAll;
   document.getElementById("saveAllEnd").onclick = saveAll;
@@ -30960,9 +31361,9 @@ init_remote();
 // src/lib/wrapped/png.ts
 import { spawn as spawn13 } from "child_process";
 import { existsSync as existsSync3 } from "fs";
-import { mkdtemp as mkdtemp3, readFile as readFile23, rm as rm16, writeFile as writeFile15 } from "fs/promises";
+import { mkdtemp as mkdtemp3, readFile as readFile24, rm as rm16, writeFile as writeFile15 } from "fs/promises";
 import { tmpdir as tmpdir5 } from "os";
-import { delimiter, join as join34 } from "path";
+import { delimiter, join as join35 } from "path";
 import { pathToFileURL as pathToFileURL2 } from "url";
 function onPath(names, env) {
   const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
@@ -30970,7 +31371,7 @@ function onPath(names, env) {
   for (const name of names) {
     for (const dir of dirs) {
       for (const ext of exts) {
-        const candidate = join34(dir, name + ext);
+        const candidate = join35(dir, name + ext);
         if (existsSync3(candidate))
           return candidate;
       }
@@ -30980,14 +31381,14 @@ function onPath(names, env) {
 }
 function browserCandidates(env = process.env, platform = process.platform) {
   if (platform === "darwin") {
-    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join34(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
+    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join35(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
   }
   if (platform === "win32") {
     const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((r) => !!r);
     return roots.flatMap((root) => [
-      join34(root, "Google", "Chrome", "Application", "chrome.exe"),
-      join34(root, "Microsoft", "Edge", "Application", "msedge.exe"),
-      join34(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+      join35(root, "Google", "Chrome", "Application", "chrome.exe"),
+      join35(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+      join35(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
     ]);
   }
   return [];
@@ -31025,17 +31426,17 @@ function isPng(bytes, width, height) {
   return !!bytes && bytes.length > 24 && bytes.subarray(1, 4).toString() === "PNG" && bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height;
 }
 async function renderPngs(jobs, renderer) {
-  const work = await mkdtemp3(join34(tmpdir5(), "claudex-wrapped-png-"));
+  const work = await mkdtemp3(join35(tmpdir5(), "claudex-wrapped-png-"));
   try {
     const results = [];
     for (const [index, job] of jobs.entries()) {
       await rm16(job.out, { force: true });
-      const svgFile = join34(work, `card-${index}.svg`);
+      const svgFile = join35(work, `card-${index}.svg`);
       await writeFile15(svgFile, job.svg);
       if (renderer.kind === "rsvg") {
         await run3(renderer.path, ["-w", String(job.width), "-h", String(job.height), "-o", job.out, svgFile], 60000);
       } else {
-        const page = join34(work, `card-${index}.html`);
+        const page = join35(work, `card-${index}.html`);
         await writeFile15(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
         await run3(renderer.path, [
           ...process.platform === "darwin" ? ["--use-mock-keychain"] : [],
@@ -31050,13 +31451,13 @@ async function renderPngs(jobs, renderer) {
           "--disable-component-update",
           "--disable-sync",
           "--force-device-scale-factor=1",
-          `--user-data-dir=${join34(work, `profile-${index}`)}`,
+          `--user-data-dir=${join35(work, `profile-${index}`)}`,
           `--window-size=${job.width},${job.height}`,
           `--screenshot=${job.out}`,
           pathToFileURL2(page).href
         ], 90000);
       }
-      results.push(isPng(await readFile23(job.out).catch(() => null), job.width, job.height));
+      results.push(isPng(await readFile24(job.out).catch(() => null), job.width, job.height));
     }
     return results;
   } finally {
@@ -31178,12 +31579,12 @@ function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
 }
 var SKIP_DIRS = new Set(["node_modules", ".venv", "venv", "vendor", "dist", "build", "Library", ".Trash"]);
 async function findRepos(root, depth = 3) {
-  const entries = await readdir15(root, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir16(root, { withFileTypes: true }).catch(() => []);
   if (entries.some((e) => e.name === ".git"))
     return [root];
   if (depth === 0)
     return [];
-  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join35(root, e.name), depth - 1)));
+  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join36(root, e.name), depth - 1)));
   return nested.flat();
 }
 var say = (line = "") => process.stderr.write(`${line}
@@ -31267,14 +31668,14 @@ async function wrapped(args = [], entry = "installed") {
 `);
     return;
   }
-  if (options.png !== undefined) {
-    await exportPngs(report, options);
-    if (!options.out && !options.serve)
-      return;
-  }
-  const out = options.out ?? join35(tmpdir6(), `${fileStem(options.year)}.html`);
+  const pngDir = options.png === undefined ? null : options.png || join36(tmpdir6(), fileStem(options.year));
+  const out = options.out ?? join36(pngDir ?? tmpdir6(), `${fileStem(options.year)}.html`);
   const html = renderHtml(report, options.lang);
+  if (pngDir)
+    await mkdir26(pngDir, { recursive: true });
   await writeFile16(out, html);
+  if (pngDir)
+    await exportPngs(report, options, pngDir, out);
   if (options.png === undefined) {
     for (const line of renderTerminal(report, options.lang))
       console.log(line);
@@ -31289,8 +31690,10 @@ async function wrapped(args = [], entry = "installed") {
     blank();
   }
   console.log(`    ${zh ? "报告：" : "Report saved to "}${source_default.cyan(out)}`);
+  if (pngDir)
+    console.log(source_default.dim(zh ? "    报告页含项目名，只给自己看；分享请发上面的图片。" : "    The report page names your projects, so keep it to yourself; share the images above."));
   if (options.png === undefined) {
-    console.log(source_default.dim(zh ? "    逐张翻看，最后点「制作我的年度名片」，挑一张最能代表你的发出去。" : "    Flip through, then hit “Make my card” to pick the one that's most you."));
+    console.log(source_default.dim(zh ? "    逐张翻看，最后一张就是可以发出去的年度名片，模板和数字都能换。" : "    Flip through: the last card is the one to share, and its template and figures are yours to change."));
     if (!options.scan.length) {
       console.log(source_default.dim(zh ? `    只统计了 AI 工具用过的仓库；加 --scan <目录> 可把某个目录下的仓库都算进来。` : "    Counted the repos your AI tools worked in; add --scan <dir> to include every repo under a folder."));
     }
@@ -31305,6 +31708,10 @@ async function wrapped(args = [], entry = "installed") {
   if (options.open && options.png === undefined) {
     console.log(source_default.dim(openExternalUrl(pathToFileURL3(out).href) ? zh ? "    已在浏览器中打开。" : "    Opened in your browser." : zh ? "    没能自动打开浏览器，请手动打开上面的文件。" : "    Could not open a browser automatically; open the file above."));
   }
+  if (pngDir) {
+    blank();
+    return;
+  }
   if (entry === "npx") {
     blank();
     console.log(zh ? "  用 Claudex Switch 管理你的 AI 编程账号与额度：" : "  Manage your AI coding accounts and quotas");
@@ -31315,12 +31722,10 @@ async function wrapped(args = [], entry = "installed") {
   }
   blank();
 }
-async function exportPngs(report, options) {
+async function exportPngs(report, options, dir, reportFile) {
   const zh = options.lang === "zh";
   const kit = loadKit();
   const source = buildShareSource(report);
-  const dir = options.png || join35(tmpdir6(), fileStem(options.year));
-  await mkdir26(dir, { recursive: true });
   let templates = recommended(source);
   if (options.template) {
     if (!source.templates.some((t) => t.id === options.template)) {
@@ -31340,7 +31745,7 @@ async function exportPngs(report, options) {
   }));
   const jobs = cards.map((card) => {
     const [width, height] = kit.size(card);
-    return { svg: kit.render(card), width, height, out: join35(dir, kit.fileName(card)) };
+    return { svg: kit.render(card), width, height, out: join36(dir, kit.fileName(card)) };
   });
   if (options.all) {
     const shown = options.showPhrase ? report : withoutPhrases(report);
@@ -31349,7 +31754,7 @@ async function exportPngs(report, options) {
       svg: renderCardSvg(card, index, story.length, options.lang, report.year, { anon: !options.showProjects }),
       width: 1080,
       height: 1350,
-      out: join35(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
+      out: join36(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
     }));
   }
   const renderer = findRenderer();
@@ -31365,10 +31770,11 @@ async function exportPngs(report, options) {
     }
   }
   const text = kit.shareText(cards[0]);
-  await writeFile16(join35(dir, "share.txt"), `${text}
+  await writeFile16(join36(dir, "share.txt"), `${text}
 `);
   const summary = {
     year: report.year,
+    report: reportFile,
     cards: cards.map((card, i) => ({ file: files[i], template: card.template, title: kit.cardTitle(card), theme: card.theme, ratio: card.ratio, lang: card.lang })),
     story: files.slice(cards.length),
     shareText: text,
@@ -31376,7 +31782,7 @@ async function exportPngs(report, options) {
     renderer: renderer ? renderer.kind : null,
     containsProjectNames: options.showProjects
   };
-  await writeFile16(join35(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
+  await writeFile16(join36(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
 `);
   const stats = topStats(report, options.lang).map((s) => s.short).join(" · ");
   console.log(`  ${source_default.green("✓")} ${source_default.bold(zh ? `你的 ${report.year} 年度名片已生成！` : `Your ${report.year} Wrapped cards are ready!`)}`);
@@ -31389,15 +31795,14 @@ async function exportPngs(report, options) {
   for (const [i, card] of cards.entries())
     console.log(`    ${source_default.cyan(files[i])}  ${source_default.dim(kit.cardTitle(card))}`);
   if (options.all)
-    console.log(`    ${source_default.cyan(join35(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
-  console.log(`    ${source_default.cyan(join35(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
-  console.log(`    ${source_default.cyan(join35(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
+    console.log(`    ${source_default.cyan(join36(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
+  console.log(`    ${source_default.cyan(join36(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
+  console.log(`    ${source_default.cyan(join36(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
   if (!renderer || done.some((ok) => !ok)) {
     blank();
     console.log(source_default.yellow(zh ? "    没找到可用的 Chrome / Edge（或 rsvg-convert），部分卡片存成了 SVG。装一个浏览器后重新运行，或用浏览器打开 SVG 另存为图片。" : "    No Chrome / Edge (or rsvg-convert) found, so some cards were saved as SVG. Install a browser and run again, or open the SVG in a browser to save it as an image."));
   }
   console.log(source_default.dim(options.showProjects ? zh ? "    卡片里含项目名，分享前请确认。" : "    These cards include project names: check before sharing." : zh ? "    卡片只含数字，不含项目名、路径和口头禅。" : "    Cards hold figures only: no project names, paths or prompts."));
-  blank();
 }
 async function chooseHosts(zh) {
   const candidates = await discoverHosts(homedir7());
@@ -31516,17 +31921,17 @@ function isRepoLocalEntrypoint(scriptPath) {
   if (!scriptPath)
     return false;
   const entry = resolve5(scriptPath);
-  const entryName = basename9(entry);
-  const parentName = basename9(dirname13(entry));
+  const entryName = basename10(entry);
+  const parentName = basename10(dirname14(entry));
   let root = null;
   if (parentName === "src" && entryName === "index.ts") {
-    root = dirname13(dirname13(entry));
+    root = dirname14(dirname14(entry));
   } else if (parentName === "dist" && (entryName === "claudex-switch.js" || entryName === "claudex-switch")) {
-    root = dirname13(dirname13(entry));
+    root = dirname14(dirname14(entry));
   }
   if (!root)
     return false;
-  const packageFile = join36(root, "package.json");
+  const packageFile = join37(root, "package.json");
   if (!existsSync4(packageFile))
     return false;
   try {

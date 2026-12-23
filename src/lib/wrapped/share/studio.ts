@@ -1,6 +1,7 @@
 import { KIT_SCRIPT, recommended, templateStats, type ShareSource } from "./share";
 
-// "Make my card" panel of the private report: pick a template, figures,
+// The share card inside the private report: the deck's "share" slide shows it,
+// and the "Make my card" panel edits it: pick a template, figures,
 // nickname, theme, size and language, then save a PNG, copy the text, or
 // carry the card to a phone through a QR code. The page holds a ShareSource
 // (figures plus the few strings a person can opt into); everything public is
@@ -43,6 +44,7 @@ export const STUDIO_CSS = `
 .studio header h2 { margin: 0; font-size: 22px; } .studio header p { margin: 2px 0 0; color: rgba(255,255,255,.6); }
 .studio .preview { position: sticky; top: 12px; display: flex; justify-content: center; }
 .studio .preview svg { width: 100%; height: auto; max-height: calc(100vh - 120px); border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.own svg { max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; border-radius: 10px; }
 .studio .panel { display: flex; flex-direction: column; gap: 14px; }
 .studio fieldset { border: 1px solid rgba(255,255,255,.14); border-radius: 12px; padding: 10px 12px; margin: 0; }
 .studio legend { color: rgba(255,255,255,.65); font-size: 12px; padding: 0 4px; }
@@ -174,6 +176,8 @@ export function studioScript(source: ShareSource, lang: UiLang): string {
     $("stProjects").parentElement.style.display = SRC.projects.length ? "" : "none";
     statRows();
     $("studioPreview").innerHTML = K.render(data());
+    // The same card on its slide in the report.
+    $("shareSlide").innerHTML = K.render(data());
   };
   $("stNick").oninput = (e) => { state.nick = e.target.value; update(); };
   $("stTitle").oninput = (e) => { state.title = e.target.value; update(); };
@@ -181,14 +185,16 @@ export function studioScript(source: ShareSource, lang: UiLang): string {
   $("stPhrase").onchange = (e) => { state.phrase = e.target.checked; update(); };
   $("stQr").onchange = (e) => { state.qr = e.target.checked; update(); };
   const open = () => { $("studio").classList.add("open"); update(); };
-  for (const id of ["openStudio", "openStudioEnd"]) { const el = $(id); if (el) el.onclick = open; }
+  for (const id of ["openStudio", "openStudioShare", "openStudioEnd"]) { const el = $(id); if (el) el.onclick = open; }
   $("studioClose").onclick = () => $("studio").classList.remove("open");
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("studio").classList.remove("open"); }, true);
-  $("stSave").onclick = async () => {
+  const save = async () => {
     const d = data();
     const [w, h] = K.size(d);
     download(await K.toPng(K.render(d), w, h), K.fileName(d));
   };
+  $("stSave").onclick = save;
+  $("saveShare").onclick = save;
   $("stCopy").onclick = () => copy(K.shareText(data()));
   $("stPhone").onclick = () => {
     const url = K.shareUrl(data());
@@ -199,6 +205,7 @@ export function studioScript(source: ShareSource, lang: UiLang): string {
     $("phoneDialog").showModal();
   };
   $("phoneClose").onclick = () => $("phoneDialog").close();
-  window.__wrappedStudio = { data, render: () => K.render(data()), state, update, kit: K };
+  update();
+  window.__wrappedStudio = { data, save, render: () => K.render(data()), state, update, kit: K };
 })();`;
 }

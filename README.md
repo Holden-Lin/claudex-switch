@@ -213,15 +213,15 @@ node ./claudex-switch.js wrapped
 
 分享名片默认带生成入口二维码，可用 `--no-qr` 关闭。推荐顺序优先考虑并发相对平时的反差、增长等个人特征。
 
-**年度名片**：看完故事卡后点「制作我的年度名片」，从「算力富豪」「Agent 指挥家」「超级个体」「硬核工程师」等模板里挑一张（系统按你的数据推荐 2–3 个），选 3–5 个数字、填昵称、换主题（品牌 / 极简 / 庆典）和尺寸（1:1、4:5、9:16），再保存图片或复制文案。点「在手机上分享」会出一个二维码：手机扫码打开 [活动页](https://holden-lin.github.io/claudex-switch/wrapped/) 就能看到同一张卡，保存或用系统分享发出去。卡片数据只在链接的 `#` 之后，不经过服务器存储；项目名、口头禅默认不进入图片、文案和二维码。
+**年度名片**：和故事卡在同一份报告里，是翻到最后的那一张，可直接保存。点「换模板、改数字」，从「算力富豪」「Agent 指挥家」「超级个体」「硬核工程师」等模板里挑一张（系统按你的数据推荐 2–3 个），选 3–5 个数字、填昵称、换主题（品牌 / 极简 / 庆典）和尺寸（1:1、4:5、9:16），再保存图片或复制文案。点「在手机上分享」会出一个二维码：手机扫码打开 [活动页](https://holden-lin.github.io/claudex-switch/wrapped/) 就能看到同一张卡，保存或用系统分享发出去。卡片数据只在链接的 `#` 之后，不经过服务器存储；项目名、口头禅默认不进入图片、文案和二维码。
 
 **直接出图（给 Agent 或远程终端用）**：
 ```bash
-npx @claudex-switch/wrapped --png              # 推荐的 2–3 张名片 PNG + share.txt + summary.json
+npx @claudex-switch/wrapped --png              # 推荐的 2–3 张名片 PNG + 完整报告 HTML + share.txt + summary.json
 npx @claudex-switch/wrapped --png ./out --all  # 指定目录，并导出全部故事卡（项目名自动隐藏）
 npx @claudex-switch/wrapped --png --template engineer --theme mono --ratio 9:16 --nick yourname
 ```
-借用本机已装的 Chrome / Edge 在后台渲染（不会下载浏览器）；都没有时存成 SVG。
+借用本机已装的 Chrome / Edge 在后台渲染（不会下载浏览器）；都没有时存成 SVG。同目录的报告 HTML 含项目名，只给自己看，分享请发图片。
 
 **多台电脑合并**：在另一台电脑上导出，拷回来合并。导出文件只有数字、时间和项目名，没有对话、代码、路径和账号；同一份历史在多台机器上出现（同步过的 `~/.claude`、迁移过的 `~/.codex`、同一个仓库的多个克隆）只算一次。
 ```bash
@@ -234,7 +234,7 @@ npx @claudex-switch/wrapped --serve                      # 通过 Tailscale 在�
 
 只读本机已有的数据，不上传任何内容，也不需要提前配置：
 - **代码**：git 历史里你本人（仓库 `user.email`）提交的源码行数。只算本地和远程分支（备份引用、stash 不算），rebase / cherry-pick 的副本只算一次；生成目录、单文件一次超过 2000 行、单次提交超过 1 万行的不计。默认统计 AI 工具用过或 Claude Code 打开过的仓库。
-- **Token**：Claude Code、Codex、OpenCode 各自本地记录的用量、会话数、提问数和常用模型。Codex 与 OpenCode 保留全部历史；Claude Code 默认只保留 30 天会话日志：装了 claudex-switch 的电脑，运行 `list` 时会在后台每天把用量（只有数字、时间、会话编号、模型和项目名）记进 `~/.claudex-switch/usage-ledger/`，日志被清理后仍能统计；更早的用量尽量从 Claude Code 自己的统计文件补回，补不回来的时段会在报告里注明，并按你自己前后时段「每次提问的平均用量」估算：取范围的中间值计入总数、工具、模型、项目和设备占比，卡片底部注明估算区间和原因。
+- **Token**：Claude Code、Codex、OpenCode、Antigravity（agy）、Cursor CLI、CodeBuddy / WorkBuddy 各自本地记录的用量、会话数、提问数和常用模型，包括各别名私有目录里的会话。Cursor 旧版 CLI 不记录 token，报告会注明没有计入；`list` 底部的 30 天走势用同样的来源。Codex 与 OpenCode 保留全部历史；Claude Code 默认只保留 30 天会话日志：装了 claudex-switch 的电脑，运行 `list` 时会在后台每天把用量（只有数字、时间、会话编号、模型和项目名）记进 `~/.claudex-switch/usage-ledger/`，日志被清理后仍能统计；更早的用量尽量从 Claude Code 自己的统计文件补回，补不回来的时段会在报告里注明，并按你自己前后时段「每次提问的平均用量」估算：取范围的中间值计入总数、工具、模型、项目和设备占比，卡片底部注明估算区间和原因。
 - **工作方式**：每次提问后 AI 自己做了多少步、跑了多久，最多同时开着几个会话，你和 AI 各在几点干活，以及你最常说的短语。短语只取 12 个字以内、出现 3 次以上的，长段提示词不会出现在报告里。
 
 ---

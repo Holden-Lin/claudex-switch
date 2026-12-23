@@ -16,7 +16,9 @@ const H = 1350;
 const PAD = 80;
 const FONT = `"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif`;
 // Dark-surface steps of the reference categorical palette; the slot follows the tool.
-const TOOL_COLORS: Record<Tool, string> = { codex: "#338ced", claude: "#e76624", opencode: "#00a888" };
+const TOOL_COLORS: Record<Tool, string> = {
+  codex: "#338ced", claude: "#e76624", opencode: "#00a888", antigravity: "#d28e05", cursor: "#9887ef", codebuddy: "#e24d8b",
+};
 
 function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -111,19 +113,24 @@ function drawViz(viz: Viz, box: Box, accent: string): string {
       let cx = x;
       const gap = 6;
       const usable = w - gap * (viz.items.length - 1);
+      // A sliver stays visible; the biggest segment gives up the room for it.
+      const widths = viz.items.map((item) => Math.max(14, usable * item.share));
+      widths[widths.indexOf(Math.max(...widths))]! -= widths.reduce((a, b) => a + b, 0) - usable;
       parts.push('<g class="a" style="--d:2">');
-      viz.items.forEach((item) => {
-        const segment = Math.max(8, usable * item.share);
+      viz.items.forEach((item, index) => {
+        const segment = widths[index]!;
         parts.push(roundedBar(cx, y, segment, 64, TOOL_COLORS[item.tool]));
         cx += segment + gap;
       });
       parts.push("</g>");
+      // Six tools are closer together than two.
+      const rowH = Math.min(110, (h - 170) / Math.max(1, viz.items.length - 1));
       viz.items.forEach((item, index) => {
-        const ry = y + 150 + index * 110;
+        const ry = y + 150 + index * rowH;
         parts.push(`<g class="a" style="--d:${3 + index}">`,
           `<rect x="${x}" y="${ry - 32}" width="34" height="34" rx="8" fill="${TOOL_COLORS[item.tool]}"/>`,
           text(x + 56, ry, item.label, `font-size="44" font-weight="700" fill="#fff"`),
-          text(x + w, ry, `${item.value} · ${Math.round(item.share * 100)}%`, `font-size="44" text-anchor="end" fill="#fff" fill-opacity="0.85"`),
+          text(x + w, ry, `${item.value} · ${item.share < 0.01 ? "<1" : Math.round(item.share * 100)}%`, `font-size="44" text-anchor="end" fill="#fff" fill-opacity="0.85"`),
           "</g>");
       });
       break;
@@ -371,6 +378,7 @@ export function renderHtml(report: WrappedReport, lang: Lang): string {
       endKicker: "看完了", shareTitle: "把报告分享出去", copyCmd: "复制命令", cmdHint: "朋友运行这条命令，就能在本地生成自己的报告",
       learn: "了解 Claudex Switch ↗", install: "查看安装方式", star: "Star on GitHub", demo: "示例数据，不是你的账号",
       local: "本地生成 · 无需注册 · 不上传任何编程记录", studio: "制作我的年度名片",
+      cardKicker: "年度名片", cardTitle: "一张卡，带走你的这一年", saveCard: "保存名片", editCard: "换模板、改数字",
     }
     : {
       prev: "Back", next: "Next", save: "Save card", saveAll: "Save all", anon: "Hide project names", copyShare: "Copy share text",
@@ -378,6 +386,7 @@ export function renderHtml(report: WrappedReport, lang: Lang): string {
       endKicker: "That's your year", shareTitle: "Share your Wrapped", copyCmd: "Copy command", cmdHint: "Anyone who runs this gets their own report, made locally",
       learn: "Explore Claudex Switch ↗", install: "How to install", star: "Star on GitHub", demo: "Example data, not your accounts",
       local: "Made on your machine · no sign-up · nothing uploaded", studio: "Make my card",
+      cardKicker: "Your card", cardTitle: "Your year on one card", saveCard: "Save card", editCard: "Change template or figures",
     };
   const stem = fileStem(report.year);
   return `<!DOCTYPE html>
@@ -405,6 +414,12 @@ html, body { margin: 0; height: 100%; background: #05060a; color: #fff; font: 15
 .card.active .a { animation: rise .7s cubic-bezier(.2,.7,.2,1) forwards; animation-delay: calc(var(--d) * 110ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card.active .a { animation: none; opacity: 1; } }
+.sharecard { background: linear-gradient(160deg, #0b1026, #1d1440 60%, #2a1650); padding: clamp(12px, 3.5%, 28px); cursor: default; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.sharecard .kicker { color: #c4b5fd; font-weight: 700; letter-spacing: .18em; font-size: 11px; text-transform: uppercase; }
+.sharecard h2 { margin: 0; font-size: clamp(16px, 2.8vh, 22px); }
+/* The card keeps its own shape (1:1, 4:5 or 9:16) inside the slide. */
+.sharecard .own { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+.sharecard .links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .end { background: linear-gradient(160deg, #0b1026, #1d1440 60%, #2a1650); padding: clamp(16px, 4.5%, 34px); overflow-y: auto; cursor: default; display: flex; flex-direction: column; gap: 12px; }
 .end .kicker { color: #c4b5fd; font-weight: 700; letter-spacing: .18em; font-size: 11px; text-transform: uppercase; }
 .end h2 { margin: 0; font-size: clamp(18px, 3.4vh, 26px); line-height: 1.25; }
@@ -436,13 +451,19 @@ dialog textarea { width: 100%; height: 220px; background: #05060a; color: #fff; 
 </head>
 <body>
 <div class="stage">
-  <div class="progress">${[...cards, null].map((card, index) => {
+  <div class="progress">${[...cards, t.cardTitle, t.endKicker].map((card, index) => {
     // Same title for everyone looking on: the version without a project name.
-    const label = esc(`${index + 1} · ${card ? card.headlineAnon ?? card.headline : t.endKicker}`);
+    const label = esc(`${index + 1} · ${typeof card === "string" ? card : card.headlineAnon ?? card.headline}`);
     return `<button type="button"${index === 0 ? ` class="done" aria-current="true"` : ""} title="${label}" aria-label="${label}"></button>`;
   }).join("")}</div>
   <div class="deck" id="deck">
 ${figures}
+  <section class="card sharecard" data-id="share">
+    <div class="kicker">${esc(t.cardKicker)}</div>
+    <h2>${esc(t.cardTitle)}</h2>
+    <div class="own" id="shareSlide"></div>
+    <div class="links"><button id="saveShare" class="primary">${esc(t.saveCard)}</button><button id="openStudioShare">${esc(t.editCard)}</button></div>
+  </section>
   <section class="card end" data-id="end">
     <div class="kicker">${esc(t.endKicker)}</div>
     <h2>${esc(promo.title)}</h2>
@@ -495,7 +516,7 @@ ${studioMarkup(lang)}
       if (i === current) bar.setAttribute("aria-current", "true"); else bar.removeAttribute("aria-current");
     });
     const onCard = current < cards.length;
-    document.getElementById("save").disabled = !onCard;
+    document.getElementById("save").disabled = !onCard && slides[current].dataset.id !== "share";
   };
   document.getElementById("deck").addEventListener("click", (e) => {
     if (e.target.closest("a, button, code, pre, textarea")) return;
@@ -585,12 +606,16 @@ ${studioMarkup(lang)}
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
   const name = (i) => ${JSON.stringify(stem)} + "-" + String(i + 1).padStart(2, "0") + ".png";
-  document.getElementById("save").onclick = async () => { if (current < cards.length) download(await png(cards[current]), name(current)); };
+  document.getElementById("save").onclick = async () => {
+    if (current < cards.length) download(await png(cards[current]), name(current));
+    else await window.__wrappedStudio.save();
+  };
   const saveAll = async () => {
     for (let i = 0; i < cards.length; i++) {
       download(await png(cards[i]), name(i));
       await new Promise((r) => setTimeout(r, 350));
     }
+    await window.__wrappedStudio.save();
   };
   document.getElementById("saveAll").onclick = saveAll;
   document.getElementById("saveAllEnd").onclick = saveAll;

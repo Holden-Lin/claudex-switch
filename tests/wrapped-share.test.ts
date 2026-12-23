@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { chmod, mkdir, readFile, writeFile } from "fs/promises";
-import { join } from "path";
+import { dirname, join } from "path";
 import { gzipSync } from "zlib";
 import { wrapped } from "../src/commands/wrapped";
 import { analyzeWrapped, type WrappedReport } from "../src/lib/wrapped/analyze";
@@ -170,6 +170,9 @@ describe("share source", () => {
     const html = renderHtml(heavyReport(), "zh");
     expect(html).toContain("制作我的年度名片");
     expect(html).toContain("WrappedKit(qrcode)");
+    // The share card is a card of the report, between the story and the closing page.
+    const order = [...html.matchAll(/class="card[^"]*" data-id="([^"]+)"/g)].map((m) => m[1]);
+    expect(order.slice(-3)).toEqual(["persona", "share", "end"]);
     expect(html).not.toContain("<b>evil");
     expect(html).toContain("\\u003cb>evil");
   });
@@ -444,6 +447,9 @@ describe("--png", () => {
     const summary = JSON.parse(await readFile(join(dir, "summary.json"), "utf-8"));
     expect(summary.renderer).toBeNull();
     expect(summary.containsProjectNames).toBe(false);
+    // The images and the report they come from are one output.
+    expect(dirname(summary.report)).toBe(dir);
+    expect(await readFile(summary.report, "utf-8")).toContain('data-id="share"');
     expect(summary.cards[0].lang).toBe("ja");
     expect(summary.cards[0].file).toEndWith(".svg");
     expect(await readFile(summary.cards[0].file, "utf-8")).toContain("@tester");

@@ -17,7 +17,7 @@ Generated locally · no sign-up · your coding history never leaves your machine
 
 It opens a deck of cards in your browser, one finding each: your code burst month, which tool and model carried your tokens, your main project, how many steps your AI takes per prompt, how many agents you ran at once, when you and your agents work, your phrase of the year, your most extreme days, and a name card with your title for the year. Every card is 1080×1350 and saves as a PNG. There is a switch to hide project names, and a button that copies a ready-made post with your top three figures.
 
-At the end, **Make my card** picks the share card that fits your year best (Compute Tycoon, Agent Conductor, One-Person Team, The Engineer and more): choose the figures, a nickname, a theme and a size (1:1, 4:5, 9:16), in Chinese, English or Japanese. **Share from my phone** shows a QR code that opens the same card on the [Wrapped page](https://holden-lin.github.io/claudex-switch/wrapped/), ready to save or share. On a phone without your computer? That page gives you a message for an AI agent that can work on your computer.
+The last card of the deck is the one to share. **Make my card** starts from the template that fits your year best (Compute Tycoon, Agent Conductor, One-Person Team, The Engineer and more): choose the figures, a nickname, a theme and a size (1:1, 4:5, 9:16), in Chinese, English or Japanese. **Share from my phone** shows a QR code that opens the same card on the [Wrapped page](https://holden-lin.github.io/claudex-switch/wrapped/), ready to save or share. On a phone without your computer? That page gives you a message for an AI agent that can work on your computer.
 
 ## Privacy
 
@@ -35,6 +35,9 @@ Each tool keeps its own history, and the report says which dates each figure cov
 | git | full history |
 | Codex | thread database, all threads |
 | OpenCode | its database, all sessions |
+| Antigravity (agy) | a database per conversation |
+| Cursor CLI | usage per turn; versions before it recorded that are named in the notes, not counted |
+| CodeBuddy / WorkBuddy | session logs |
 | Claude Code | session logs for 30 days by default (`cleanupPeriodDays`); before that, its own statistics file and, if you use claudex-switch, the usage ledger it keeps; prompt history longer |
 
 A repo counts when one of the tools worked in it or Claude Code opened it. Add `--scan ~/code` to count every repo under a folder.
@@ -51,7 +54,7 @@ Lines are counted on local and remote branches, once per change. A rebased or ch
 --no-open            Do not open the report in a browser
 --json               Print the numbers as JSON
 
---png [dir]          Save the recommended share cards as PNG, plus share.txt and summary.json
+--png [dir]          Save the recommended share cards as PNG, plus the HTML report, share.txt and summary.json
 --all                Also save every story card (project names hidden)
 --template <id>      tokens, conductor, solo, engineer, growth, efficiency, fun, cluster, starter
 --theme <t>          classic, mono, festive
@@ -74,7 +77,7 @@ Lines are counted on local and remote branches, once per change. A rebased or ch
 
 An export holds figures, times and project names: no prompts, conversations, code, paths or accounts. Merging counts each session, commit and prompt once even when several machines hold a copy. `--host` runs this same version on the other machine through your existing SSH (host keys checked, nothing installed there); that machine needs Node 18+.
 
-Needs Node 18+ and git. Reading the Codex and OpenCode databases uses `sqlite3` when present, otherwise the SQLite built into Node 22.5+.
+Needs Node 18+ and git. Reading the Codex, OpenCode and Antigravity databases uses `sqlite3` when present, otherwise the SQLite built into Node 22.5+.
 
 ## Part of Claudex Switch
 

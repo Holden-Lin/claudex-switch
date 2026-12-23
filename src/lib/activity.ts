@@ -11,12 +11,13 @@ import {
   openCodeProfileV2DatabaseFile,
 } from "./paths";
 import { formatAge } from "./usage-cache";
+import { readHarnessLogs } from "./harness-logs";
 import { forEachJsonLine, recentJsonlFiles } from "./jsonl-files";
 import { dedupeCommits, resolveRepos, scanCommittedLines, type CommittedChange } from "./git-lines";
 import { nativeOpenCodeDatabaseFile, queryRows } from "../providers/opencode/native";
 
-// The trend under `list`: tokens read from local Claude Code / Codex / OpenCode
-// session logs (cache reads included) and source lines the user committed in
+// The trend under `list`: tokens read from the local session logs of every CLI
+// an alias can start (cache reads included) and source lines the user committed in
 // the repos those sessions ran in. Scanning ~300MB of logs and running git log
 // takes seconds, so only the detached refresher computes it, at most every
 // REFRESH_INTERVAL_MS; `list` itself only reads ACTIVITY_CACHE_FILE().
@@ -108,6 +109,12 @@ export async function computeActivity(now: number): Promise<Pick<ActivityCache, 
     collectClaudeTokens(since, addTokens, cwds).catch(() => {}),
     collectCodexTokens(since, addTokens, cwds).catch(() => {}),
     collectOpenCodeTokens(since, addTokens, cwds).catch(() => {}),
+    readHarnessLogs(since, {
+      usage: ({ at, tokens, cwd }) => {
+        addTokens(at, tokens);
+        if (cwd) cwds.add(cwd);
+      },
+    }).catch(() => {}),
   ]);
   const repos = await collectCommittedLines(cwds, since, days).catch(() => 0);
   return { repos, days };

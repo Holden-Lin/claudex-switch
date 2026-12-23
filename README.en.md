@@ -185,15 +185,15 @@ claudex-switch wrapped --scan ~/code  # also count every git repo under a folder
 claudex-switch wrapped --lang zh      # Chinese cards (default follows your system language; ja for Japanese share cards)
 ```
 
-**Your card**: after the story, hit "Make my card". Pick a template (Compute Tycoon, Agent Conductor, One-Person Team, The Engineer and more; the two or three your data tells best are starred), choose 3–5 figures, add a nickname, switch theme (Brand, Minimal, Party) and size (1:1, 4:5, 9:16), then save the image or copy the text. "Share from my phone" shows a QR code: scan it and the [Wrapped page](https://holden-lin.github.io/claudex-switch/wrapped/) rebuilds the same card on your phone, ready to save or share. The card's figures live after the `#` in the link and are never stored on a server; project names and your catchphrase stay out of images, text and QR codes unless you turn them on.
+**Your card**: the last card of the same report, ready to save. Hit "Change template or figures" to pick a template (Compute Tycoon, Agent Conductor, One-Person Team, The Engineer and more; the two or three your data tells best are starred), choose 3–5 figures, add a nickname, switch theme (Brand, Minimal, Party) and size (1:1, 4:5, 9:16), then save the image or copy the text. "Share from my phone" shows a QR code: scan it and the [Wrapped page](https://holden-lin.github.io/claudex-switch/wrapped/) rebuilds the same card on your phone, ready to save or share. The card's figures live after the `#` in the link and are never stored on a server; project names and your catchphrase stay out of images, text and QR codes unless you turn them on.
 
 **Images straight from the terminal (for agents and remote shells)**:
 ```bash
-npx @claudex-switch/wrapped --png              # the 2–3 recommended cards as PNG, plus share.txt and summary.json
+npx @claudex-switch/wrapped --png              # the 2–3 recommended cards as PNG, plus the full HTML report, share.txt and summary.json
 npx @claudex-switch/wrapped --png ./out --all  # into ./out, with every story card (project names hidden)
 npx @claudex-switch/wrapped --png --template engineer --theme mono --ratio 9:16 --nick yourname
 ```
-Rendering borrows the Chrome or Edge you already have, headless (no browser download); without one, cards are saved as SVG.
+Rendering borrows the Chrome or Edge you already have, headless (no browser download); without one, cards are saved as SVG. The HTML report beside them names your projects: keep it to yourself and share the images.
 
 **Several computers**: export on one, merge on another. An export holds figures, times and project names only: no conversations, code, paths or accounts. History that exists on several machines (a synced `~/.claude`, a moved `~/.codex`, clones of one repo) counts once.
 ```bash
@@ -206,7 +206,7 @@ npx @claudex-switch/wrapped --serve                      # read your private rep
 
 It only reads what is already on your machine, uploads nothing, and needs no setup:
 - **Code**: source lines you (the repo's `user.email`) committed. Local and remote branches only (backup refs and stashes do not count), a rebased or cherry-picked copy counts once, and generated paths, single files over 2,000 lines and commits over 10,000 lines are left out. By default it covers repos your AI tools worked in or Claude Code opened.
-- **Tokens**: Claude Code, Codex and OpenCode usage, sessions, prompts and top models from each tool's local history. Codex and OpenCode keep everything; Claude Code keeps 30 days of session logs by default. With claudex-switch installed, `list` notes their usage once a day in the background (figures, times, session ids, models and project names only) in `~/.claudex-switch/usage-ledger/`, so it still counts after the logs are gone. Older usage is recovered from Claude Code's own statistics file where possible, and the report names any period it cannot recover, and estimates it from your own usage per prompt around it. The middle of that range counts towards the total and the tool, model, project and machine shares, and the cards state the range and the reason.
+- **Tokens**: usage, sessions, prompts and top models from the local history of Claude Code, Codex, OpenCode, Antigravity (agy), the Cursor CLI and CodeBuddy / WorkBuddy, each alias's private sessions included. Older Cursor CLI versions record no tokens; the report says so when their sessions are left out. The 30-day trend under `list` uses the same sources. Codex and OpenCode keep everything; Claude Code keeps 30 days of session logs by default. With claudex-switch installed, `list` notes their usage once a day in the background (figures, times, session ids, models and project names only) in `~/.claudex-switch/usage-ledger/`, so it still counts after the logs are gone. Older usage is recovered from Claude Code's own statistics file where possible, and the report names any period it cannot recover, and estimates it from your own usage per prompt around it. The middle of that range counts towards the total and the tool, model, project and machine shares, and the cards state the range and the reason.
 - **How you work**: how many steps and how long the AI runs after each prompt, how many sessions ran at once, when you and your agents work, and your most repeated phrases (only phrases of up to 12 characters said at least 3 times; full prompts never appear).
 
 ---

@@ -142,7 +142,8 @@ export function localDay(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-const byTool = (): Record<Tool, number> => ({ claude: 0, codex: 0, opencode: 0 });
+const perTool = <T>(make: (tool: Tool) => T) => Object.fromEntries(TOOLS.map((tool) => [tool, make(tool)])) as Record<Tool, T>;
+const byTool = () => perTool(() => 0);
 
 /** Model ids without their release-date suffix (claude-…-20261101 → claude-…). */
 export function modelName(model: string): string {
@@ -358,8 +359,8 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
   const tokensByTool = byTool();
   const tokensByMonth = Array<number>(12).fill(0);
   const models = new Map<string, { model: string; tool: Tool; tokens: number }>();
-  const sessions: Record<Tool, Set<string>> = { claude: new Set(), codex: new Set(), opencode: new Set() };
-  const usageDays: Record<Tool, string[]> = { claude: [], codex: [], opencode: [] };
+  const sessions = perTool(() => new Set<string>());
+  const usageDays = perTool((): string[] => []);
   const recorded = new Map<string, number>();
   const modelsUsed = new Set<string>();
   const count = (event: UsageEvent, estimated: boolean) => {
@@ -388,7 +389,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
   // Prompts.
   const promptsByTool = byTool();
   const promptsByHour = Array<number>(24).fill(0);
-  const promptDays: Record<Tool, string[]> = { claude: [], codex: [], opencode: [] };
+  const promptDays = perTool((): string[] => []);
   for (const prompt of data.prompts) {
     const day = localDay(prompt.at);
     promptsByTool[prompt.tool]++;
@@ -436,9 +437,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
   const codePeak = peak(Object.entries(days).map(([d, a]) => [d, a.added] as [string, number]));
   const hourPeak = peak(promptsByHour.map((n, h) => [String(h), n] as [string, number]));
 
-  const coverage = Object.fromEntries(
-    TOOLS.map((tool) => [tool, coverageOf([...usageDays[tool], ...promptDays[tool]])]),
-  ) as Record<Tool, Coverage>;
+  const coverage = perTool((tool) => coverageOf([...usageDays[tool], ...promptDays[tool]]));
 
   const claudeGaps = claudeGapsOf(data);
 
@@ -456,7 +455,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     },
     sessions: {
       total: TOOLS.reduce((sum, tool) => sum + sessions[tool].size, 0),
-      byTool: { claude: sessions.claude.size, codex: sessions.codex.size, opencode: sessions.opencode.size },
+      byTool: perTool((tool) => sessions[tool].size),
     },
     prompts: {
       total: data.prompts.length,

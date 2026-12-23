@@ -5,7 +5,7 @@ import { homedir, hostname } from "os";
 import { gunzipSync, gzipSync } from "zlib";
 import { dedupeCommits } from "../git-lines";
 import { localDay } from "./analyze";
-import { TOOLS, type CodexCache, type DeviceInfo, type PromptEvent, type RepoCommit, type Tool, type Turn, type UsageEvent, type Ping, type WrappedData, type Warning } from "./collect";
+import { TOOLS, WARNINGS, type CodexCache, type DeviceInfo, type PromptEvent, type RepoCommit, type Tool, type Turn, type UsageEvent, type Ping, type WrappedData, type Warning } from "./collect";
 
 // One year across several machines. Each machine exports its events (before
 // any totals are made), another machine imports them, and the merged events
@@ -116,7 +116,6 @@ export async function writeExport(path: string, file: ExportFile): Promise<void>
 const str = (v: unknown, max = 200): string | null => (typeof v === "string" && v.length <= max ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 const tool = (v: unknown): Tool | null => (TOOLS.includes(v as Tool) ? (v as Tool) : null);
-const WARNINGS: Warning[] = ["codex-db-unreadable", "codex-compressed-unreadable", "opencode-db-unreadable", "git-missing"];
 
 /** An export file, checked field by field: anything malformed is dropped, not trusted. */
 export function parseExport(bytes: Buffer): ExportFile {

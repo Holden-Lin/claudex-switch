@@ -54,7 +54,19 @@ write(join(codex, "sessions", "2026", "01", "01", `rollout-2026-01-01T00-00-00-$
   { timestamp: iso, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 500 } } } },
 ]))));
 
-const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: "", CLAUDE_CONFIG_DIR: "", XDG_DATA_HOME: join(home, ".local", "share") };
+// Antigravity: one model call of 330 tokens, as protobuf in a conversation database.
+const agy = join(home, ".gemini", "antigravity-cli");
+mkdirSync(join(agy, "conversations"), { recursive: true });
+const field = (id: number, bytes: Uint8Array | string) => Buffer.concat([Buffer.from([id * 8 + 2, Buffer.from(bytes).length]), Buffer.from(bytes)]);
+const varint = (n: number): number[] => (n < 128 ? [n] : [(n % 128) | 128, ...varint(Math.floor(n / 128))]);
+const int = (id: number, n: number) => Buffer.from([id * 8, ...varint(n)]);
+const conversation = new Database(join(agy, "conversations", "a1.db"));
+conversation.exec("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)");
+conversation.prepare("INSERT INTO steps VALUES (0, 15, ?)").run(field(1, int(1, Math.floor(at / 1000))));
+conversation.prepare("INSERT INTO gen_metadata VALUES (0, ?)").run(Buffer.concat([field(2, Buffer.from([0])), field(1, Buffer.concat([field(4, Buffer.concat([int(2, 20), int(3, 10), int(5, 300)])), field(19, "gemini-x")]))]));
+conversation.close();
+
+const env = { ...process.env, GROK_HOME: "", CODEBUDDY_CONFIG_DIR: "", HOME: home, USERPROFILE: home, CODEX_HOME: "", CLAUDE_CONFIG_DIR: "", XDG_DATA_HOME: join(home, ".local", "share") };
 const run = (args: string[], runEnv = env) => {
   const result = spawnSync(node, [cli, "--no-open", ...args], { env: runEnv, encoding: "utf-8", timeout: 300_000 });
   if (result.status !== 0) throw new Error(`cli exited ${result.status}\n${result.stderr}`);
@@ -75,6 +87,7 @@ try {
   // A database or compressed log this Node cannot read must be named, never silently dropped.
   const expectedCodex = (warnings.includes("codex-db-unreadable") ? 0 : 1000) + (warnings.includes("codex-compressed-unreadable") ? 0 : 500);
   check("codex tokens match what was readable", report.tokens.byTool.codex === expectedCodex, { codex: report.tokens.byTool.codex, warnings });
+  check("antigravity tokens match what was readable", report.tokens.byTool.antigravity === (warnings.includes("antigravity-db-unreadable") ? 0 : 330), report.tokens.byTool.antigravity);
   const [major, minor] = version.slice(1).split(".").map(Number) as [number, number];
   if (major > 22 || (major === 22 && minor >= 15)) check("Node 22.15+ reads everything", warnings.length === 0, warnings);
   check("git lines", report.code.added === 7, report.code.added);

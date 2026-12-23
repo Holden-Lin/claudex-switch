@@ -13,8 +13,9 @@ import {
   openCodeProfileV2DatabaseFile,
 } from "../paths";
 import { localDay } from "../activity";
+import { readHarnessLogs } from "../harness-logs";
 import { readUsageLedger } from "../usage-ledger";
-import { nativeOpenCodeDatabaseFile, queryRows } from "../../providers/opencode/native";
+import { nativeOpenCodeDatabaseFile, queryWithRetry } from "../../providers/opencode/native";
 
 // Everything `wrapped` reads, gathered once. Only data a new user already has
 // on disk counts: each tool's own logs / databases as that tool keeps them, and
@@ -24,8 +25,8 @@ import { nativeOpenCodeDatabaseFile, queryRows } from "../../providers/opencode/
 // (which can also hold account details) only the project paths are kept.
 // Prompt text stays in memory: only short repeated phrases reach the report.
 
-export type Tool = "claude" | "codex" | "opencode";
-export const TOOLS: Tool[] = ["claude", "codex", "opencode"];
+export type Tool = "claude" | "codex" | "opencode" | "antigravity" | "cursor" | "codebuddy";
+export const TOOLS: Tool[] = ["claude", "codex", "opencode", "antigravity", "cursor", "codebuddy"];
 
 export interface UsageEvent {
   tool: Tool;
@@ -165,7 +166,10 @@ interface Sink {
 }
 
 /** Sources that exist but could not be read, so their figures are incomplete. */
-export type Warning = "codex-db-unreadable" | "codex-compressed-unreadable" | "opencode-db-unreadable" | "git-missing";
+export const WARNINGS = [
+  "codex-db-unreadable", "codex-compressed-unreadable", "opencode-db-unreadable", "antigravity-db-unreadable", "cursor-old-sessions", "git-missing",
+] as const;
+export type Warning = (typeof WARNINGS)[number];
 
 export async function collectWrappedData(year: number, options: CollectOptions = {}): Promise<WrappedData> {
   const progress = options.progress ?? (() => {});
@@ -192,6 +196,21 @@ export async function collectWrappedData(year: number, options: CollectOptions =
   await collectCodex(sink).catch(() => {});
   reading("OpenCode 记录", "OpenCode history");
   await collectOpenCode(sink).catch(() => {});
+  reading("Antigravity、Cursor、CodeBuddy 记录", "Antigravity, Cursor and CodeBuddy history");
+  await readHarnessLogs(since, {
+    usage: (event) => {
+      if (!sink.inYear(event.at)) return;
+      if (event.cwd) sink.dirs.add(event.cwd);
+      sink.usage.push(event);
+    },
+    prompt: (event) => {
+      if (!sink.inYear(event.at)) return;
+      if (event.cwd) sink.dirs.add(event.cwd);
+      sink.prompts.push(event);
+    },
+    turn: (turn) => { if (sink.inYear(turn.at)) sink.turns.push(turn); },
+    warn: (warning) => warn(sink, warning),
+  });
 
   reading("git 提交历史", "git history");
   if ((await git(["--version"])) === null) warn(sink, "git-missing");
@@ -621,19 +640,6 @@ async function collectOpenCode(sink: Sink): Promise<void> {
       }
     }
   }
-}
-
-/**
- * A read of a database the tool may be writing right now: a read-only open
- * can fail while it checkpoints, and a silent miss would drop most of its usage.
- */
-async function queryWithRetry(db: string, sql: string): Promise<Record<string, unknown>[] | null> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const rows = await queryRows(db, sql);
-    if (rows !== null) return rows;
-    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-  }
-  return null;
 }
 
 function num(value: unknown): number {

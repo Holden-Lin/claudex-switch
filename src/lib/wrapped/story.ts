@@ -9,7 +9,9 @@ import { BRAND, REPO_TEXT, WRAPPED_COMMAND } from "./brand";
 
 export type Lang = "zh" | "en";
 
-export const TOOL_NAMES: Record<Tool, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
+export const TOOL_NAMES: Record<Tool, string> = {
+  claude: "Claude Code", codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", cursor: "Cursor", codebuddy: "CodeBuddy",
+};
 
 export type Viz =
   | { kind: "stats"; items: Array<{ value: string; label: string }> }
@@ -184,13 +186,13 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
       ? `Claude Code 默认只保留 30 天会话日志，它的用量从 ${fmtDay(claude!, lang)}算起。`
       : `Claude Code keeps 30 days of session logs by default, so its usage starts ${fmtDay(claude!, lang)}.`);
   }
-  for (const tool of ["codex", "opencode"] as const) {
-    const from = report.coverage[tool].from;
-    if (late(from)) {
-      notes.push(lang === "zh"
-        ? `本机的 ${TOOL_NAMES[tool]} 记录从 ${fmtDay(from!, lang)}开始。`
-        : `${TOOL_NAMES[tool]} history on this machine starts ${fmtDay(from!, lang)}.`);
-    }
+  const starts = TOOLS.filter((tool) => tool !== "claude" && late(report.coverage[tool].from))
+    .map((tool) => ({ name: TOOL_NAMES[tool], day: fmtDay(report.coverage[tool].from!, lang) }));
+  if (starts.length === 1) {
+    notes.push(lang === "zh" ? `本机的 ${starts[0]!.name} 记录从 ${starts[0]!.day}开始。` : `${starts[0]!.name} history on this machine starts ${starts[0]!.day}.`);
+  } else if (starts.length) {
+    const list = starts.map((s) => `${s.name} ${s.day}`);
+    notes.push(lang === "zh" ? `本机其他工具的记录起点：${list.join("、")}。` : `Where the other tools' history on this machine starts: ${list.join(", ")}.`);
   }
   const zh = lang === "zh";
   for (const warning of new Set(report.warnings)) {
@@ -200,8 +202,12 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
       notes.push(zh
         ? "这个 Node 版本读不了 Codex 的压缩记录，Codex 的部分统计可能偏少。用 Node 22.15 以上版本运行可补全。"
         : "This Node version cannot read Codex's compressed logs, so some Codex figures may be low. Run with Node 22.15+ to include them.");
+    } else if (warning === "cursor-old-sessions") {
+      notes.push(zh
+        ? "Cursor 旧版 CLI 的会话不记录 token，没有计入。"
+        : "Sessions of older Cursor CLI versions have no token record and are not counted.");
     } else {
-      const tool = warning.startsWith("codex") ? "Codex" : "OpenCode";
+      const tool = TOOL_NAMES[warning.split("-")[0] as Tool];
       notes.push(zh
         ? `${tool} 的数据库没能读取，它的用量可能偏少。安装 sqlite3，或用 Node 22.13 以上版本运行即可。`
         : `Could not read ${tool}'s database, so its usage may be undercounted. Install sqlite3 or run with Node 22.13+.`);
@@ -245,8 +251,8 @@ export function personaText(report: WrappedReport, lang: Lang): { title: string;
   const i = report.insights;
   if (report.activeDays === 0) {
     return lang === "zh"
-      ? { title: "新手上路", tagline: "本机还没有 AI 编程记录。用 Claude Code、Codex 或 OpenCode 写点代码，再来看看。" }
-      : { title: "Just Getting Started", tagline: "No AI coding history on this machine yet. Code with Claude Code, Codex or OpenCode, then come back." };
+      ? { title: "新手上路", tagline: "本机还没有 AI 编程记录。用 Claude Code、Codex 或其他支持的工具写点代码，再来看看。" }
+      : { title: "Just Getting Started", tagline: "No AI coding history on this machine yet. Code with Claude Code, Codex or another supported tool, then come back." };
   }
   const [title, template] = PERSONAS[i.persona][lang];
   const values: Record<string, string> = {
@@ -274,7 +280,7 @@ const KICKERS: Record<string, { zh: string; en: string }> = {
   cache: { zh: "上下文", en: "CONTEXT" },
   phrases: { zh: "口头禅", en: "YOUR WORDS" },
   moments: { zh: "高光时刻", en: "MOMENTS" },
-  persona: { zh: "年度名片", en: "YOUR CARD" },
+  persona: { zh: "年度称号", en: "YOUR TITLE" },
 };
 
 const PALETTE: Record<string, { colors: [string, string]; accent: string }> = {

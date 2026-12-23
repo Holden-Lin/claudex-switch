@@ -52,6 +52,19 @@ export async function queryRows(
   return queryRowsAt(`${pathToFileURL(dbPath).href}?immutable=1`, sql);
 }
 
+/**
+ * A read of a database the tool may be writing right now: a read-only open
+ * can fail while it checkpoints, and a silent miss would drop most of its usage.
+ */
+export async function queryWithRetry(db: string, sql: string): Promise<Record<string, unknown>[] | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const rows = await queryRows(db, sql);
+    if (rows !== null) return rows;
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+  }
+  return null;
+}
+
 /** One read-only query of `dbPath` (a path or a file: URI) by the first SQLite reader that works. */
 async function queryRowsAt(
   dbPath: string,

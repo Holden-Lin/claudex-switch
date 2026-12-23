@@ -2,6 +2,8 @@
 
 ## Now
 
+- [x] 2026-12-23：v1.48.0 年度报告和 `list` 的 30 天走势补上 Antigravity（agy）、Cursor CLI、CodeBuddy / WorkBuddy；年度名片成为报告里的最后一张卡，`--png` 同目录写出完整报告。真实数据核对：三个工具的 token 合计与独立解析逐项一致；新增 7 项测试，全部测试、Node 冒烟和浏览器点击保存均通过。Cursor 旧版 CLI 不记录 token，只注明不估算。
+
 - [x] 2026-12-23：v1.47.1 修复机型 Unknown 和跨设备同项目拆分。已在真实三机报告核验 MacBook Pro 机型和单行 prediction_arbitrage，59 项相关测试通过。
 
 - [x] 2026-12-23：Wrapped 推广入口兼容 npm 首发前，默认二维码，按个人反差推荐，统计区分未发布和未知。本机三设备数据实测合并。
@@ -87,6 +89,8 @@
 
 ## Next
 
+- [ ] (12-22) **每日同步自动发版推不上 tag** — 完成信号：sync-daily.sh 打的 tag 能过 pre-push 钩子，有测试；下次用到：下一次模型别名自动升级
+  `scripts/sync-daily.sh:64` 用 `git tag -a`，本仓 pre-push 钩子拒绝带注释的 tag；12-22 手工发 v1.43.0 时实际被拒一次。模型别名自动发版会推不上 tag，按 tag 安装也会失败。改成不带注释的 tag，并加一条测试。
 - [ ] (12-21) **Vercel Token Pass：用真实 Key 验证 Claude Code 套餐计费** — 完成信号：claudex-switch add vercel 选择 Vercel Token Pass 后，vercel --run 完成一次请求；Vercel 控制台 provider 显示 Token Pass，其他账号仍可独立运行。
 - [ ] (12-09) **activity trend 测试与日期相关，main 上随日期变红** — 完成信号：tests 里 activity trend 用固定时钟，跨日期稳定通过
 - [x] (12-07) **v1.33.0 Cursor 原生 CLI 按别名切换账号** — 完成信号：两个别名原生启动使用各自凭据；首次登录和刷新经过身份校验；真实 Cursor 读取测试文件成功；完整验证通过 ✅ 12-07 591 项测试、2968 个断言、类型和文档检查及构建通过；31 项针对性检查通过；真实 Cursor 2026.12.04-3564be9 读取测试文件返回 CXS_NATIVE_FILE_OK，未启动代理；证据 docs/receipts/cursor-native-live.json。

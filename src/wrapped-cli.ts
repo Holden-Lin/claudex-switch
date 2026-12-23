@@ -10,7 +10,8 @@ const args = process.argv.slice(2);
 if (args.includes("--help") || args.includes("-h")) {
   console.log(`
   ${chalk.bold(`${BRAND} Wrapped`)} — your year of coding with AI, as shareable cards.
-  Made from this machine's Claude Code / Codex / OpenCode history and git.
+  Made from this machine's Claude Code / Codex / OpenCode / Antigravity /
+  Cursor / CodeBuddy history and git.
   Nothing leaves your machine.
 
   ${chalk.dim("Usage:")}
@@ -25,7 +26,8 @@ if (args.includes("--help") || args.includes("-h")) {
     --json               Print the numbers as JSON instead
 
   ${chalk.dim("Share cards as images (no browser window; for agents and remote shells):")}
-    --png [dir]          Save the recommended cards as PNG, plus share.txt and summary.json
+    --png [dir]          Save the recommended cards as PNG, with the report page,
+                         share.txt and summary.json beside them
     --all                Also save every story card
     --template <id>      tokens, conductor, solo, engineer, growth, efficiency, fun, cluster, starter
     --theme <t>          classic, mono, festive        --ratio 1:1|4:5|9:16
