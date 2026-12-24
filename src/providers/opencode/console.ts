@@ -168,6 +168,28 @@ export function normalizeOpenCodeConsoleModel(model: string): string {
   return normalized;
 }
 
+/** Pin the launch model; a saved default the catalog retired falls forward to the closest offered model. */
+export function resolveOpenCodeConsoleRunModel(
+  selectedModel: string | undefined,
+  savedDefault: string | undefined,
+  available: JsonRecord[],
+): { model: string; stale?: string } {
+  const fallback = `${OPENCODE_GO_PROVIDER_ID}/${available[0]!.id}`;
+  const normalized = normalizeOpenCodeConsoleModel(selectedModel ?? savedDefault ?? fallback);
+  if (selectedModel || available.some((item) => item.providerID === OPENCODE_GO_PROVIDER_ID && `${OPENCODE_GO_PROVIDER_ID}/${item.id}` === normalized)) {
+    return { model: normalized };
+  }
+  // An explicitly requested model keeps buildOpenCodeConsoleConfig's precise
+  // refusal. A saved default that upstream retired would otherwise block every
+  // launch, so fall forward like a fresh login would — preferring the retired
+  // model's own family (longcat-2.5-preview-free -> longcat-2.5) over an
+  // unrelated first entry.
+  const offered = available.flatMap((item) => item.providerID === OPENCODE_GO_PROVIDER_ID && typeof item.id === "string" ? [item.id] : []);
+  const id = normalized.slice(OPENCODE_GO_PROVIDER_ID.length + 1);
+  const family = offered.filter((candidate) => id.startsWith(`${candidate}-`)).sort((a, b) => b.length - a.length)[0];
+  return { model: family ? `${OPENCODE_GO_PROVIDER_ID}/${family}` : fallback, stale: normalized };
+}
+
 function validateConsoleProvider(provider: JsonRecord): void {
   if (provider.settings || provider.headers || provider.body || provider.canonical || provider.package || provider.env) {
     throw new Error("Remove custom OpenCode provider routing before using a subscription alias.");
@@ -315,7 +337,7 @@ async function stageOpenCodeConsoleLogin(profileId: string, previous?: OpenCodeG
 }
 
 /** Serialize admission; native windows share only leases and the refresh broker. */
-export async function prepareOpenCodeConsoleRun(profileId: string, selectedModel?: string): Promise<{ env: NodeJS.ProcessEnv; release: () => Promise<void>; compactionGuard?: OpenCodeCompactionGuard }> {
+export async function prepareOpenCodeConsoleRun(profileId: string, selectedModel?: string): Promise<{ env: NodeJS.ProcessEnv; release: () => Promise<void>; compactionGuard?: OpenCodeCompactionGuard; resolvedModel: string; staleModel?: string }> {
   const env = await openCodeConsoleEnvironment(profileId);
   const releaseAdmission = await acquireProfileLock(openCodeProfileConsoleLock(profileId), "subscription account");
   let releaseLease: (() => Promise<void>) | undefined;
@@ -329,7 +351,7 @@ export async function prepareOpenCodeConsoleRun(profileId: string, selectedModel
     const latest = await readPinnedConsoleCredential(profileId, profile);
     await requireSubscription(latest);
     const available = await fetchOpenCodeConsoleGoModels(models, latest);
-    const resolvedModel = normalizeOpenCodeConsoleModel(selectedModel ?? profile.defaultModel ?? `${OPENCODE_GO_PROVIDER_ID}/${available[0]!.id}`);
+    const { model: resolvedModel, stale: staleModel } = resolveOpenCodeConsoleRunModel(selectedModel, profile.defaultModel, available);
     const serializedConfig = JSON.stringify(buildOpenCodeConsoleConfig(source, resolvedModel, models, available));
     env.OPENCODE_CONFIG_CONTENT = serializedConfig;
     let compactionGuard: OpenCodeCompactionGuard | undefined;
@@ -359,7 +381,7 @@ export async function prepareOpenCodeConsoleRun(profileId: string, selectedModel
     });
     await installConsoleRefreshPlugin(env, profileId, credential.id);
     const unwatch = watchConsoleProxy(profileId, credential.id);
-    return { env, release: async () => { unwatch(); await releaseLease?.(); }, compactionGuard };
+    return { env, release: async () => { unwatch(); await releaseLease?.(); }, compactionGuard, resolvedModel, staleModel };
   } catch (error) { await releaseLease?.(); throw error; }
   finally { await releaseAdmission(); }
 }

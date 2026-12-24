@@ -217,6 +217,20 @@ describe("OpenCode browser subscriptions", () => {
     expect(() => consoleProvider.normalizeOpenCodeConsoleModel("openai/gpt-6")).toThrow("opencode-go/<model>");
   });
 
+  test("falls forward when the catalog retired the saved default but still refuses an explicit model", () => {
+    const go = [{ providerID: "opencode-go", id: "hungerg-free" }, { providerID: "opencode-go", id: "longcat-2.5" }];
+    expect(consoleProvider.resolveOpenCodeConsoleRunModel(undefined, "opencode-go/longcat-2.5-preview-free", go))
+      .toEqual({ model: "opencode-go/longcat-2.5", stale: "opencode-go/longcat-2.5-preview-free" });
+    expect(consoleProvider.resolveOpenCodeConsoleRunModel(undefined, "opencode-go/kimi-k3", go))
+      .toEqual({ model: "opencode-go/hungerg-free", stale: "opencode-go/kimi-k3" });
+    expect(consoleProvider.resolveOpenCodeConsoleRunModel(undefined, undefined, go))
+      .toEqual({ model: "opencode-go/hungerg-free" });
+    expect(consoleProvider.resolveOpenCodeConsoleRunModel("opencode-go/gpt-6-luna", "opencode-go/kimi-k3", go))
+      .toEqual({ model: "opencode-go/gpt-6-luna" });
+    expect(consoleProvider.resolveOpenCodeConsoleRunModel("opencode/gpt-6-luna", undefined, go))
+      .toEqual({ model: "opencode-go/gpt-6-luna" });
+  });
+
   test("offline list reports the effective Go default for old profiles without rewriting the saved account", async () => {
     await saveOpenCodeConsoleProfile(A, profile());
     await seed(openCodeProfileV2DatabaseFile(A));

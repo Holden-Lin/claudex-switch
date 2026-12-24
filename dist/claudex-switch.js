@@ -19317,6 +19317,17 @@ function normalizeOpenCodeConsoleModel(model) {
     throw new Error("Subscription models must use opencode-go/<model>.");
   return normalized;
 }
+function resolveOpenCodeConsoleRunModel(selectedModel, savedDefault, available) {
+  const fallback = `${OPENCODE_GO_PROVIDER_ID}/${available[0].id}`;
+  const normalized = normalizeOpenCodeConsoleModel(selectedModel ?? savedDefault ?? fallback);
+  if (selectedModel || available.some((item) => item.providerID === OPENCODE_GO_PROVIDER_ID && `${OPENCODE_GO_PROVIDER_ID}/${item.id}` === normalized)) {
+    return { model: normalized };
+  }
+  const offered = available.flatMap((item) => item.providerID === OPENCODE_GO_PROVIDER_ID && typeof item.id === "string" ? [item.id] : []);
+  const id = normalized.slice(OPENCODE_GO_PROVIDER_ID.length + 1);
+  const family = offered.filter((candidate) => id.startsWith(`${candidate}-`)).sort((a, b) => b.length - a.length)[0];
+  return { model: family ? `${OPENCODE_GO_PROVIDER_ID}/${family}` : fallback, stale: normalized };
+}
 function validateConsoleProvider(provider) {
   if (provider.settings || provider.headers || provider.body || provider.canonical || provider.package || provider.env) {
     throw new Error("Remove custom OpenCode provider routing before using a subscription alias.");
@@ -19493,7 +19504,7 @@ async function prepareOpenCodeConsoleRun(profileId, selectedModel) {
     const latest = await readPinnedConsoleCredential(profileId, profile);
     await requireSubscription(latest);
     const available = await fetchOpenCodeConsoleGoModels(models, latest);
-    const resolvedModel = normalizeOpenCodeConsoleModel(selectedModel ?? profile.defaultModel ?? `${OPENCODE_GO_PROVIDER_ID}/${available[0].id}`);
+    const { model: resolvedModel, stale: staleModel } = resolveOpenCodeConsoleRunModel(selectedModel, profile.defaultModel, available);
     const serializedConfig = JSON.stringify(buildOpenCodeConsoleConfig(source, resolvedModel, models, available));
     env.OPENCODE_CONFIG_CONTENT = serializedConfig;
     let compactionGuard;
@@ -19520,7 +19531,7 @@ async function prepareOpenCodeConsoleRun(profileId, selectedModel) {
     return { env, release: async () => {
       unwatch();
       await releaseLease?.();
-    }, compactionGuard };
+    }, compactionGuard, resolvedModel, staleModel };
   } catch (error) {
     await releaseLease?.();
     throw error;
@@ -22152,6 +22163,10 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
       baseEnv = prepared.env;
       releaseOpenCode = prepared.release;
       openCodeCompactionGuard = prepared.compactionGuard;
+      if (prepared.staleModel && prepared.resolvedModel) {
+        await updateDefaultModel(entry, prepared.resolvedModel);
+        info(`Saved model ${source_default.dim(prepared.staleModel)} is no longer offered; the default is now ${source_default.cyan(prepared.resolvedModel)}.`);
+      }
     } else if (isOpenCodeV2 && openCodeProfileId) {
       const prepared = await prepareOpenCodeV2RunEnvironment(openCodeProfileId, resolvedModel, openCodeCredentialSync);
       baseEnv = prepared.env;
@@ -24275,7 +24290,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.48.0",
+  version: "1.48.1",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {

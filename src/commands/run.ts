@@ -642,6 +642,10 @@ export async function runAliasSession(
       baseEnv = prepared.env;
       releaseOpenCode = prepared.release;
       openCodeCompactionGuard = prepared.compactionGuard;
+      if (prepared.staleModel && prepared.resolvedModel) {
+        await updateDefaultModel(entry, prepared.resolvedModel);
+        info(`Saved model ${chalk.dim(prepared.staleModel)} is no longer offered; the default is now ${chalk.cyan(prepared.resolvedModel)}.`);
+      }
     } else if (isOpenCodeV2 && openCodeProfileId) {
       const prepared = await prepareOpenCodeV2RunEnvironment(
         openCodeProfileId,
