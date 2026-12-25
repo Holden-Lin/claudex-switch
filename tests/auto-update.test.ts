@@ -322,10 +322,25 @@ describe("auto update", () => {
       "brew --prefix",
       "bun --version",
       "bun pm bin -g",
+      "bun --version",
       "bun remove -g claudex-switch",
       "bun install -g git+https://github.com/Holden-Lin/claudex-switch.git#v9.8.7",
       "/Users/test/.bun/bin/claudex-switch list",
     ]);
+  });
+
+  test.each([["1.2.9", false], ["1.3.5", true], ["1.4.0", true], ["", true]])("bun %p: update allowed = %p, and a refusal removes nothing", (version, allowed) => {
+    const calls: string[] = [];
+    const result = installLatestUpdate({
+      status: "available", currentVersion: "1.0.0", latestVersion: "9.8.7", installMethod: "bun",
+      argv: [], env: {}, execPath: "node",
+      runCommand: (command, args) => {
+        calls.push(`${command} ${args[0]}`);
+        return { status: 0, stdout: args[0] === "--version" ? `${version}\n` : "" };
+      },
+    });
+    expect(result.ok).toBe(allowed);
+    expect(calls).toEqual(allowed ? ["bun --version", "bun remove", "bun install"] : ["bun --version"]);
   });
 
   test("manual update ignores the auto-update disable env flag", async () => {
@@ -384,6 +399,7 @@ describe("auto update", () => {
       "brew --prefix",
       "bun --version",
       "bun pm bin -g",
+      "bun --version",
       "bun remove -g claudex-switch",
       "bun install -g git+https://github.com/Holden-Lin/claudex-switch.git#v9.8.7",
     ]);

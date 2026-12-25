@@ -24290,7 +24290,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.48.2",
+  version: "1.48.3",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -24344,6 +24344,7 @@ var LATEST_RELEASE_URL = `https://github.com/${REPO}/releases/latest`;
 var LATEST_RELEASE_API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
 var BUN_INSTALL_SPEC = `git+https://github.com/${REPO}.git`;
 var HOMEBREW_FORMULA_URL = `https://raw.githubusercontent.com/${REPO}/main/Formula/claudex-switch.rb`;
+var MIN_BUN_VERSION = package_default.engines.bun.replace(/^>=/, "");
 var SKIP_AUTO_UPDATE_ENV = "CLAUDEX_SKIP_AUTO_UPDATE";
 var DISABLE_AUTO_UPDATE_ENV = "CLAUDEX_DISABLE_AUTO_UPDATE";
 var CURRENT_VERSION = normalizeVersion(package_default.version);
@@ -24547,6 +24548,13 @@ function updateWithHomebrew(runCommand, env) {
   return result.status === 0 && !result.error;
 }
 function updateWithBun(version, runCommand, env) {
+  const bunVersion = readCommandStdout(runCommand("bun", ["--version"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }));
+  if (/^\d+\.\d+/.test(bunVersion) && compareVersions(bunVersion, MIN_BUN_VERSION) < 0) {
+    error(`Bun ${bunVersion} is too old; claudex-switch needs ${MIN_BUN_VERSION} or later.`);
+    hint("Run: bun upgrade");
+    hint(`Or install without Bun: brew install --formula ${HOMEBREW_FORMULA_URL}`);
+    return false;
+  }
   const installArgs = [
     "install",
     "-g",

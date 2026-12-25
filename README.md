@@ -69,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/Holden-Lin/claudex-switch/main/inst
 brew install --formula https://raw.githubusercontent.com/Holden-Lin/claudex-switch/main/Formula/claudex-switch.rb
 ```
 
-**Bun 全局安装:**
+**Bun 全局安装（需要 Bun 1.3.5+）:**
 ```bash
 bun install -g git+https://github.com/Holden-Lin/claudex-switch.git
 ```

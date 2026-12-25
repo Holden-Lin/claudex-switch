@@ -58,6 +58,11 @@ set -euo pipefail
 
 printf 'bun %s\\n' "$*" >>"$CLAUDEX_FAKE_LOG"
 
+if [ "\${1:-}" = "--version" ]; then
+  printf '%s\\n' "\${CLAUDEX_FAKE_BUN_VERSION:-1.4.5}"
+  exit 0
+fi
+
 if [ "\${1:-}" = "remove" ] && [ "\${2:-}" = "-g" ] && [ "\${3:-}" = "claudex-switch" ]; then
   exit 0
 fi
@@ -97,6 +102,33 @@ function runInstallScript(env: Record<string, string | undefined>) {
 }
 
 describe("install.sh", () => {
+  test("requires the same Bun as package.json", async () => {
+    const { engines } = JSON.parse(await readFile("package.json", "utf-8"));
+    expect(await readFile("install.sh", "utf-8")).toContain(`MIN_BUN_VERSION="${engines.bun.replace(">=", "")}"`);
+  });
+
+  test.each([["1.2.9", false], ["1.3.4", false], ["1.3.5", true], ["1.10.0", true]])("bun %s: install allowed = %p", async (version, allowed) => {
+    const fakeEnv = await createFakeInstallerEnv();
+    try {
+      const result = runInstallScript({
+        BUN_INSTALL: fakeEnv.bunInstallDir,
+        CLAUDEX_FAKE_BUN_VERSION: version,
+        CLAUDEX_FAKE_LOG: fakeEnv.logFile,
+        HOME: fakeEnv.rootDir,
+        PATH: `${fakeEnv.fakeBinDir}:${process.env.PATH ?? ""}`,
+        VERSION: "1.1.1",
+      });
+      expect(result.status).toBe(allowed ? 0 : 1);
+      if (!allowed) {
+        expect(result.stderr).toContain(`Bun ${version} is too old; claudex-switch needs 1.3.5 or later.`);
+        // The existing install is still there.
+        expect((await readFile(fakeEnv.logFile, "utf-8")).trim()).toBe("bun --version");
+      }
+    } finally {
+      await rm(fakeEnv.rootDir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
   // The shell installer spans several subprocesses and can exceed Bun's 5s default on slower hosts.
   test("installs the latest release by default when one exists", async () => {
     const fakeEnv = await createFakeInstallerEnv();
@@ -152,6 +184,7 @@ describe("install.sh", () => {
         .filter((line) => line.length > 0);
 
       expect(lines).toEqual([
+        "bun --version",
         "bun remove -g claudex-switch",
         "bun install -g git+https://github.com/Holden-Lin/claudex-switch.git#v1.1.1",
       ]);

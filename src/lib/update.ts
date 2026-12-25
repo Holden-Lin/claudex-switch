@@ -2,13 +2,14 @@ import { realpathSync } from "fs";
 import { join } from "path";
 import { spawnSync, type SpawnSyncOptions } from "child_process";
 import packageJson from "../../package.json";
-import { hint, info } from "./ui";
+import { error, hint, info } from "./ui";
 
 const REPO = "Holden-Lin/claudex-switch";
 const LATEST_RELEASE_URL = `https://github.com/${REPO}/releases/latest`;
 const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
 const BUN_INSTALL_SPEC = `git+https://github.com/${REPO}.git`;
 const HOMEBREW_FORMULA_URL = `https://raw.githubusercontent.com/${REPO}/main/Formula/claudex-switch.rb`;
+const MIN_BUN_VERSION = packageJson.engines.bun.replace(/^>=/, "");
 const SKIP_AUTO_UPDATE_ENV = "CLAUDEX_SKIP_AUTO_UPDATE";
 const DISABLE_AUTO_UPDATE_ENV = "CLAUDEX_DISABLE_AUTO_UPDATE";
 
@@ -419,6 +420,17 @@ function updateWithBun(
   runCommand: RunCommand,
   env: NodeJS.ProcessEnv,
 ): boolean {
+  // Before the remove below: a refusal must leave the current install in place.
+  const bunVersion = readCommandStdout(
+    runCommand("bun", ["--version"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }),
+  );
+  if (/^\d+\.\d+/.test(bunVersion) && compareVersions(bunVersion, MIN_BUN_VERSION) < 0) {
+    error(`Bun ${bunVersion} is too old; claudex-switch needs ${MIN_BUN_VERSION} or later.`);
+    hint("Run: bun upgrade");
+    hint(`Or install without Bun: brew install --formula ${HOMEBREW_FORMULA_URL}`);
+    return false;
+  }
+
   const installArgs = [
     "install",
     "-g",

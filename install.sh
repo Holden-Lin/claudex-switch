@@ -6,6 +6,8 @@ DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
 INSTALL_REF="${INSTALL_REF:-}"
 VERSION="${VERSION:-}"
 BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
+# Same as engines.bun in package.json (tests/install-script.test.ts checks it).
+MIN_BUN_VERSION="1.3.5"
 
 say() {
   printf '==> %s\n' "$*"
@@ -67,6 +69,25 @@ ensure_bun_on_path() {
   fi
 }
 
+# Stops before the existing install is removed. Never upgrades Bun itself: other
+# projects on this computer may depend on the version they have.
+check_bun_version() {
+  local have
+  have="$(bun --version 2>/dev/null || true)"
+  if ! awk -v have="$have" -v min="$MIN_BUN_VERSION" 'BEGIN {
+    if (have !~ /^[0-9]+\.[0-9]+/) exit 0
+    split(have, h, /[.-]/); split(min, m, ".")
+    for (i = 1; i <= 3; i++) {
+      if (h[i] + 0 > m[i] + 0) exit 0
+      if (h[i] + 0 < m[i] + 0) exit 1
+    }
+  }'; then
+    fail "Bun ${have} is too old; claudex-switch needs ${MIN_BUN_VERSION} or later.
+Run: bun upgrade
+Or install without Bun: brew install --formula https://raw.githubusercontent.com/${REPO}/main/Formula/claudex-switch.rb"
+  fi
+}
+
 remove_existing_install() {
   bun remove -g claudex-switch >/dev/null 2>&1 || true
 }
@@ -78,6 +99,7 @@ main() {
 
   ensure_bun
   ensure_bun_on_path
+  check_bun_version
   remove_existing_install
 
   say "Installing claudex-switch from ${ref}"
