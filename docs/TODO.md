@@ -102,6 +102,7 @@
 
 ## Next
 
+- [ ] (12-25) **核对 OpenCode 桌面版、WorkBuddy 桌面版的真实记录能被 Wrapped 读到** — 完成信号：在装有这两个 App 的电脑上各开一个会话，npx @claudex-switch/wrapped --json 的 sessions.byTool 里 opencode 与 codebuddy 都增加
 - [ ] (12-22) **每日同步自动发版推不上 tag** — 完成信号：sync-daily.sh 打的 tag 能过 pre-push 钩子，有测试；下次用到：下一次模型别名自动升级
   `scripts/sync-daily.sh:64` 用 `git tag -a`，本仓 pre-push 钩子拒绝带注释的 tag；12-22 手工发 v1.43.0 时实际被拒一次。模型别名自动发版会推不上 tag，按 tag 安装也会失败。改成不带注释的 tag，并加一条测试。
 - [ ] (12-21) **Vercel Token Pass：用真实 Key 验证 Claude Code 套餐计费** — 完成信号：claudex-switch add vercel 选择 Vercel Token Pass 后，vercel --run 完成一次请求；Vercel 控制台 provider 显示 Token Pass，其他账号仍可独立运行。
