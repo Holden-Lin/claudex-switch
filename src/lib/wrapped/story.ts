@@ -1,5 +1,5 @@
 import { TOOLS, type Tool } from "./collect";
-import type { WrappedReport } from "./analyze";
+import { hasEstimate, type WrappedReport } from "./analyze";
 import type { PersonaId } from "./insights";
 import { BRAND, REPO_TEXT, WRAPPED_COMMAND } from "./brand";
 
@@ -127,20 +127,29 @@ function gapSpans(report: WrappedReport, lang: Lang, estimated: boolean): string
 /** For cards whose figure is tokens: how much of it is estimated and why, and what is still missing. */
 function gapNoteOf(report: WrappedReport, lang: Lang): string {
   const zh = lang === "zh";
-  const range = estimateSpan(report, lang);
+  const range = estimateSpan(report.claudeEstimate, lang);
   const spans = gapSpans(report, lang, true);
+  // The closing notes name every estimate; a card only one that matters to its total.
+  const apps = appRanges(report).filter(([, e]) => e.high >= report.tokens.total / 100);
   const missing = gapSpans(report, lang, false);
   return [
     range && (zh
       ? `含估算约 ${range}：Claude Code 已清理 ${spans}的日志，这部分按提问数推算`
       : `includes an estimated ${range}: Claude Code deleted its logs for ${spans}, so that part is worked out from your prompts`),
+    ...(apps.length ? [zh
+      ? `含 ${apps.map(([tool, e]) => `${TOOL_NAMES[tool]} 估算约 ${estimateSpan(e, lang)}`).join("、")}：应用没有完整记录 token，按对话过程推算`
+      : `includes an estimated ${apps.map(([tool, e]) => `${estimateSpan(e, lang)} for ${TOOL_NAMES[tool]}`).join(" and ")}, worked out from its sessions: the app keeps no full token record`] : []),
     missing && (zh ? `缺 Claude Code ${missing}的用量，实际更高` : `Claude Code usage for ${missing} is missing, so the real total is higher`),
   ].filter(Boolean).join(zh ? "；" : "; ");
 }
 
-/** "280–490 亿" / "28B–49B", or null when the lost usage could not be estimated. */
-function estimateSpan(report: WrappedReport, lang: Lang): string | null {
-  const e = report.claudeEstimate;
+/** Tools whose app keeps no full token record, and the range of what was worked out for them. */
+function appRanges(report: WrappedReport): Array<[Tool, { low: number; high: number }]> {
+  return TOOLS.flatMap((tool) => (report.appEstimates[tool] ? [[tool, report.appEstimates[tool]] as [Tool, { low: number; high: number }]] : []));
+}
+
+/** "280–490 亿" / "28B–49B", or null when there is no estimate. */
+function estimateSpan(e: { low: number; high: number } | null, lang: Lang): string | null {
   if (!e) return null;
   const [low, high] = [fmtNum(e.low, lang), fmtNum(e.high, lang)];
   const unit = / ?[^\d.,\s]+$/.exec(high)?.[0] ?? "";
@@ -163,7 +172,7 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
   const late = (from: string | null) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
   if (report.claudeGaps.length) {
-    const range = estimateSpan(report, lang);
+    const range = estimateSpan(report.claudeEstimate, lang);
     const lost = (estimated: boolean) => report.claudeGaps.filter((gap) => !!gap.estimate === estimated).reduce((sum, gap) => sum + gap.prompts, 0);
     const missing = gapSpans(report, lang, false);
     if (range) {
@@ -190,6 +199,18 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
     notes.push(lang === "zh" ? `本机其他工具的记录起点：${list.join("、")}。` : `Where the other tools' history on this machine starts: ${list.join(", ")}.`);
   }
   const zh = lang === "zh";
+  for (const [tool, e] of appRanges(report)) {
+    const range = estimateSpan(e, lang);
+    if (tool === "cursor") {
+      notes.push(zh
+        ? `Cursor 编辑器每次提问只记录最后一次模型调用的 token。之前每一轮工具调用也要重读上下文，按轮数和上下文大小估算，约 ${range}，总数取中间值计入。`
+        : `For each request the Cursor editor records only the last model call. The calls before it re-read the context too; from their number and the context's size they took roughly ${range} tokens, counted at the middle of that range.`);
+    } else {
+      notes.push(zh
+        ? `${TOOL_NAMES[tool]} 应用加密保存对话。它的 token 按每个对话的步数估算，约 ${range}，总数取中间值计入；提问数没有计入。`
+        : `The ${TOOL_NAMES[tool]} app encrypts its conversations. Its tokens are estimated from the steps of each: roughly ${range}, counted at the middle of that range. Its prompts are not counted.`);
+    }
+  }
   for (const warning of new Set(report.warnings)) {
     if (warning === "git-missing") {
       notes.push(zh ? "没找到 git，代码量没有统计。装好 git 后重新运行即可。" : "git was not found, so lines of code are not counted. Install git and run again.");
@@ -203,12 +224,8 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
         : "Sessions of older Cursor CLI versions have no token record and are not counted.");
     } else if (warning === "cursor-app-tokens") {
       notes.push(zh
-        ? "Cursor 编辑器只给一部分回答记录 token，其余没有计入，它的实际用量更高；会话数和提问数照常统计。"
-        : "The Cursor editor records tokens for only some of its answers. The rest are left out, so its real usage is higher; sessions and prompts are counted as usual.");
-    } else if (warning === "antigravity-app-sessions") {
-      notes.push(zh
-        ? "Antigravity 应用加密保存对话，只能统计会话数和日期，token 和提问没有计入。"
-        : "The Antigravity app encrypts its conversations, so only their number and dates are counted, not tokens or prompts.");
+        ? "Cursor 编辑器有些会话完全没有 token 记录，无从估算，没有计入，实际用量更高；会话数和提问数照常统计。"
+        : "Some Cursor editor sessions have no token record at all to estimate from. They are left out, so its real usage is higher; sessions and prompts are counted as usual.");
     } else {
       const tool = TOOL_NAMES[warning.split("-")[0] as Tool];
       notes.push(zh
@@ -274,6 +291,7 @@ const KICKERS: Record<string, { zh: string; en: string }> = {
   cover: { zh: "年度报告", en: "YEAR IN REVIEW" },
   months: { zh: "代码产量", en: "YOUR OUTPUT" },
   tools: { zh: "工具", en: "YOUR TOOLS" },
+  scale: { zh: "分量", en: "THE SCALE" },
   devices: { zh: "开发集群", en: "YOUR MACHINES" },
   models: { zh: "模型", en: "YOUR MODELS" },
   project: { zh: "年度项目", en: "TOP PROJECT" },
@@ -290,6 +308,7 @@ const PALETTE: Record<string, { colors: [string, string]; accent: string }> = {
   cover: { colors: ["#0b1026", "#3b1d6e"], accent: "#c4b5fd" },
   months: { colors: ["#04140f", "#0f5c4a"], accent: "#6ee7b7" },
   tools: { colors: ["#1a0c06", "#6b2a10"], accent: "#fdba74" },
+  scale: { colors: ["#1a0610", "#8a2f4f"], accent: "#fecdd3" },
   devices: { colors: ["#0c0c0c", "#3a3a3a"], accent: "#fde68a" },
   models: { colors: ["#07122a", "#1d4f91"], accent: "#93c5fd" },
   project: { colors: ["#1c0726", "#6b1d5c"], accent: "#f0abfc" },
@@ -307,12 +326,35 @@ export function withoutPhrases(report: WrappedReport): WrappedReport {
   return { ...report, insights: { ...report.insights, phrases: { ...report.insights.phrases, top: [] } } };
 }
 
+/** A novel of about 100,000 English words. */
+const NOVEL_TOKENS = 130_000;
+const NOVEL_METRES = 0.03;
+
+/** How high the novels stack, against the tallest thing they pass. */
+function stackText(metres: number, lang: Lang): string {
+  const zh = lang === "zh";
+  const height = metres >= 1000
+    ? zh ? `${fmtNum(Math.round(metres / 1000), lang)} 公里` : `${fmtNum(Math.round(metres / 1000), lang)} km`
+    : zh ? `${metres < 10 ? metres.toFixed(1) : Math.round(metres)} 米` : `${metres < 10 ? metres.toFixed(1) : Math.round(metres)} m`;
+  const against = ([
+    [400_000, "国际空间站的轨道", "the orbit of the Space Station"],
+    [8_849, "珠穆朗玛峰", "Mount Everest"],
+    [828, "世界最高的哈利法塔", "the Burj Khalifa, the world's tallest building"],
+    [330, "埃菲尔铁塔", "the Eiffel Tower"],
+    [93, "自由女神像", "the Statue of Liberty"],
+    [5.5, "一头长颈鹿", "a giraffe"],
+    [1.8, "一个人", "a person"],
+  ] as const).find(([tall]) => metres > tall);
+  if (!against) return zh ? `摞起来有 ${height}` : `Stacked up: ${height}`;
+  return zh ? `摞起来有 ${height}，比${against[1]}还高` : `Stacked up: ${height}, taller than ${against[2]}`;
+}
+
 export function buildStory(report: WrappedReport, lang: Lang): Card[] {
   const zh = lang === "zh";
   const n = (v: number) => fmtNum(v, lang);
   const i = report.insights;
   const ai = aiSpan(report);
-  const gap = report.claudeGaps.length > 0;
+  const gap = gapNoteOf(report, lang) !== "";
   const gapNote = gapNoteOf(report, lang);
   const aiNote = ai
     ? report.devices && report.devices.length >= 2
@@ -385,7 +427,9 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
         kind: "split",
         items: toolsUsed.map((t) => ({ tool: t, label: TOOL_NAMES[t], value: n(report.tokens.byTool[t]), share: report.tokens.byTool[t] / tokens })),
       },
-      body: [zh ? `${zhCount(n(report.sessions.total), "个会话")} · ${zhCount(n(report.prompts.total), "次提问")}` : `${n(report.sessions.total)} sessions · ${n(report.prompts.total)} prompts`],
+      body: [
+        zh ? `${zhCount(n(report.sessions.total), "个会话")} · ${zhCount(n(report.prompts.total), "次提问")}` : `${n(report.sessions.total)} sessions · ${n(report.prompts.total)} prompts`,
+      ],
       note: tokenNote,
     });
   } else if (report.sessions.total) {
@@ -404,6 +448,17 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
       },
       body: report.prompts.total ? [zh ? zhCount(n(report.prompts.total), "次提问") : `${n(report.prompts.total)} prompts`] : [],
       note: aiNote,
+    });
+  }
+
+  // What the token total means: as novels, and how high they would stack.
+  const novels = Math.round(tokens / NOVEL_TOKENS);
+  if (novels >= 10) {
+    push("scale", {
+      headline: zh ? "这一年，AI 为你读写的文字，相当于" : "What your AI read and wrote for you this year equals",
+      viz: { kind: "big", value: n(novels), unit: zh ? "本长篇小说" : "novels" },
+      body: [stackText(novels * NOVEL_METRES, lang)],
+      note: `${zh ? "一本按 13 万 token、3 厘米厚折算，AI 重读的上下文也计入" : "A novel taken as 130K tokens and 3 cm thick; context the AI re-read counts too"}\n${tokenNote}`,
     });
   }
 
@@ -486,7 +541,7 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
         zh ? `一成的提问，AI 会独自做 ${a.stepsP90} 步以上` : `1 in 10 prompts set off ${a.stepsP90}+ steps`,
         zh ? `最长的一次，它独自跑了 ${fmtDuration(a.longestMs, lang)}` : `Its longest solo run: ${fmtDuration(a.longestMs, lang)}`,
       ],
-      note: tokenNote,
+      note: report.claudeGaps.length ? tokenNote : aiNote,
     });
   }
 
@@ -609,7 +664,7 @@ export function topStats(report: WrappedReport, lang: Lang): Array<{ emoji: stri
   const zh = lang === "zh";
   const n = (v: number) => fmtNum(v, lang);
   const projects = report.projects.filter((p) => p.tokens > 0 || p.added > 0 || p.commits > 0).length;
-  const est = !report.claudeEstimate ? "" : zh ? "（含估算）" : " (incl. estimate)";
+  const est = !hasEstimate(report) ? "" : zh ? "（含估算）" : " (incl. estimate)";
   const stats: Array<{ emoji: string; short: string; sentence: string } | null> = [
     report.tokens.total > 0
       ? { emoji: "🤖", short: `${n(report.tokens.total)} token${zh ? "" : "s"}${est}`, sentence: zh ? `消耗了 ${n(report.tokens.total)} token${est}` : `${n(report.tokens.total)} tokens${est}` }

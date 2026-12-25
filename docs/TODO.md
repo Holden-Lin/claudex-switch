@@ -2,6 +2,8 @@
 
 ## Now
 
+- [x] 2026-12-25：v1.50.0 Wrapped 估算 Cursor 编辑器（每次提问只记录最后一次模型调用）和 Antigravity 应用（对话加密，按步数）的 token，取区间中间值并注明；新增「分量」卡；修复长模型名和语言标签超出卡片。算法用本机 1068 次 Claude Code 提问和 557 个 agy 对话检验。
+
 - [x] 2026-12-25：v1.49.0 Wrapped 统计桌面应用：Cursor 编辑器（会话、提问、部分 token）、Claude 桌面版 Cowork 与 Code 的提问、Antigravity 应用（对话加密，只有会话数和日期）。没有 token 时工具卡按会话数比较。本机真实数据与独立解析逐项一致。
 
 - [x] 2026-12-25：v1.48.5 Wrapped 自动语言补上 Windows：读取系统显示语言，不再被 Git Bash 的 `LANG=en_US.UTF-8` 压过；自动选成英文时终端开头提示中文版命令（`--lang` 指定过、`--json`、`--export` 时不显示）。报告页右上角新增「中文 / English」切换，保留当前卡片、隐藏项目名和名片修改。Windows CI 用真实注册表值验证。

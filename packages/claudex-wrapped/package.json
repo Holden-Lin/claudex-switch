@@ -1,6 +1,6 @@
 {
   "name": "@claudex-switch/wrapped",
-  "version": "1.49.0",
+  "version": "1.50.0",
   "description": "Claudex Switch Wrapped: your year of coding with AI as shareable cards, made locally from Claude Code, Codex, OpenCode, Antigravity, Cursor, CodeBuddy and git history. Run with npx.",
   "type": "module",
   "bin": {

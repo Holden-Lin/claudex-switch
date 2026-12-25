@@ -207,10 +207,23 @@ function drawViz(viz: Viz, box: Box, accent: string): string {
         let bx = x;
         const colors = [accent, "#fff", "#fde68a"];
         parts.push('<g class="a" style="--d:6">');
+        // Each label sits under its bar, moved aside where a short bar leaves no room.
+        const labels = viz.languages.map((l) => `${l.label} ${Math.round(l.share * 100)}%`);
+        const widths = labels.map((label) => textUnits(label) * 30 * 1.12);
+        const starts: number[] = [];
+        let edge = x;
+        viz.languages.forEach((language, index) => {
+          starts.push(Math.max(edge, index ? starts[index - 1]! + widths[index - 1]! + 24 : x));
+          edge += Math.max(6, (w - 6 * (viz.languages.length - 1)) * language.share) + 6;
+        });
+        for (let index = labels.length - 1, limit = x + w; index >= 0; index--) {
+          starts[index] = Math.min(starts[index]!, limit - widths[index]!);
+          limit = starts[index]! - 24;
+        }
         viz.languages.forEach((language, index) => {
           const segment = Math.max(6, (w - 6 * (viz.languages.length - 1)) * language.share);
           parts.push(roundedBar(bx, by, segment, 30, colors[index]!, index === 1 ? 0.8 : 1));
-          parts.push(text(bx, by + 76, `${language.label} ${Math.round(language.share * 100)}%`, `font-size="30" fill="#fff" fill-opacity="0.8"`));
+          parts.push(text(starts[index]!, by + 76, labels[index]!, `font-size="30" fill="#fff" fill-opacity="0.8"`));
           bx += segment + 6;
         });
         parts.push("</g>");
@@ -312,7 +325,9 @@ function drawCard(card: Card, index: number, total: number, lang: Lang, year: nu
   }
 
   const isPersona = card.viz?.kind === "persona";
-  const headlineSize = card.id === "cover" ? 50 : isPersona ? 54 : lang === "zh" ? 74 : 70;
+  // A long name (a model id) cannot wrap: the headline shrinks until it fits.
+  const longest = [card.headline, card.headlineAnon ?? ""].flatMap((h) => wrapText(h, 1)).reduce((a, b) => (textUnits(b) > textUnits(a) ? b : a), "");
+  const headlineSize = fit(longest, W - 2 * PAD, card.id === "cover" ? 50 : isPersona ? 54 : lang === "zh" ? 74 : 70);
   // Heavy weights run wider than textUnits' estimate, so headlines wrap a little early.
   const maxEm = (W - 2 * PAD) / headlineSize / 1.08;
   const lineH = Math.round(headlineSize * 1.24);

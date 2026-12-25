@@ -63,6 +63,8 @@ export interface WrappedReport {
   claudeGaps: Array<{ from: string; to: string; prompts: number; /** What it probably used; null when there is too little to go by. */ estimate: { low: number; high: number } | null }>;
   /** Range of the estimated usage that `tokens`, `projects` and `devices` include (its geometric middle), rounded. */
   claudeEstimate: { low: number; high: number } | null;
+  /** Per tool, the range of the usage worked out from its sessions because it records none; the total includes its middle. */
+  appEstimates: Partial<Record<Tool, { low: number; high: number }>>;
   /** The person's own remark on the figures (`--note`), shown on the cover and with the notes. */
   note?: string;
   /** Present when several machines were merged: busiest (by tokens) first. */
@@ -88,6 +90,10 @@ export interface MultiDevice {
   firstParallelDay: string | null;
   duplicates: { tokens: number; sessions: number; commits: number; prompts: number };
 }
+
+/** Whether the token total takes in an estimate; labels then say so. */
+export const hasEstimate = (report: Pick<WrappedReport, "claudeEstimate" | "appEstimates">): boolean =>
+  report.claudeEstimate !== null || Object.keys(report.appEstimates).length > 0;
 
 const SLOT_MS = 5 * 60_000;
 
@@ -303,7 +309,10 @@ export function estimatedUsage(data: Pick<WrappedData, "prompts" | "usage" | "co
 
 /** The estimates together, to two figures; null when no lost period could be estimated. */
 export function claudeEstimateOf(gaps: WrappedReport["claudeGaps"]): { low: number; high: number } | null {
-  const known = gaps.flatMap((gap) => gap.estimate ?? []);
+  return sumRanges(gaps.flatMap((gap) => gap.estimate ?? []));
+}
+
+function sumRanges(known: Array<{ low: number; high: number }>): { low: number; high: number } | null {
   if (!known.length) return null;
   const round = (n: number, to: (x: number) => number) => {
     const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1);
@@ -372,7 +381,7 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     if (!estimated) {
       usageDays[event.tool].push(day);
       recorded.set(day, (recorded.get(day) ?? 0) + event.tokens);
-      modelsUsed.add(`${event.tool}\0${modelName(event.model)}`);
+      if (!event.range) modelsUsed.add(`${event.tool}\0${modelName(event.model)}`);
     }
     if (event.session) sessions[event.tool].add(event.session);
     const name = modelName(event.model);
@@ -497,6 +506,10 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     warnings: data.warnings,
     claudeGaps,
     claudeEstimate: claudeEstimateOf(claudeGaps),
+    appEstimates: Object.fromEntries(TOOLS.flatMap((tool) => {
+      const range = sumRanges(data.usage.flatMap((u) => (u.tool === tool && u.range ? { low: u.range[0], high: u.range[1] } : [])));
+      return range ? [[tool, range]] : [];
+    })),
     ...(devicesOf(estimates.length ? { ...data, usage: data.usage.concat(estimates) } : data) ?? {}),
   };
 }

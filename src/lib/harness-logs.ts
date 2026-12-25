@@ -31,12 +31,20 @@ async function under(root: string, ...rest: string[]): Promise<string[]> {
   return (await readdir(root).catch(() => [] as string[])).map((name) => join(root, name, ...rest));
 }
 
+/**
+ * Usage a tool did not record, worked out from what it did: `tokens` is the
+ * likely figure and the true one is probably within `spread` times of it.
+ */
+const estimate = (tokens: number, spread: number): Pick<UsageEvent, "tokens" | "range"> =>
+  ({ tokens: Math.round(tokens), range: [Math.round(tokens / spread), Math.round(tokens * spread)] });
+
 const cliProxyDir = () => join(CLAUDEX_DIR(), "cliproxyapi");
 
 export async function readHarnessLogs(since: number, sink: HarnessSink): Promise<void> {
   await Promise.all([
-    readAntigravity(since, sink).catch(() => sink.warn?.("antigravity-db-unreadable")),
-    readAntigravityApp(since, sink).catch(() => {}),
+    readAntigravity(since, sink)
+      .catch((): Sample[] => { sink.warn?.("antigravity-db-unreadable"); return []; })
+      .then((samples) => readAntigravityApp(since, sink, samples)).catch(() => {}),
     readCursor(since, sink).catch(() => {}),
     readCursorApp(since, sink).catch(() => sink.warn?.("cursor-db-unreadable")),
     readCodeBuddy(since, sink).catch(() => {}),
@@ -112,7 +120,12 @@ const CONVERSATION_SQL = `SELECT 0 AS kind, idx, 0 AS type, hex(data) AS data FR
   UNION ALL SELECT 1, idx, step_type, hex(CASE WHEN step_type = ${COMPACTION_STEP} THEN metadata ELSE substr(metadata, 1, 32) END) FROM steps
   ORDER BY 1, 2`;
 
-async function readAntigravity(since: number, sink: HarnessSink): Promise<void> {
+/** A conversation's steps and the tokens it took. */
+type Sample = [steps: number, tokens: number];
+
+/** Returns what each conversation took, for estimating the app's. */
+async function readAntigravity(since: number, sink: HarnessSink): Promise<Sample[]> {
+  const samples: Sample[] = [];
   // agy's own directory, and the private one each alias runs in.
   const roots = [join(homeDir(), ".gemini", "antigravity-cli"), ...await under(CLAUDE_PROFILES_DIR(), "agy-native", "antigravity-cli")];
   const seen = new Set<string>();
@@ -153,9 +166,11 @@ async function readAntigravity(since: number, sink: HarnessSink): Promise<void> 
       const id = basename(file, ".db");
       if (rows === null) return sink.warn?.("antigravity-db-unreadable");
       const { cwd, helper } = about.get(id) ?? { cwd: null, helper: false };
+      let spent = 0;
       const add = (at: number, model: string, usage: Proto, fallbackKey: string) => {
         const cacheRead = int(usage, 5);
         const tokens = int(usage, 2) + int(usage, 3) + int(usage, 4) + cacheRead;
+        spent += tokens;
         const key = string(usage, 11) || `${id}:${fallbackKey}`;
         if (tokens <= 0 || !(at >= since) || seen.has(key)) return;
         seen.add(key);
@@ -208,6 +223,7 @@ async function readAntigravity(since: number, sink: HarnessSink): Promise<void> 
       }
       // Summing up a long conversation is a model call of its own, recorded on the step only.
       for (const c of compactions) add(c.at, model, c.usage, `s${c.idx}`);
+      samples.push([rows.filter((row) => row.kind === 1).length, spent]);
     };
     // Read eight at a time, counted in a fixed order so a copied call always goes to the same conversation.
     files.sort();
@@ -217,17 +233,44 @@ async function readAntigravity(since: number, sink: HarnessSink): Promise<void> 
       batch.forEach((file, k) => count(file, read[k]!));
     }
   }
+  return samples;
+}
+
+// Tokens grow a little faster than steps, as each model call re-reads a longer
+// conversation: tokens = scale × steps ^ power. Checked on 557 agy
+// conversations of one machine, whose tokens are known: fitted on some and
+// tried on the others of 20 steps or more, single ones came out at 0.7–1.3
+// times the truth and their sum at 0.99.
+const TYPICAL = { scale: 5500, power: 1.39, spread: 2 };
+const OWN_SPREAD = 1.5;
+const LONGEST_KNOWN = 600;
+
+/** The estimate for a conversation of so many steps, from the person's own agy conversations when there are enough. */
+export function tokensBySteps(samples: Sample[]): (steps: number) => { tokens: number; spread: number } {
+  const known = samples.filter(([steps, tokens]) => steps >= 10 && tokens > 0).map(([s, t]) => [Math.log(s), Math.log(t)] as const);
+  let { scale, power, spread } = TYPICAL;
+  if (known.length >= 20) {
+    const mean = (k: 0 | 1) => known.reduce((sum, p) => sum + p[k], 0) / known.length;
+    const [mx, my] = [mean(0), mean(1)];
+    const width = known.reduce((sum, [x]) => sum + (x - mx) ** 2, 0);
+    const slope = width ? known.reduce((sum, [x, y]) => sum + (x - mx) * (y - my), 0) / width : 0;
+    // Another slope than this means the samples say little about length.
+    if (slope >= 1 && slope <= 2) [scale, power, spread] = [Math.exp(my - slope * mx), slope, OWN_SPREAD];
+  }
+  // Beyond the longest conversations seen, in proportion.
+  return (steps) => ({ tokens: scale * Math.min(steps, LONGEST_KNOWN) ** power * Math.max(1, steps / LONGEST_KNOWN), spread });
 }
 
 /**
  * The desktop app encrypts its conversations (`conversations/<id>.pb`). Its
  * index beside them is plain: per conversation its folder and when it was
- * created, last written to by the user and last changed. No tokens.
+ * created, last written to by the user and last changed, and how many steps it
+ * took, from which its tokens are estimated.
  */
-async function readAntigravityApp(since: number, sink: HarnessSink): Promise<void> {
+async function readAntigravityApp(since: number, sink: HarnessSink, samples: Sample[]): Promise<void> {
   const index = await readFile(join(homeDir(), ".gemini", "antigravity", "agyhub_summaries_proto.pb")).catch(() => null);
   if (!index) return;
-  let found = false;
+  const tokensOf = tokensBySteps(samples);
   for (const [field, entry] of protoEntries(index)) {
     if (field !== 1 || !Buffer.isBuffer(entry)) continue;
     const record = protoFields(entry);
@@ -238,13 +281,14 @@ async function readAntigravityApp(since: number, sink: HarnessSink): Promise<voi
     try {
       cwd = fileURLToPath(string(sub(about, 9), 1));
     } catch {}
-    for (const at of new Set([time(sub(about, 7)), time(sub(about, 10)), time(sub(about, 3))])) {
-      if (!at || at < since) continue;
-      found = true;
+    const times = [...new Set([time(sub(about, 7)), time(sub(about, 10)), time(sub(about, 3))])].filter(Boolean);
+    const { tokens, spread } = tokensOf(int(about, 2));
+    for (const at of times) {
+      if (at < since) continue;
       sink.ping?.({ tool: "antigravity", at, session, cwd });
+      sink.usage({ tool: "antigravity", at, ...estimate(tokens / times.length, spread), model: "unknown", session, cwd });
     }
   }
-  if (found) sink.warn?.("antigravity-app-sessions");
 }
 
 function firstVarint(bytes: Buffer): number | undefined {
@@ -354,11 +398,22 @@ async function cursorFolders(user: string, database: string): Promise<Map<string
 }
 
 const PING_MS = 5 * 60_000;
+// What Cursor sends before a conversation has said anything.
+const FIRST_CONTEXT = 20_000;
+const CURSOR_SPREAD = 1.3;
 
 /**
  * The Cursor editor: conversations ("composers") and their messages
- * ("bubbles") as JSON in one key-value table. Few answers carry a token count,
- * so the others only mark when a session was active.
+ * ("bubbles") as JSON in one key-value table.
+ *
+ * Of each request only the last model call's input is on record (what the
+ * context had grown to) with the request's whole output. The calls before it,
+ * one per round of tools, each read the context as well, and are what the other
+ * tools' figures mostly consist of. Their number is on record too, and their
+ * input lay between the context at the end of the request before and at the end
+ * of this one, so they are estimated at the middle. Checked on 1,068 Claude
+ * Code requests, whose calls are all known, with all but each last one hidden:
+ * the last calls alone are 7% of the total, with the estimate it is 95%.
  */
 async function readCursorApp(since: number, sink: HarnessSink): Promise<void> {
   const user = join(appDataDir("Cursor"), "User");
@@ -376,18 +431,34 @@ async function readCursorApp(since: number, sink: HarnessSink): Promise<void> {
         json_extract(v, '$.modelConfig.modelName') AS model, json_extract(v, '$.subagentInfo.parentComposerId') AS parent
       FROM raw WHERE v IS NOT NULL
     ), b AS (
-      SELECT c.id, c.created, c.model, c.parent, CASE WHEN json_valid(m.value) THEN m.value END AS v
+      SELECT c.id, c.created, c.model, c.parent, m.key AS bubble, CASE WHEN json_valid(m.value) THEN m.value END AS v
       FROM c CROSS JOIN cursorDiskKV m ON m.key >= 'bubbleId:' || c.id || ':' AND m.key < 'bubbleId:' || c.id || ';'
       WHERE c.updated IS NULL OR c.updated >= ${since} OR c.created >= ${since}
     )
-    SELECT id, created, model, parent, json_extract(v, '$.type') AS type, json_extract(v, '$.createdAt') AS at,
+    SELECT id, created, model, parent, substr(bubble, 11 + length(id)) AS bubble, json_extract(v, '$.type') AS type, json_extract(v, '$.createdAt') AS at,
       json_extract(v, '$.modelInfo.modelName') AS own, json_extract(v, '$.workspaceUris[0]') AS uri,
       json_extract(v, '$.tokenCount.inputTokens') AS input, json_extract(v, '$.tokenCount.outputTokens') AS output,
-      json_extract(v, '$.toolFormerData.name') IS NOT NULL AS tool,
+      json_extract(v, '$.toolFormerData.name') IS NOT NULL AS tool, json_extract(v, '$.toolFormerData.modelCallId') AS call,
       CASE WHEN json_extract(v, '$.type') = 1 THEN substr(json_extract(v, '$.text'), 1, 200) END AS text
     FROM b WHERE v IS NOT NULL`);
   if (rows === null) return sink.warn?.("cursor-db-unreadable");
   if (!rows.length) return;
+
+  // The order of the messages, and how full the context was when last used.
+  const about = new Map<string, { order: Map<string, number>; context: number }>();
+  for (const row of await queryWithRetry(database, `
+    WITH raw AS (
+      SELECT substr(key, 14) AS id, CASE WHEN json_valid(value) THEN value END AS v
+      FROM cursorDiskKV WHERE key >= 'composerData:' AND key < 'composerData;'
+    )
+    SELECT id, json_extract(v, '$.fullConversationHeadersOnly') AS headers, json_extract(v, '$.contextTokensUsed') AS context FROM raw
+    WHERE v IS NOT NULL AND coalesce(json_extract(v, '$.lastUpdatedAt'), ${since}) >= ${since}`) ?? []) {
+    const order = new Map<string, number>();
+    try {
+      (JSON.parse(String(row.headers)) as any[]).forEach((h, i) => order.set(h?.bubbleId, i));
+    } catch {}
+    about.set(String(row.id), { order, context: num(row.context) });
+  }
 
   interface Message { at: number; dated: boolean; row: Record<string, unknown> }
   const sessions = new Map<string, Message[]>();
@@ -395,7 +466,7 @@ async function readCursorApp(since: number, sink: HarnessSink): Promise<void> {
     // Messages of 2025 and before can lack a time of their own: they get their conversation's.
     const own = Date.parse(String(row.at));
     const at = Number.isFinite(own) ? own : num(row.created);
-    if (!(at >= since)) continue;
+    if (!(at > 0)) continue;
     const id = String(row.id);
     const messages = sessions.get(id);
     if (messages) messages.push({ at, dated: Number.isFinite(own), row });
@@ -406,7 +477,10 @@ async function readCursorApp(since: number, sink: HarnessSink): Promise<void> {
   const folders = await cursorFolders(user, database);
   let uncounted = false;
   for (const [session, messages] of sessions) {
-    messages.sort((a, b) => a.at - b.at || Number(a.row.type) - Number(b.row.type));
+    if (!messages.some((m) => m.at >= since)) continue;
+    const { order, context } = about.get(session) ?? { order: new Map<string, number>(), context: 0 };
+    const place = (m: Message) => order.get(String(m.row.bubble)) ?? Infinity;
+    messages.sort((a, b) => (place(a) === place(b) ? a.at - b.at || Number(a.row.type) - Number(b.row.type) : place(a) - place(b)));
     let cwd = folders.get(session) ?? null;
     if (!cwd) {
       try {
@@ -423,11 +497,32 @@ async function readCursorApp(since: number, sink: HarnessSink): Promise<void> {
       turn = null;
     };
     let pinged = -Infinity;
+
+    // One request: the model calls it took, and the context at the end of it.
+    const known = messages.map((m) => num(m.row.input)).filter(Boolean);
+    let before = 0;
+    let request: { at: number; tools: Set<unknown>; end: number; answered: boolean } | null = null;
+    const closeRequest = () => {
+      if (!request) return;
+      const { at, tools, answered } = request;
+      const end = request.end || before || known[0] || context;
+      request = null;
+      if (!end) {
+        if (at >= since) uncounted = true;
+        return;
+      }
+      const start = Math.min(before || FIRST_CONTEXT, end);
+      before = end;
+      // The last call is on record, or else estimated like those before it.
+      const tokens = tools.size * (start + end) / 2 + (answered ? 0 : end);
+      if (at >= since && tokens > 0) sink.usage({ tool: "cursor", at, ...estimate(tokens, CURSOR_SPREAD), model, session: helper ? null : session, cwd });
+    };
     for (const { at, dated, row } of messages) {
-      model = name(row.own) ?? model;
       if (Number(row.type) === 1) {
+        closeRequest();
         closeTurn();
-        if (helper) continue;
+        model = name(row.own) ?? model;
+        if (helper || at < since) continue;
         sink.prompt?.({ tool: "cursor", at, cwd, text: typeof row.text === "string" ? row.text : "" });
         if (dated) turn = { tool: "cursor", at, steps: 0, durationMs: 0 };
         continue;
@@ -440,17 +535,22 @@ async function readCursorApp(since: number, sink: HarnessSink): Promise<void> {
           if (row.tool) t.steps++;
         }
       }
+      model = name(row.own) ?? model;
+      request ??= { at, tools: new Set(), end: 0, answered: false };
+      request.at = Math.max(request.at, at);
+      // Tools called together share their model call's id; older versions did not note it.
+      if (row.tool) request.tools.add(row.call || row.bubble);
       const tokens = num(row.input) + num(row.output);
       if (tokens > 0) {
-        sink.usage({ tool: "cursor", at, tokens, model, session: helper ? null : session, cwd });
-      } else {
-        uncounted = true;
-        if (!helper && at - pinged >= PING_MS) {
-          pinged = at;
-          sink.ping?.({ tool: "cursor", at, session, cwd });
-        }
+        request.end = num(row.input) || request.end;
+        request.answered = true;
+        if (at >= since) sink.usage({ tool: "cursor", at, tokens, model, session: helper ? null : session, cwd });
+      } else if (!helper && at >= since && at - pinged >= PING_MS) {
+        pinged = at;
+        sink.ping?.({ tool: "cursor", at, session, cwd });
       }
     }
+    closeRequest();
     closeTurn();
   }
   if (uncounted) sink.warn?.("cursor-app-tokens");

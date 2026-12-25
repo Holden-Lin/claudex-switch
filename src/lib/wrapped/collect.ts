@@ -39,6 +39,8 @@ export interface UsageEvent {
   /** null for helper runs (Codex auto-review / spawned agents) that are not a session of their own. */
   session: string | null;
   cwd: string | null;
+  /** Set when `tokens` is an estimate, the tool having recorded none: where the true figure probably lies. */
+  range?: [low: number, high: number];
   /** Machine the event was recorded on; set when several machines' data are merged. */
   device?: string;
 }
@@ -168,7 +170,7 @@ interface Sink {
 
 /** Sources that exist but could not be read, so their figures are incomplete. */
 export const WARNINGS = [
-  "codex-db-unreadable", "codex-compressed-unreadable", "opencode-db-unreadable", "antigravity-db-unreadable", "antigravity-app-sessions",
+  "codex-db-unreadable", "codex-compressed-unreadable", "opencode-db-unreadable", "antigravity-db-unreadable",
   "cursor-db-unreadable", "cursor-old-sessions", "cursor-app-tokens", "git-missing",
 ] as const;
 export type Warning = (typeof WARNINGS)[number];

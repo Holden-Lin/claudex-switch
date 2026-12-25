@@ -9,6 +9,9 @@ import { analyzeWrapped } from "../src/lib/wrapped/analyze";
 import { collectWrappedData } from "../src/lib/wrapped/collect";
 import { encodeExport, exportData, localDevice, mergeData, parseExport } from "../src/lib/wrapped/devices";
 import { buildStory, coverageNotes } from "../src/lib/wrapped/story";
+import { tokensBySteps } from "../src/lib/harness-logs";
+import { renderCardSvg, textUnits } from "../src/lib/wrapped/cards";
+import { shareText } from "../src/lib/wrapped/story";
 import { resetTestHome, TEST_HOME } from "./helpers";
 
 const AT = new Date(2026, 5, 15, 12).getTime();
@@ -76,9 +79,13 @@ describe("history the desktop apps keep", () => {
   test("Cursor editor: counted answers as usage, the others as activity, by project", async () => {
     await writeCursor();
     const data = await collectWrappedData(2026);
-    expect(data.usage.filter((u) => u.tool === "cursor").sort((a, b) => b.tokens - a.tokens)).toEqual([
+    expect(data.usage.filter((u) => u.tool === "cursor" && !u.range).sort((a, b) => b.tokens - a.tokens)).toEqual([
       { tool: "cursor", at: AT + MIN, tokens: 1000, model: "gpt-5-high", session: "c1", cwd: REPO },
       { tool: "cursor", at: AT + MIN, tokens: 50, model: "unknown", session: null, cwd: null },
+    ]);
+    // Two rounds of tools before the answer, each reading a context no larger than the 900 on record at the end.
+    expect(data.usage.filter((u) => u.range)).toEqual([
+      { tool: "cursor", at: AT + 2 * MIN, tokens: 1800, range: [1385, 2340], model: "gpt-5-high", session: "c1", cwd: REPO },
     ]);
     // A subagent's request was not typed by the user; of a long one only the start is read.
     const prompts = data.prompts.sort((a, b) => a.at - b.at);
@@ -89,8 +96,11 @@ describe("history the desktop apps keep", () => {
     expect(report.sessions.byTool.cursor).toBe(2);
     expect(report.coverage.cursor.days).toBe(2);
     expect(report.activeDays).toBe(2);
-    expect(coverageNotes(report, "en").join("\n")).toContain("Cursor editor records tokens for only some");
-    expect((await computeActivity(AT + 3_600_000)).days[localDay(AT)]!.tokens).toBe(1050);
+    expect(coverageNotes(report, "en").join("\n")).toContain("Cursor editor records only the last model call");
+    expect(coverageNotes(report, "en").join("\n")).toContain("no token record at all");
+    expect(report.appEstimates).toEqual({ cursor: { low: 1300, high: 2400 } });
+    expect(shareText(report, "en")).toContain("(incl. estimate)");
+    expect((await computeActivity(AT + 3_600_000)).days[localDay(AT)]!.tokens).toBe(2850);
   });
 
   test("a year without any token count still has a tools card, by sessions", async () => {
@@ -146,11 +156,59 @@ describe("history the desktop apps keep", () => {
     expect(report.sessions.byTool.antigravity).toBe(2);
     expect(report.coverage.antigravity.days).toBe(2);
     expect(coverageNotes(report, "zh").join("")).toContain("Antigravity 应用加密保存对话");
+    // Spread over the times it is known to have been active.
+    expect(report.tokens.byTool.antigravity).toBeCloseTo(5500 * 8 ** 1.39 + 5500 * 3 ** 1.39, -2);
+    expect(report.tokens.modelCount).toBe(0);
 
     const file = parseExport(encodeExport(exportData(data, { ...localDevice(), id: "bbbbbbbbbbbb" })));
-    expect(file.warnings).toContain("antigravity-app-sessions");
-    const merged = analyzeWrapped(mergeData({ ...data, pings: [] }, { ...localDevice(), id: "aaaaaaaaaaaa" }, [file]).data, AT);
+    const merged = analyzeWrapped(mergeData({ ...data, usage: [], pings: [] }, { ...localDevice(), id: "aaaaaaaaaaaa" }, [file]).data, AT);
     expect(merged.sessions.byTool.antigravity).toBe(2);
+    expect(merged.appEstimates).toEqual(report.appEstimates);
+    expect(merged.tokens.total).toBe(report.tokens.total);
     expect(merged.devices!.find((d) => d.id === "bbbbbbbbbbbb")!.sessions).toBe(2);
+  });
+
+  test("Cursor: the context carries over between requests, in the order the conversation has", async () => {
+    const bubble = (n: number, more: object) => [`bubbleId:c:b${n}`, { tokenCount: none, createdAt: iso(AT), ...more }];
+    const tool = (call?: string) => ({ type: 2, toolFormerData: { name: "t", ...(call ? { modelCallId: call } : {}) } });
+    await vscdb(join(cursorUser(), "globalStorage", "state.vscdb"), {}, {
+      "composerData:c": { createdAt: AT, fullConversationHeadersOnly: [0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ bubbleId: `b${n}` })) },
+      ...Object.fromEntries([
+        bubble(0, { type: 1, text: "a" }), bubble(1, tool("x")), bubble(2, tool("x")), bubble(3, tool()), bubble(4, { type: 2, tokenCount: { inputTokens: 40_000, outputTokens: 10 } }),
+        bubble(5, { type: 1, text: "b" }), bubble(6, tool("y")), bubble(7, { type: 2, tokenCount: { inputTokens: 60_000, outputTokens: 10 } }),
+        // Stopped before it was counted: as large as the one before.
+        bubble(8, { type: 1, text: "c" }), ["bubbleId:c:z", { tokenCount: none, createdAt: iso(AT + MIN), type: 2 }],
+      ]),
+    });
+    const { usage } = await collectWrappedData(2026);
+    // Two calls (one asked for two tools) between 20K and 40K, one between 40K and 60K, one of 60K.
+    expect(usage.filter((u) => u.range).map((u) => u.tokens)).toEqual([60_000, 50_000, 60_000]);
+  });
+
+  test("Antigravity estimate: the person's own conversations set the rate when there are enough", () => {
+    const own = Array.from({ length: 30 }, (_, i): [number, number] => [10 + i * 5, 1000 * (10 + i * 5) ** 1.2]);
+    const fitted = tokensBySteps(own);
+    expect(fitted(50).tokens).toBeCloseTo(1000 * 50 ** 1.2, -1);
+    expect(fitted(1200).tokens).toBeCloseTo(2 * 1000 * 600 ** 1.2, -2);
+    expect(tokensBySteps(own.slice(0, 5))(50).tokens).toBeCloseTo(5500 * 50 ** 1.39, -1);
+    expect(tokensBySteps(own.slice(0, 5))(50).spread).toBeGreaterThan(fitted(50).spread);
+    // Conversations that say nothing about length are not used.
+    expect(tokensBySteps(own.map(([s]) => [s, 5000]))(50).tokens).toBeCloseTo(5500 * 50 ** 1.39, -1);
+  });
+
+  test("the scale card, and long names that stay on the card", async () => {
+    await writeCursor();
+    const data = await collectWrappedData(2026);
+    data.usage.push({ tool: "cursor", at: AT, tokens: 70_690_000, model: "claude-4.5-opus-high-thinking-and-more", session: "c1", cwd: REPO });
+    const report = analyzeWrapped(data, AT);
+    const story = buildStory(report, "zh");
+    const scale = story.find((c) => c.id === "scale")!;
+    expect(scale.viz).toMatchObject({ value: "544", unit: "本长篇小说" });
+    expect(scale.body).toEqual(["摞起来有 16 米，比一头长颈鹿还高"]);
+    expect(buildStory(report, "en").find((c) => c.id === "scale")!.body).toEqual(["Stacked up: 16 m, taller than a giraffe"]);
+    const models = story.findIndex((c) => c.id === "models");
+    const svg = renderCardSvg(story[models]!, models, story.length, "zh", 2026);
+    const [, size] = /font-size="(\d+)"[^>]*>claude-4\.5-opus-high-thinking-and-more</.exec(svg)!;
+    expect(textUnits("claude-4.5-opus-high-thinking-and-more") * Number(size)).toBeLessThan(1080 - 2 * 80);
   });
 });

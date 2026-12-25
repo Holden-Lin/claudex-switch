@@ -4920,8 +4920,10 @@ async function under(root, ...rest) {
 }
 async function readHarnessLogs(since, sink) {
   await Promise.all([
-    readAntigravity(since, sink).catch(() => sink.warn?.("antigravity-db-unreadable")),
-    readAntigravityApp(since, sink).catch(() => {}),
+    readAntigravity(since, sink).catch(() => {
+      sink.warn?.("antigravity-db-unreadable");
+      return [];
+    }).then((samples) => readAntigravityApp(since, sink, samples)).catch(() => {}),
     readCursor(since, sink).catch(() => {}),
     readCursorApp(since, sink).catch(() => sink.warn?.("cursor-db-unreadable")),
     readCodeBuddy(since, sink).catch(() => {})
@@ -4974,6 +4976,7 @@ function protoEntries(bytes) {
   return entries;
 }
 async function readAntigravity(since, sink) {
+  const samples = [];
   const roots = [join27(homeDir(), ".gemini", "antigravity-cli"), ...await under(CLAUDE_PROFILES_DIR(), "agy-native", "antigravity-cli")];
   const seen = new Set;
   for (const root of roots) {
@@ -5015,9 +5018,11 @@ async function readAntigravity(since, sink) {
       if (rows === null)
         return sink.warn?.("antigravity-db-unreadable");
       const { cwd, helper } = about.get(id) ?? { cwd: null, helper: false };
+      let spent = 0;
       const add = (at, model, usage, fallbackKey) => {
         const cacheRead = int(usage, 5);
         const tokens = int(usage, 2) + int(usage, 3) + int(usage, 4) + cacheRead;
+        spent += tokens;
         const key = string(usage, 11) || `${id}:${fallbackKey}`;
         if (tokens <= 0 || !(at >= since) || seen.has(key))
           return;
@@ -5075,6 +5080,7 @@ async function readAntigravity(since, sink) {
       }
       for (const c of compactions)
         add(c.at, model, c.usage, `s${c.idx}`);
+      samples.push([rows.filter((row) => row.kind === 1).length, spent]);
     };
     files.sort();
     for (let i = 0;i < files.length; i += 8) {
@@ -5083,12 +5089,26 @@ async function readAntigravity(since, sink) {
       batch.forEach((file, k) => count(file, read[k]));
     }
   }
+  return samples;
 }
-async function readAntigravityApp(since, sink) {
+function tokensBySteps(samples) {
+  const known = samples.filter(([steps, tokens]) => steps >= 10 && tokens > 0).map(([s, t]) => [Math.log(s), Math.log(t)]);
+  let { scale, power, spread } = TYPICAL;
+  if (known.length >= 20) {
+    const mean = (k) => known.reduce((sum, p) => sum + p[k], 0) / known.length;
+    const [mx, my] = [mean(0), mean(1)];
+    const width = known.reduce((sum, [x]) => sum + (x - mx) ** 2, 0);
+    const slope = width ? known.reduce((sum, [x, y]) => sum + (x - mx) * (y - my), 0) / width : 0;
+    if (slope >= 1 && slope <= 2)
+      [scale, power, spread] = [Math.exp(my - slope * mx), slope, OWN_SPREAD];
+  }
+  return (steps) => ({ tokens: scale * Math.min(steps, LONGEST_KNOWN) ** power * Math.max(1, steps / LONGEST_KNOWN), spread });
+}
+async function readAntigravityApp(since, sink, samples) {
   const index = await readFile17(join27(homeDir(), ".gemini", "antigravity", "agyhub_summaries_proto.pb")).catch(() => null);
   if (!index)
     return;
-  let found = false;
+  const tokensOf = tokensBySteps(samples);
   for (const [field, entry] of protoEntries(index)) {
     if (field !== 1 || !Buffer.isBuffer(entry))
       continue;
@@ -5101,15 +5121,15 @@ async function readAntigravityApp(since, sink) {
     try {
       cwd = fileURLToPath2(string(sub(about, 9), 1));
     } catch {}
-    for (const at of new Set([time(sub(about, 7)), time(sub(about, 10)), time(sub(about, 3))])) {
-      if (!at || at < since)
+    const times = [...new Set([time(sub(about, 7)), time(sub(about, 10)), time(sub(about, 3))])].filter(Boolean);
+    const { tokens, spread } = tokensOf(int(about, 2));
+    for (const at of times) {
+      if (at < since)
         continue;
-      found = true;
       sink.ping?.({ tool: "antigravity", at, session, cwd });
+      sink.usage({ tool: "antigravity", at, ...estimate(tokens / times.length, spread), model: "unknown", session, cwd });
     }
   }
-  if (found)
-    sink.warn?.("antigravity-app-sessions");
 }
 function firstVarint(bytes) {
   let value = 0;
@@ -5228,25 +5248,39 @@ async function readCursorApp(since, sink) {
         json_extract(v, '$.modelConfig.modelName') AS model, json_extract(v, '$.subagentInfo.parentComposerId') AS parent
       FROM raw WHERE v IS NOT NULL
     ), b AS (
-      SELECT c.id, c.created, c.model, c.parent, CASE WHEN json_valid(m.value) THEN m.value END AS v
+      SELECT c.id, c.created, c.model, c.parent, m.key AS bubble, CASE WHEN json_valid(m.value) THEN m.value END AS v
       FROM c CROSS JOIN cursorDiskKV m ON m.key >= 'bubbleId:' || c.id || ':' AND m.key < 'bubbleId:' || c.id || ';'
       WHERE c.updated IS NULL OR c.updated >= ${since} OR c.created >= ${since}
     )
-    SELECT id, created, model, parent, json_extract(v, '$.type') AS type, json_extract(v, '$.createdAt') AS at,
+    SELECT id, created, model, parent, substr(bubble, 11 + length(id)) AS bubble, json_extract(v, '$.type') AS type, json_extract(v, '$.createdAt') AS at,
       json_extract(v, '$.modelInfo.modelName') AS own, json_extract(v, '$.workspaceUris[0]') AS uri,
       json_extract(v, '$.tokenCount.inputTokens') AS input, json_extract(v, '$.tokenCount.outputTokens') AS output,
-      json_extract(v, '$.toolFormerData.name') IS NOT NULL AS tool,
+      json_extract(v, '$.toolFormerData.name') IS NOT NULL AS tool, json_extract(v, '$.toolFormerData.modelCallId') AS call,
       CASE WHEN json_extract(v, '$.type') = 1 THEN substr(json_extract(v, '$.text'), 1, 200) END AS text
     FROM b WHERE v IS NOT NULL`);
   if (rows === null)
     return sink.warn?.("cursor-db-unreadable");
   if (!rows.length)
     return;
+  const about = new Map;
+  for (const row of await queryWithRetry(database, `
+    WITH raw AS (
+      SELECT substr(key, 14) AS id, CASE WHEN json_valid(value) THEN value END AS v
+      FROM cursorDiskKV WHERE key >= 'composerData:' AND key < 'composerData;'
+    )
+    SELECT id, json_extract(v, '$.fullConversationHeadersOnly') AS headers, json_extract(v, '$.contextTokensUsed') AS context FROM raw
+    WHERE v IS NOT NULL AND coalesce(json_extract(v, '$.lastUpdatedAt'), ${since}) >= ${since}`) ?? []) {
+    const order = new Map;
+    try {
+      JSON.parse(String(row.headers)).forEach((h, i) => order.set(h?.bubbleId, i));
+    } catch {}
+    about.set(String(row.id), { order, context: num2(row.context) });
+  }
   const sessions = new Map;
   for (const row of rows) {
     const own = Date.parse(String(row.at));
     const at = Number.isFinite(own) ? own : num2(row.created);
-    if (!(at >= since))
+    if (!(at > 0))
       continue;
     const id = String(row.id);
     const messages = sessions.get(id);
@@ -5260,7 +5294,11 @@ async function readCursorApp(since, sink) {
   const folders = await cursorFolders(user, database);
   let uncounted = false;
   for (const [session, messages] of sessions) {
-    messages.sort((a, b) => a.at - b.at || Number(a.row.type) - Number(b.row.type));
+    if (!messages.some((m) => m.at >= since))
+      continue;
+    const { order, context } = about.get(session) ?? { order: new Map, context: 0 };
+    const place = (m) => order.get(String(m.row.bubble)) ?? Infinity;
+    messages.sort((a, b) => place(a) === place(b) ? a.at - b.at || Number(a.row.type) - Number(b.row.type) : place(a) - place(b));
     let cwd = folders.get(session) ?? null;
     if (!cwd) {
       try {
@@ -5277,11 +5315,32 @@ async function readCursorApp(since, sink) {
       turn = null;
     };
     let pinged = -Infinity;
+    const known = messages.map((m) => num2(m.row.input)).filter(Boolean);
+    let before = 0;
+    let request = null;
+    const closeRequest = () => {
+      if (!request)
+        return;
+      const { at, tools, answered } = request;
+      const end = request.end || before || known[0] || context;
+      request = null;
+      if (!end) {
+        if (at >= since)
+          uncounted = true;
+        return;
+      }
+      const start = Math.min(before || FIRST_CONTEXT, end);
+      before = end;
+      const tokens = tools.size * (start + end) / 2 + (answered ? 0 : end);
+      if (at >= since && tokens > 0)
+        sink.usage({ tool: "cursor", at, ...estimate(tokens, CURSOR_SPREAD), model, session: helper ? null : session, cwd });
+    };
     for (const { at, dated, row } of messages) {
-      model = name(row.own) ?? model;
       if (Number(row.type) === 1) {
+        closeRequest();
         closeTurn();
-        if (helper)
+        model = name(row.own) ?? model;
+        if (helper || at < since)
           continue;
         sink.prompt?.({ tool: "cursor", at, cwd, text: typeof row.text === "string" ? row.text : "" });
         if (dated)
@@ -5298,17 +5357,23 @@ async function readCursorApp(since, sink) {
             t.steps++;
         }
       }
+      model = name(row.own) ?? model;
+      request ??= { at, tools: new Set, end: 0, answered: false };
+      request.at = Math.max(request.at, at);
+      if (row.tool)
+        request.tools.add(row.call || row.bubble);
       const tokens = num2(row.input) + num2(row.output);
       if (tokens > 0) {
-        sink.usage({ tool: "cursor", at, tokens, model, session: helper ? null : session, cwd });
-      } else {
-        uncounted = true;
-        if (!helper && at - pinged >= PING_MS) {
-          pinged = at;
-          sink.ping?.({ tool: "cursor", at, session, cwd });
-        }
+        request.end = num2(row.input) || request.end;
+        request.answered = true;
+        if (at >= since)
+          sink.usage({ tool: "cursor", at, tokens, model, session: helper ? null : session, cwd });
+      } else if (!helper && at >= since && at - pinged >= PING_MS) {
+        pinged = at;
+        sink.ping?.({ tool: "cursor", at, session, cwd });
       }
     }
+    closeRequest();
     closeTurn();
   }
   if (uncounted)
@@ -5382,13 +5447,13 @@ function codeBuddyHumanText(record) {
   const typed = (/<user_query>([\s\S]*)<\/user_query>/.exec(text)?.[1] ?? text).trim();
   return typed && !typed.startsWith("<") ? typed : null;
 }
-var num2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0, TURN_IDLE_MS, cliProxyDir = () => join27(CLAUDEX_DIR(), "cliproxyapi"), sub = (fields, id) => {
+var num2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0, TURN_IDLE_MS, estimate = (tokens, spread) => ({ tokens: Math.round(tokens), range: [Math.round(tokens / spread), Math.round(tokens * spread)] }), cliProxyDir = () => join27(CLAUDEX_DIR(), "cliproxyapi"), sub = (fields, id) => {
   const value = fields.get(id);
   return Buffer.isBuffer(value) ? protoFields(value) : new Map;
 }, int = (fields, id) => num2(fields.get(id)), string = (fields, id) => {
   const value = fields.get(id);
   return Buffer.isBuffer(value) ? value.toString("utf-8") : "";
-}, time = (fields) => int(fields, 1) * 1000 + Math.floor(int(fields, 2) / 1e6), USER_STEP = 14, COMPACTION_STEP = 23, NOT_A_TOOL, CONVERSATION_SQL, cursorHome = () => process.env.GROK_HOME?.trim() || join27(homeDir(), ".grok"), PING_MS;
+}, time = (fields) => int(fields, 1) * 1000 + Math.floor(int(fields, 2) / 1e6), USER_STEP = 14, COMPACTION_STEP = 23, NOT_A_TOOL, CONVERSATION_SQL, TYPICAL, OWN_SPREAD = 1.5, LONGEST_KNOWN = 600, cursorHome = () => process.env.GROK_HOME?.trim() || join27(homeDir(), ".grok"), PING_MS, FIRST_CONTEXT = 20000, CURSOR_SPREAD = 1.3;
 var init_harness_logs = __esm(() => {
   init_native();
   init_jsonl_files();
@@ -5399,6 +5464,7 @@ var init_harness_logs = __esm(() => {
   CONVERSATION_SQL = `SELECT 0 AS kind, idx, 0 AS type, hex(data) AS data FROM gen_metadata
   UNION ALL SELECT 1, idx, step_type, hex(CASE WHEN step_type = ${COMPACTION_STEP} THEN metadata ELSE substr(metadata, 1, 32) END) FROM steps
   ORDER BY 1, 2`;
+  TYPICAL = { scale: 5500, power: 1.39, spread: 2 };
   PING_MS = 5 * 60000;
 });
 
@@ -6370,7 +6436,6 @@ var init_collect = __esm(() => {
     "codex-compressed-unreadable",
     "opencode-db-unreadable",
     "antigravity-db-unreadable",
-    "antigravity-app-sessions",
     "cursor-db-unreadable",
     "cursor-old-sessions",
     "cursor-app-tokens",
@@ -6946,7 +7011,9 @@ function estimatedUsage(data) {
   return events;
 }
 function claudeEstimateOf(gaps) {
-  const known = gaps.flatMap((gap) => gap.estimate ?? []);
+  return sumRanges(gaps.flatMap((gap) => gap.estimate ?? []));
+}
+function sumRanges(known) {
   if (!known.length)
     return null;
   const round = (n, to) => {
@@ -7008,7 +7075,8 @@ function analyzeWrapped(data, now = Date.now()) {
     if (!estimated) {
       usageDays[event.tool].push(day);
       recorded.set(day, (recorded.get(day) ?? 0) + event.tokens);
-      modelsUsed.add(`${event.tool}\x00${modelName(event.model)}`);
+      if (!event.range)
+        modelsUsed.add(`${event.tool}\x00${modelName(event.model)}`);
     }
     if (event.session)
       sessions[event.tool].add(event.session);
@@ -7123,10 +7191,14 @@ function analyzeWrapped(data, now = Date.now()) {
     warnings: data.warnings,
     claudeGaps,
     claudeEstimate: claudeEstimateOf(claudeGaps),
+    appEstimates: Object.fromEntries(TOOLS.flatMap((tool) => {
+      const range = sumRanges(data.usage.flatMap((u) => u.tool === tool && u.range ? { low: u.range[0], high: u.range[1] } : []));
+      return range ? [[tool, range]] : [];
+    })),
     ...devicesOf(estimates.length ? { ...data, usage: data.usage.concat(estimates) } : data) ?? {}
   };
 }
-var SLOT_MS2, perTool = (make) => Object.fromEntries(TOOLS.map((tool) => [tool, make(tool)])), byTool = () => perTool(() => 0), RATE_DAYS = 30, RATE_MIN_DAYS = 5, RATE_MIN_PROMPTS = 30, RATE_DOUBLING_DAYS = 107, MIN_SPREAD = 2, DAY_MS = 86400000, LANGUAGE_OF;
+var hasEstimate = (report) => report.claudeEstimate !== null || Object.keys(report.appEstimates).length > 0, SLOT_MS2, perTool = (make) => Object.fromEntries(TOOLS.map((tool) => [tool, make(tool)])), byTool = () => perTool(() => 0), RATE_DAYS = 30, RATE_MIN_DAYS = 5, RATE_MIN_PROMPTS = 30, RATE_DOUBLING_DAYS = 107, MIN_SPREAD = 2, DAY_MS = 86400000, LANGUAGE_OF;
 var init_analyze = __esm(() => {
   init_collect();
   init_insights();
@@ -7207,7 +7279,7 @@ function exportData(data, device) {
     year: data.year,
     createdAt: new Date().toISOString(),
     device,
-    usage: data.usage.map((u) => [u.tool, u.at, u.tokens, u.cacheRead ?? null, u.model, session(u.session), project(u.cwd)]),
+    usage: data.usage.map((u) => [u.tool, u.at, u.tokens, u.cacheRead ?? null, u.model, session(u.session), project(u.cwd), ...u.range ?? []]),
     prompts: data.prompts.map((p) => [p.tool, p.at, project(p.cwd)]),
     turns: data.turns.map((t) => [t.tool, t.at, t.steps, t.durationMs]),
     pings: data.pings.map((p) => [p.tool, p.at, session(p.session), project(p.cwd)]),
@@ -7262,7 +7334,7 @@ function parseExport(bytes) {
     year,
     createdAt: str2(raw.createdAt, 40) ?? "",
     device: { id: device.id, label: device.label ?? "device", kind: device.kind && !/^(unknown|unknown model|n\/a)$/i.test(device.kind) ? device.kind : "Computer" },
-    usage: rows(raw.usage).filter((r) => tool(r[0]) && num5(r[1]) !== null && num5(r[2]) !== null).map((r) => [r[0], r[1], r[2], num5(r[3]), str2(r[4], 120) ?? "unknown", str2(r[5], 300), str2(r[6], 120)]),
+    usage: rows(raw.usage).filter((r) => tool(r[0]) && num5(r[1]) !== null && num5(r[2]) !== null).map((r) => [r[0], r[1], r[2], num5(r[3]), str2(r[4], 120) ?? "unknown", str2(r[5], 300), str2(r[6], 120), ...num5(r[7]) !== null && num5(r[8]) !== null ? [r[7], r[8]] : []]),
     prompts: rows(raw.prompts).filter((r) => tool(r[0]) && num5(r[1]) !== null).map((r) => [r[0], r[1], str2(r[2], 120)]),
     turns: rows(raw.turns).filter((r) => tool(r[0]) && num5(r[1]) !== null).map((r) => [r[0], r[1], num5(r[2]) ?? 0, num5(r[3]) ?? 0]),
     pings: rows(raw.pings).filter((r) => tool(r[0]) && num5(r[1]) !== null && str2(r[2], 300)).map((r) => [r[0], r[1], r[2], str2(r[3], 120)]),
@@ -7351,7 +7423,7 @@ function mergeData(local, here, imports) {
       return PROJECT + final;
     };
     for (const r of file.usage) {
-      usage.push({ tool: r[0], at: r[1], tokens: r[2], cacheRead: r[3] ?? undefined, model: r[4], session: r[5], cwd: cwd(r[6]), device: id });
+      usage.push({ tool: r[0], at: r[1], tokens: r[2], cacheRead: r[3] ?? undefined, model: r[4], session: r[5], cwd: cwd(r[6]), ...r.length > 7 ? { range: [r[7], r[8]] } : {}, device: id });
     }
     for (const r of file.prompts)
       prompts.push({ tool: r[0], at: r[1], cwd: cwd(r[2]), text: "", device: id });
@@ -24535,7 +24607,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.49.0",
+  version: "1.50.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -27262,6 +27334,7 @@ init_source();
 
 // src/lib/wrapped/story.ts
 init_collect();
+init_analyze();
 
 // src/lib/wrapped/brand.ts
 var BRAND = "Claudex Switch";
@@ -27360,16 +27433,20 @@ function gapSpans(report, lang, estimated) {
 }
 function gapNoteOf(report, lang) {
   const zh = lang === "zh";
-  const range = estimateSpan(report, lang);
+  const range = estimateSpan(report.claudeEstimate, lang);
   const spans = gapSpans(report, lang, true);
+  const apps = appRanges(report).filter(([, e]) => e.high >= report.tokens.total / 100);
   const missing = gapSpans(report, lang, false);
   return [
     range && (zh ? `含估算约 ${range}：Claude Code 已清理 ${spans}的日志，这部分按提问数推算` : `includes an estimated ${range}: Claude Code deleted its logs for ${spans}, so that part is worked out from your prompts`),
+    ...apps.length ? [zh ? `含 ${apps.map(([tool, e]) => `${TOOL_NAMES[tool]} 估算约 ${estimateSpan(e, lang)}`).join("、")}：应用没有完整记录 token，按对话过程推算` : `includes an estimated ${apps.map(([tool, e]) => `${estimateSpan(e, lang)} for ${TOOL_NAMES[tool]}`).join(" and ")}, worked out from its sessions: the app keeps no full token record`] : [],
     missing && (zh ? `缺 Claude Code ${missing}的用量，实际更高` : `Claude Code usage for ${missing} is missing, so the real total is higher`)
   ].filter(Boolean).join(zh ? "；" : "; ");
 }
-function estimateSpan(report, lang) {
-  const e = report.claudeEstimate;
+function appRanges(report) {
+  return TOOLS.flatMap((tool) => report.appEstimates[tool] ? [[tool, report.appEstimates[tool]]] : []);
+}
+function estimateSpan(e, lang) {
   if (!e)
     return null;
   const [low, high] = [fmtNum(e.low, lang), fmtNum(e.high, lang)];
@@ -27392,7 +27469,7 @@ function coverageNotes(report, lang) {
   const late = (from) => from !== null && from > `${report.year}-01-31`;
   const claude = report.coverage.claude.from;
   if (report.claudeGaps.length) {
-    const range = estimateSpan(report, lang);
+    const range = estimateSpan(report.claudeEstimate, lang);
     const lost = (estimated) => report.claudeGaps.filter((gap) => !!gap.estimate === estimated).reduce((sum, gap) => sum + gap.prompts, 0);
     const missing = gapSpans(report, lang, false);
     if (range) {
@@ -27412,6 +27489,14 @@ function coverageNotes(report, lang) {
     notes.push(lang === "zh" ? `本机其他工具的记录起点：${list.join("、")}。` : `Where the other tools' history on this machine starts: ${list.join(", ")}.`);
   }
   const zh = lang === "zh";
+  for (const [tool, e] of appRanges(report)) {
+    const range = estimateSpan(e, lang);
+    if (tool === "cursor") {
+      notes.push(zh ? `Cursor 编辑器每次提问只记录最后一次模型调用的 token。之前每一轮工具调用也要重读上下文，按轮数和上下文大小估算，约 ${range}，总数取中间值计入。` : `For each request the Cursor editor records only the last model call. The calls before it re-read the context too; from their number and the context's size they took roughly ${range} tokens, counted at the middle of that range.`);
+    } else {
+      notes.push(zh ? `${TOOL_NAMES[tool]} 应用加密保存对话。它的 token 按每个对话的步数估算，约 ${range}，总数取中间值计入；提问数没有计入。` : `The ${TOOL_NAMES[tool]} app encrypts its conversations. Its tokens are estimated from the steps of each: roughly ${range}, counted at the middle of that range. Its prompts are not counted.`);
+    }
+  }
   for (const warning of new Set(report.warnings)) {
     if (warning === "git-missing") {
       notes.push(zh ? "没找到 git，代码量没有统计。装好 git 后重新运行即可。" : "git was not found, so lines of code are not counted. Install git and run again.");
@@ -27420,9 +27505,7 @@ function coverageNotes(report, lang) {
     } else if (warning === "cursor-old-sessions") {
       notes.push(zh ? "Cursor 旧版 CLI 的会话不记录 token，没有计入。" : "Sessions of older Cursor CLI versions have no token record and are not counted.");
     } else if (warning === "cursor-app-tokens") {
-      notes.push(zh ? "Cursor 编辑器只给一部分回答记录 token，其余没有计入，它的实际用量更高；会话数和提问数照常统计。" : "The Cursor editor records tokens for only some of its answers. The rest are left out, so its real usage is higher; sessions and prompts are counted as usual.");
-    } else if (warning === "antigravity-app-sessions") {
-      notes.push(zh ? "Antigravity 应用加密保存对话，只能统计会话数和日期，token 和提问没有计入。" : "The Antigravity app encrypts its conversations, so only their number and dates are counted, not tokens or prompts.");
+      notes.push(zh ? "Cursor 编辑器有些会话完全没有 token 记录，无从估算，没有计入，实际用量更高；会话数和提问数照常统计。" : "Some Cursor editor sessions have no token record at all to estimate from. They are left out, so its real usage is higher; sessions and prompts are counted as usual.");
     } else {
       const tool = TOOL_NAMES[warning.split("-")[0]];
       notes.push(zh ? `${tool} 的数据库没能读取，它的用量可能偏少。安装 sqlite3，或用 Node 22.13 以上版本运行即可。` : `Could not read ${tool}'s database, so its usage may be undercounted. Install sqlite3 or run with Node 22.13+.`);
@@ -27481,6 +27564,7 @@ var KICKERS = {
   cover: { zh: "年度报告", en: "YEAR IN REVIEW" },
   months: { zh: "代码产量", en: "YOUR OUTPUT" },
   tools: { zh: "工具", en: "YOUR TOOLS" },
+  scale: { zh: "分量", en: "THE SCALE" },
   devices: { zh: "开发集群", en: "YOUR MACHINES" },
   models: { zh: "模型", en: "YOUR MODELS" },
   project: { zh: "年度项目", en: "TOP PROJECT" },
@@ -27496,6 +27580,7 @@ var PALETTE = {
   cover: { colors: ["#0b1026", "#3b1d6e"], accent: "#c4b5fd" },
   months: { colors: ["#04140f", "#0f5c4a"], accent: "#6ee7b7" },
   tools: { colors: ["#1a0c06", "#6b2a10"], accent: "#fdba74" },
+  scale: { colors: ["#1a0610", "#8a2f4f"], accent: "#fecdd3" },
   devices: { colors: ["#0c0c0c", "#3a3a3a"], accent: "#fde68a" },
   models: { colors: ["#07122a", "#1d4f91"], accent: "#93c5fd" },
   project: { colors: ["#1c0726", "#6b1d5c"], accent: "#f0abfc" },
@@ -27510,12 +27595,30 @@ var PALETTE = {
 function withoutPhrases(report) {
   return { ...report, insights: { ...report.insights, phrases: { ...report.insights.phrases, top: [] } } };
 }
+var NOVEL_TOKENS = 130000;
+var NOVEL_METRES = 0.03;
+function stackText(metres, lang) {
+  const zh = lang === "zh";
+  const height = metres >= 1000 ? zh ? `${fmtNum(Math.round(metres / 1000), lang)} 公里` : `${fmtNum(Math.round(metres / 1000), lang)} km` : zh ? `${metres < 10 ? metres.toFixed(1) : Math.round(metres)} 米` : `${metres < 10 ? metres.toFixed(1) : Math.round(metres)} m`;
+  const against = [
+    [400000, "国际空间站的轨道", "the orbit of the Space Station"],
+    [8849, "珠穆朗玛峰", "Mount Everest"],
+    [828, "世界最高的哈利法塔", "the Burj Khalifa, the world's tallest building"],
+    [330, "埃菲尔铁塔", "the Eiffel Tower"],
+    [93, "自由女神像", "the Statue of Liberty"],
+    [5.5, "一头长颈鹿", "a giraffe"],
+    [1.8, "一个人", "a person"]
+  ].find(([tall]) => metres > tall);
+  if (!against)
+    return zh ? `摞起来有 ${height}` : `Stacked up: ${height}`;
+  return zh ? `摞起来有 ${height}，比${against[1]}还高` : `Stacked up: ${height}, taller than ${against[2]}`;
+}
 function buildStory(report, lang) {
   const zh = lang === "zh";
   const n = (v) => fmtNum(v, lang);
   const i = report.insights;
   const ai = aiSpan(report);
-  const gap = report.claudeGaps.length > 0;
+  const gap = gapNoteOf(report, lang) !== "";
   const gapNote = gapNoteOf(report, lang);
   const aiNote = ai ? report.devices && report.devices.length >= 2 ? zh ? `基于 ${report.devices.length} 台设备 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From ${report.devices.length} machines' AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : zh ? `基于本机 ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)} 的 AI 工具记录` : `From this machine's AI tool history, ${fmtDay(ai.from, lang)}–${fmtDay(ai.to, lang)}` : "";
   const tokenNote = gapNote || aiNote;
@@ -27566,7 +27669,9 @@ ${report.note}` : totalsNote
         kind: "split",
         items: toolsUsed.map((t) => ({ tool: t, label: TOOL_NAMES[t], value: n(report.tokens.byTool[t]), share: report.tokens.byTool[t] / tokens }))
       },
-      body: [zh ? `${zhCount(n(report.sessions.total), "个会话")} · ${zhCount(n(report.prompts.total), "次提问")}` : `${n(report.sessions.total)} sessions · ${n(report.prompts.total)} prompts`],
+      body: [
+        zh ? `${zhCount(n(report.sessions.total), "个会话")} · ${zhCount(n(report.prompts.total), "次提问")}` : `${n(report.sessions.total)} sessions · ${n(report.prompts.total)} prompts`
+      ],
       note: tokenNote
     });
   } else if (report.sessions.total) {
@@ -27582,6 +27687,16 @@ ${report.note}` : totalsNote
       },
       body: report.prompts.total ? [zh ? zhCount(n(report.prompts.total), "次提问") : `${n(report.prompts.total)} prompts`] : [],
       note: aiNote
+    });
+  }
+  const novels = Math.round(tokens / NOVEL_TOKENS);
+  if (novels >= 10) {
+    push("scale", {
+      headline: zh ? "这一年，AI 为你读写的文字，相当于" : "What your AI read and wrote for you this year equals",
+      viz: { kind: "big", value: n(novels), unit: zh ? "本长篇小说" : "novels" },
+      body: [stackText(novels * NOVEL_METRES, lang)],
+      note: `${zh ? "一本按 13 万 token、3 厘米厚折算，AI 重读的上下文也计入" : "A novel taken as 130K tokens and 3 cm thick; context the AI re-read counts too"}
+${tokenNote}`
     });
   }
   const devices = report.devices ?? [];
@@ -27645,7 +27760,7 @@ ${report.note}` : totalsNote
         zh ? `一成的提问，AI 会独自做 ${a.stepsP90} 步以上` : `1 in 10 prompts set off ${a.stepsP90}+ steps`,
         zh ? `最长的一次，它独自跑了 ${fmtDuration(a.longestMs, lang)}` : `Its longest solo run: ${fmtDuration(a.longestMs, lang)}`
       ],
-      note: tokenNote
+      note: report.claudeGaps.length ? tokenNote : aiNote
     });
   }
   if (i.concurrency && i.concurrency.peakSessions >= 3) {
@@ -27749,7 +27864,7 @@ function topStats(report, lang) {
   const zh = lang === "zh";
   const n = (v) => fmtNum(v, lang);
   const projects = report.projects.filter((p) => p.tokens > 0 || p.added > 0 || p.commits > 0).length;
-  const est = !report.claudeEstimate ? "" : zh ? "（含估算）" : " (incl. estimate)";
+  const est = !hasEstimate(report) ? "" : zh ? "（含估算）" : " (incl. estimate)";
   const stats = [
     report.tokens.total > 0 ? { emoji: "\uD83E\uDD16", short: `${n(report.tokens.total)} token${zh ? "" : "s"}${est}`, sentence: zh ? `消耗了 ${n(report.tokens.total)} token${est}` : `${n(report.tokens.total)} tokens${est}` } : null,
     report.code.added > 0 ? { emoji: "\uD83D\uDCBB", short: zh ? zhCount(n(report.code.added), "行代码") : `${n(report.code.added)} lines`, sentence: zh ? `写下了 ${zhCount(n(report.code.added), "行代码")}` : `${n(report.code.added)} lines of code` } : null,
@@ -30693,6 +30808,7 @@ var qrcode = function() {
 
 // src/lib/wrapped/share/share.ts
 init_collect();
+init_analyze();
 var KIT_SCRIPT = `${qrcode_default}
 ${kit_default}`;
 var kit = null;
@@ -30758,7 +30874,7 @@ function buildShareSource(report) {
     phrase: phrase ? { text: phrase.text, count: phrase.count } : null,
     projects: report.projects.filter((p) => p.name !== "~").map((p) => p.name).slice(0, 3),
     topLang: report.code.topLanguage,
-    estimated: report.claudeEstimate !== null,
+    estimated: hasEstimate(report),
     templates
   };
 }
@@ -31207,10 +31323,22 @@ function drawViz(viz, box, accent) {
         let bx = x;
         const colors = [accent, "#fff", "#fde68a"];
         parts.push('<g class="a" style="--d:6">');
+        const labels = viz.languages.map((l) => `${l.label} ${Math.round(l.share * 100)}%`);
+        const widths = labels.map((label) => textUnits(label) * 30 * 1.12);
+        const starts = [];
+        let edge = x;
+        viz.languages.forEach((language, index) => {
+          starts.push(Math.max(edge, index ? starts[index - 1] + widths[index - 1] + 24 : x));
+          edge += Math.max(6, (w - 6 * (viz.languages.length - 1)) * language.share) + 6;
+        });
+        for (let index = labels.length - 1, limit = x + w;index >= 0; index--) {
+          starts[index] = Math.min(starts[index], limit - widths[index]);
+          limit = starts[index] - 24;
+        }
         viz.languages.forEach((language, index) => {
           const segment = Math.max(6, (w - 6 * (viz.languages.length - 1)) * language.share);
           parts.push(roundedBar(bx, by, segment, 30, colors[index], index === 1 ? 0.8 : 1));
-          parts.push(text(bx, by + 76, `${language.label} ${Math.round(language.share * 100)}%`, `font-size="30" fill="#fff" fill-opacity="0.8"`));
+          parts.push(text(starts[index], by + 76, labels[index], `font-size="30" fill="#fff" fill-opacity="0.8"`));
           bx += segment + 6;
         });
         parts.push("</g>");
@@ -31286,7 +31414,8 @@ function drawCard(card, index, total, lang, year) {
     y += 120 + size + 30;
   }
   const isPersona = card.viz?.kind === "persona";
-  const headlineSize = card.id === "cover" ? 50 : isPersona ? 54 : lang === "zh" ? 74 : 70;
+  const longest = [card.headline, card.headlineAnon ?? ""].flatMap((h) => wrapText(h, 1)).reduce((a, b) => textUnits(b) > textUnits(a) ? b : a, "");
+  const headlineSize = fit(longest, W - 2 * PAD, card.id === "cover" ? 50 : isPersona ? 54 : lang === "zh" ? 74 : 70);
   const maxEm = (W - 2 * PAD) / headlineSize / 1.08;
   const lineH = Math.round(headlineSize * 1.24);
   const drawHeadline = (headline, top) => wrapText(headline, maxEm).map((line, i) => `<g class="a" style="--d:${1 + i * 0.4}">${text(PAD, top + i * lineH + headlineSize, line, `font-size="${headlineSize}" font-weight="${card.id === "cover" ? 500 : 800}" fill="#fff"${card.id === "cover" ? ` fill-opacity="0.88"` : ""}`)}</g>`).join("");

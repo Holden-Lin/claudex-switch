@@ -57,7 +57,7 @@ export interface ExportFile {
   year: number;
   createdAt: string;
   device: DeviceInfo;
-  /** [tool, at, tokens, cacheRead|null, model, session|null, project|null] */
+  /** [tool, at, tokens, cacheRead|null, model, session|null, project|null, and for an estimate low, high] */
   usage: Row[];
   /** [tool, at, project|null] */
   prompts: Row[];
@@ -85,7 +85,7 @@ export function exportData(data: WrappedData, device: DeviceInfo): ExportFile {
     year: data.year,
     createdAt: new Date().toISOString(),
     device,
-    usage: data.usage.map((u) => [u.tool, u.at, u.tokens, u.cacheRead ?? null, u.model, session(u.session), project(u.cwd)]),
+    usage: data.usage.map((u) => [u.tool, u.at, u.tokens, u.cacheRead ?? null, u.model, session(u.session), project(u.cwd), ...(u.range ?? [])]),
     prompts: data.prompts.map((p) => [p.tool, p.at, project(p.cwd)]),
     turns: data.turns.map((t) => [t.tool, t.at, t.steps, t.durationMs]),
     pings: data.pings.map((p) => [p.tool, p.at, session(p.session), project(p.cwd)]),
@@ -141,7 +141,7 @@ export function parseExport(bytes: Buffer): ExportFile {
     format: EXPORT_FORMAT, v: 1, year, createdAt: str(raw.createdAt, 40) ?? "",
     device: { id: device.id, label: device.label ?? "device", kind: device.kind && !/^(unknown|unknown model|n\/a)$/i.test(device.kind) ? device.kind : "Computer" },
     usage: rows(raw.usage).filter((r) => tool(r[0]) && num(r[1]) !== null && num(r[2]) !== null)
-      .map((r) => [r[0], r[1], r[2], num(r[3]), str(r[4], 120) ?? "unknown", str(r[5], 300), str(r[6], 120)]),
+      .map((r) => [r[0], r[1], r[2], num(r[3]), str(r[4], 120) ?? "unknown", str(r[5], 300), str(r[6], 120), ...(num(r[7]) !== null && num(r[8]) !== null ? [r[7], r[8]] : [])]),
     prompts: rows(raw.prompts).filter((r) => tool(r[0]) && num(r[1]) !== null).map((r) => [r[0], r[1], str(r[2], 120)]),
     turns: rows(raw.turns).filter((r) => tool(r[0]) && num(r[1]) !== null).map((r) => [r[0], r[1], num(r[2]) ?? 0, num(r[3]) ?? 0]),
     pings: rows(raw.pings).filter((r) => tool(r[0]) && num(r[1]) !== null && str(r[2], 300)).map((r) => [r[0], r[1], r[2], str(r[3], 120)]),
@@ -250,7 +250,7 @@ export function mergeData(local: WrappedData, here: DeviceInfo, imports: ExportF
       return PROJECT + final;
     };
     for (const r of file.usage) {
-      usage.push({ tool: r[0] as Tool, at: r[1] as number, tokens: r[2] as number, cacheRead: (r[3] as number | null) ?? undefined, model: r[4] as string, session: r[5] as string | null, cwd: cwd(r[6] as string | null), device: id });
+      usage.push({ tool: r[0] as Tool, at: r[1] as number, tokens: r[2] as number, cacheRead: (r[3] as number | null) ?? undefined, model: r[4] as string, session: r[5] as string | null, cwd: cwd(r[6] as string | null), ...(r.length > 7 ? { range: [r[7], r[8]] as [number, number] } : {}), device: id });
     }
     for (const r of file.prompts) prompts.push({ tool: r[0] as Tool, at: r[1] as number, cwd: cwd(r[2] as string | null), text: "", device: id });
     for (const r of file.turns) turns.push({ tool: r[0] as Tool, at: r[1] as number, steps: r[2] as number, durationMs: r[3] as number, device: id });

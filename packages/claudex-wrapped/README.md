@@ -35,8 +35,8 @@ Each tool keeps its own history, and the report says which dates each figure cov
 | git | full history |
 | Codex | thread database, all threads, of the CLI, the desktop app and the IDE extension |
 | OpenCode | its database, all sessions |
-| Antigravity | `agy`: a database per conversation. Desktop app: its conversations are encrypted, so only their number and dates are counted |
-| Cursor | CLI: usage per turn; versions before it recorded that are named in the notes, not counted. Editor: sessions and prompts, but it records tokens for only some answers |
+| Antigravity | `agy`: a database per conversation. Desktop app: its conversations are encrypted, so tokens are estimated from the steps of each, and prompts are not counted |
+| Cursor | CLI: usage per turn; versions before it recorded that are named in the notes, not counted. Editor: sessions, prompts and the last model call of each request; the calls before it are estimated |
 | CodeBuddy / WorkBuddy | session logs, of the CLI and the desktop app |
 | Claude Code | session logs for 30 days by default (`cleanupPeriodDays`); before that, its own statistics file and, if you use claudex-switch, the usage ledger it keeps; prompt history longer. Includes the Claude desktop app: its Code tab and Cowork |
 

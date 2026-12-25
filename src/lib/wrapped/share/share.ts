@@ -3,7 +3,7 @@ import kitSource from "./kit.js" with { type: "text" };
 // @ts-expect-error: as above.
 import qrSource from "./vendor/qrcode.js" with { type: "text" };
 import { TOOLS } from "../collect";
-import type { WrappedReport } from "../analyze";
+import { hasEstimate, type WrappedReport } from "../analyze";
 
 // The public side of a report. The private report holds project names, paths
 // and phrases; what may leave the machine is a ShareData object that the
@@ -136,7 +136,7 @@ export function buildShareSource(report: WrappedReport): ShareSource {
     phrase: phrase ? { text: phrase.text, count: phrase.count } : null,
     projects: report.projects.filter((p) => p.name !== "~").map((p) => p.name).slice(0, 3),
     topLang: report.code.topLanguage,
-    estimated: report.claudeEstimate !== null,
+    estimated: hasEstimate(report),
     templates,
   };
 }
