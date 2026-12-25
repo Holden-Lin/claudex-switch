@@ -13,6 +13,7 @@ import {
   openCodeProfileV2DatabaseFile,
 } from "../paths";
 import { localDay } from "../activity";
+import { coworkConfigDirs, isCoworkFolder } from "../desktop-apps";
 import { readHarnessLogs } from "../harness-logs";
 import { readUsageLedger } from "../usage-ledger";
 import { nativeOpenCodeDatabaseFile, queryWithRetry } from "../../providers/opencode/native";
@@ -167,7 +168,8 @@ interface Sink {
 
 /** Sources that exist but could not be read, so their figures are incomplete. */
 export const WARNINGS = [
-  "codex-db-unreadable", "codex-compressed-unreadable", "opencode-db-unreadable", "antigravity-db-unreadable", "cursor-old-sessions", "git-missing",
+  "codex-db-unreadable", "codex-compressed-unreadable", "opencode-db-unreadable", "antigravity-db-unreadable", "antigravity-app-sessions",
+  "cursor-db-unreadable", "cursor-old-sessions", "cursor-app-tokens", "git-missing",
 ] as const;
 export type Warning = (typeof WARNINGS)[number];
 
@@ -209,6 +211,11 @@ export async function collectWrappedData(year: number, options: CollectOptions =
       sink.prompts.push(event);
     },
     turn: (turn) => { if (sink.inYear(turn.at)) sink.turns.push(turn); },
+    ping: (ping) => {
+      if (!sink.inYear(ping.at)) return;
+      if (ping.cwd) sink.dirs.add(ping.cwd);
+      sink.pings.push(ping);
+    },
     warn: (warning) => warn(sink, warning),
   });
 
@@ -273,8 +280,8 @@ function warn(sink: Sink, warning: Warning): void {
   if (!sink.warnings.includes(warning)) sink.warnings.push(warning);
 }
 
-function claudeConfigDirs(): Promise<string[]> {
-  const dirs = [CLAUDE_DIR()];
+async function claudeConfigDirs(): Promise<string[]> {
+  const dirs = [CLAUDE_DIR(), ...await coworkConfigDirs()];
   const override = process.env.CLAUDE_CONFIG_DIR?.trim();
   if (override) dirs.push(override);
   return readdir(CLAUDE_PROFILES_DIR())
@@ -313,8 +320,14 @@ export async function claudeLogFiles(since: number): Promise<string[]> {
 /** One assistant message's identity, the same in every copy of the log. */
 export type ClaudeUsage = UsageEvent & { key: string; session: string };
 
+/** A prompt as the session log has it, with the app it was typed in ("cli", "claude-desktop", "local-agent" for Cowork…). */
+export type ClaudePrompt = PromptEvent & { session: string; entrypoint: string };
+
 /** Every message's usage (once) and every user turn in these logs. Shared by the report and the usage ledger. */
-export async function readClaudeLogs(files: string[], onUsage: (event: ClaudeUsage) => void, onTurn: (turn: Turn) => void): Promise<void> {
+export async function readClaudeLogs(
+  files: string[], onUsage: (event: ClaudeUsage) => void, onTurn: (turn: Turn) => void, onPrompt?: (prompt: ClaudePrompt) => void,
+): Promise<void> {
+  const cwdOf = (record: any): string | null => (typeof record.cwd === "string" && !isCoworkFolder(record.cwd) ? record.cwd : null);
   // One assistant message is written as several lines sharing its usage.
   const seen = new Set<string>();
   for (const file of files) {
@@ -327,7 +340,9 @@ export async function readClaudeLogs(files: string[], onUsage: (event: ClaudeUsa
     await forEachJsonLine(file, ['"usage"', '"type":"user"'], (record) => {
       const at = Date.parse(record?.timestamp);
       if (record?.type === "user") {
-        if (claudeHumanText(record) === null) return;
+        const text = claudeHumanText(record);
+        if (text === null) return;
+        if (Number.isFinite(at)) onPrompt?.({ tool: "claude", at, cwd: cwdOf(record), text, session: String(record.sessionId), entrypoint: String(record.entrypoint ?? "cli") });
         closeTurn();
         turn = { tool: "claude", at, steps: 0, durationMs: 0 };
         return;
@@ -358,7 +373,7 @@ export async function readClaudeLogs(files: string[], onUsage: (event: ClaudeUsa
         cacheRead,
         model: typeof message.model === "string" && !message.model.startsWith("<") ? message.model : "unknown",
         session: typeof record.sessionId === "string" ? record.sessionId : file,
-        cwd: typeof record.cwd === "string" ? record.cwd : null,
+        cwd: cwdOf(record),
         key,
       });
     }, (line) => !(line.includes('"type":"user"') && line.includes('"tool_use_id"')));
@@ -373,6 +388,7 @@ async function collectClaude(sink: Sink): Promise<void> {
   const keys = new Set<string>();
   const turnsAt = new Set<number>();
   const loggedDays = new Set<string>();
+  const appPrompts: ClaudePrompt[] = [];
   await readClaudeLogs(await claudeLogFiles(sink.since), ({ key, ...event }) => {
     if (!sink.inYear(event.at)) return;
     keys.add(key);
@@ -383,7 +399,7 @@ async function collectClaude(sink: Sink): Promise<void> {
     if (!sink.inYear(turn.at)) return;
     turnsAt.add(turn.at);
     sink.turns.push(turn);
-  });
+  }, (prompt) => { if (prompt.entrypoint !== "cli" && sink.inYear(prompt.at)) appPrompts.push(prompt); });
 
   // What claudex-switch noted down from logs that have been deleted since.
   const ledger = await readUsageLedger(sink.since, sink.until);
@@ -407,14 +423,23 @@ async function collectClaude(sink: Sink): Promise<void> {
   }
 
   // Prompt history: what the user typed, kept separately from transcripts.
+  const inHistory = new Set<string>();
   for (const file of await uniqueExisting(configDirs.map((d) => join(d, "history.jsonl")))) {
     await forEachJsonLine(file, '"timestamp"', (record) => {
+      if (typeof record?.sessionId === "string") inHistory.add(record.sessionId);
       const at = num(record?.timestamp);
       if (!sink.inYear(at)) return;
       const cwd = typeof record.project === "string" ? record.project : null;
       if (cwd) sink.dirs.add(cwd);
       sink.prompts.push({ tool: "claude", at, cwd, text: typeof record.display === "string" ? record.display : "" });
     });
+  }
+
+  // The Claude desktop app writes no prompt history: its prompts are in the session logs alone.
+  for (const { session, entrypoint: _entrypoint, ...prompt } of appPrompts) {
+    if (inHistory.has(session)) continue;
+    if (prompt.cwd) sink.dirs.add(prompt.cwd);
+    sink.prompts.push(prompt);
   }
 
   // Every project directory Claude Code was ever opened in (keys only).

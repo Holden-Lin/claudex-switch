@@ -11,6 +11,7 @@ import {
   openCodeProfileV2DatabaseFile,
 } from "./paths";
 import { formatAge } from "./usage-cache";
+import { coworkConfigDirs } from "./desktop-apps";
 import { readHarnessLogs } from "./harness-logs";
 import { forEachJsonLine, recentJsonlFiles } from "./jsonl-files";
 import { dedupeCommits, resolveRepos, scanCommittedLines, type CommittedChange } from "./git-lines";
@@ -127,6 +128,7 @@ async function collectClaudeTokens(since: number, addTokens: AddTokens, cwds: Se
   for (const profile of await readdir(CLAUDE_PROFILES_DIR()).catch(() => [])) {
     roots.push(join(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
+  roots.push(...(await coworkConfigDirs()).map((dir) => join(dir, "projects")));
   // Claude Code writes one assistant message as several lines sharing its usage.
   const seen = new Set<string>();
   for (const file of await recentJsonlFiles(roots, since)) {

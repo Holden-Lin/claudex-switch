@@ -87,7 +87,7 @@ export function buildShareSource(report: WrappedReport): ShareSource {
   };
   put("tokens", report.tokens.total);
   put("models", report.tokens.modelCount);
-  put("tools", TOOLS.filter((t) => report.tokens.byTool[t] > 0).length);
+  put("tools", TOOLS.filter((t) => report.tokens.byTool[t] > 0 || report.sessions.byTool[t] > 0).length);
   put("peakDay", report.tokens.peakDay?.tokens);
   put("peakAgents", i.concurrency?.peakSessions);
   put("steps", i.autonomy?.stepsMedian);

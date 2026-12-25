@@ -109,6 +109,7 @@ export function devicesOf(data: WrappedData): { devices: DeviceStat[]; multi: Mu
     if (u.session) s.sessionIds.add(`${u.tool}:${u.session}`);
   }
   for (const p of data.prompts) add(p.device, p.at);
+  for (const p of data.pings) if (p.tool !== "codex") add(p.device, p.at)?.sessionIds.add(`${p.tool}:${p.session}`);
   for (const c of data.commits) if (c.device) stats.get(c.device)?.days.add(c.day);
   // Which machines had an agent working in each 5-minute slot.
   const slots = new Map<number, Set<string>>();
@@ -396,6 +397,16 @@ export function analyzeWrapped(data: WrappedData, now = Date.now()): WrappedRepo
     promptsByHour[new Date(prompt.at).getHours()]!++;
     dayOf(day).prompts++;
     promptDays[prompt.tool].push(day);
+  }
+
+  // Sessions known only by when they were active: the tool kept no token count.
+  // (Codex threads are all in the usage already; their pings add times only.)
+  for (const ping of data.pings) {
+    if (ping.tool === "codex") continue;
+    const day = localDay(ping.at);
+    dayOf(day);
+    usageDays[ping.tool].push(day);
+    sessions[ping.tool].add(ping.session);
   }
 
   // Code.

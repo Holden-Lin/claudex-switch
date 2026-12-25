@@ -9,7 +9,9 @@ import { execFileSync, spawnSync } from "child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
+import { pathToFileURL } from "url";
 import * as zlib from "zlib";
+import { appDataDir } from "../src/lib/desktop-apps";
 
 const node = process.env.SMOKE_NODE || "node";
 const cli = resolve("packages/claudex-wrapped/cli.js");
@@ -66,6 +68,18 @@ conversation.prepare("INSERT INTO steps VALUES (0, 15, ?)").run(field(1, int(1, 
 conversation.prepare("INSERT INTO gen_metadata VALUES (0, ?)").run(Buffer.concat([field(2, Buffer.from([0])), field(1, Buffer.concat([field(4, Buffer.concat([int(2, 20), int(3, 10), int(5, 300)])), field(19, "gemini-x")]))]));
 conversation.close();
 
+// Cursor editor: one answer of 70 tokens in the app's own database.
+process.env.HOME = home;
+const cursorUser = join(appDataDir("Cursor"), "User");
+write(join(cursorUser, "workspaceStorage", "ws", "workspace.json"), JSON.stringify({ folder: pathToFileURL(repo).href }));
+mkdirSync(join(cursorUser, "globalStorage"), { recursive: true });
+const cursor = new Database(join(cursorUser, "globalStorage", "state.vscdb"));
+cursor.exec("CREATE TABLE ItemTable (key TEXT UNIQUE, value BLOB); CREATE TABLE cursorDiskKV (key TEXT UNIQUE, value BLOB)");
+cursor.prepare("INSERT INTO ItemTable VALUES (?, ?)").run("composer.composerHeaders", JSON.stringify({ allComposers: [{ composerId: "e1", workspaceIdentifier: { id: "ws" } }] }));
+cursor.prepare("INSERT INTO cursorDiskKV VALUES (?, ?)").run("composerData:e1", JSON.stringify({ createdAt: at }));
+cursor.prepare("INSERT INTO cursorDiskKV VALUES (?, ?)").run("bubbleId:e1:a", JSON.stringify({ type: 2, createdAt: iso, tokenCount: { inputTokens: 60, outputTokens: 10 } }));
+cursor.close();
+
 const env = { ...process.env, GROK_HOME: "", CODEBUDDY_CONFIG_DIR: "", HOME: home, USERPROFILE: home, CODEX_HOME: "", CLAUDE_CONFIG_DIR: "", XDG_DATA_HOME: join(home, ".local", "share") };
 const run = (args: string[], runEnv = env) => {
   const result = spawnSync(node, [cli, "--no-open", ...args], { env: runEnv, encoding: "utf-8", timeout: 300_000 });
@@ -88,6 +102,7 @@ try {
   const expectedCodex = (warnings.includes("codex-db-unreadable") ? 0 : 1000) + (warnings.includes("codex-compressed-unreadable") ? 0 : 500);
   check("codex tokens match what was readable", report.tokens.byTool.codex === expectedCodex, { codex: report.tokens.byTool.codex, warnings });
   check("antigravity tokens match what was readable", report.tokens.byTool.antigravity === (warnings.includes("antigravity-db-unreadable") ? 0 : 330), report.tokens.byTool.antigravity);
+  check("cursor editor tokens match what was readable", report.tokens.byTool.cursor === (warnings.includes("cursor-db-unreadable") ? 0 : 70), report.tokens.byTool.cursor);
   const [major, minor] = version.slice(1).split(".").map(Number) as [number, number];
   if (major > 22 || (major === 22 && minor >= 15)) check("Node 22.15+ reads everything", warnings.length === 0, warnings);
   check("git lines", report.code.added === 7, report.code.added);

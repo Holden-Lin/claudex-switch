@@ -201,6 +201,14 @@ export function coverageNotes(report: WrappedReport, lang: Lang): string[] {
       notes.push(zh
         ? "Cursor 旧版 CLI 的会话不记录 token，没有计入。"
         : "Sessions of older Cursor CLI versions have no token record and are not counted.");
+    } else if (warning === "cursor-app-tokens") {
+      notes.push(zh
+        ? "Cursor 编辑器只给一部分回答记录 token，其余没有计入，它的实际用量更高；会话数和提问数照常统计。"
+        : "The Cursor editor records tokens for only some of its answers. The rest are left out, so its real usage is higher; sessions and prompts are counted as usual.");
+    } else if (warning === "antigravity-app-sessions") {
+      notes.push(zh
+        ? "Antigravity 应用加密保存对话，只能统计会话数和日期，token 和提问没有计入。"
+        : "The Antigravity app encrypts its conversations, so only their number and dates are counted, not tokens or prompts.");
     } else {
       const tool = TOOL_NAMES[warning.split("-")[0] as Tool];
       notes.push(zh
@@ -379,6 +387,23 @@ export function buildStory(report: WrappedReport, lang: Lang): Card[] {
       },
       body: [zh ? `${zhCount(n(report.sessions.total), "个会话")} · ${zhCount(n(report.prompts.total), "次提问")}` : `${n(report.sessions.total)} sessions · ${n(report.prompts.total)} prompts`],
       note: tokenNote,
+    });
+  } else if (report.sessions.total) {
+    // No tool kept a token count (the Cursor editor often does not): compare sessions.
+    const total = report.sessions.total;
+    const used = TOOLS.filter((t) => report.sessions.byTool[t] > 0).sort((a, b) => report.sessions.byTool[b] - report.sessions.byTool[a]);
+    const lead = used[0]!;
+    const count = zhCount(n(total), "个会话");
+    push("tools", {
+      headline: used.length === 1
+        ? zh ? `${count}，全部交给了 ${TOOL_NAMES[lead]}` : `${n(total)} sessions, all on ${TOOL_NAMES[lead]}`
+        : zh ? `${TOOL_NAMES[lead]} 承担了你 ${pct(report.sessions.byTool[lead] / total)}% 的会话` : `${TOOL_NAMES[lead]} took ${pct(report.sessions.byTool[lead] / total)}% of your sessions`,
+      viz: {
+        kind: "split",
+        items: used.map((t) => ({ tool: t, label: TOOL_NAMES[t], value: n(report.sessions.byTool[t]), share: report.sessions.byTool[t] / total })),
+      },
+      body: report.prompts.total ? [zh ? zhCount(n(report.prompts.total), "次提问") : `${n(report.prompts.total)} prompts`] : [],
+      note: aiNote,
     });
   }
 

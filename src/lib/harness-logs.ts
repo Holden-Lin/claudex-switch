@@ -1,13 +1,14 @@
 import { readdir, readFile, stat } from "fs/promises";
 import { basename, dirname, join } from "path";
 import { fileURLToPath } from "url";
-import { queryWithRetry } from "../providers/opencode/native";
+import { queryRows, queryWithRetry } from "../providers/opencode/native";
 import { forEachJsonLine, recentJsonlFiles } from "./jsonl-files";
 import { CLAUDE_PROFILES_DIR, CLAUDEX_DIR, homeDir } from "./paths";
-import type { PromptEvent, Turn, UsageEvent } from "./wrapped/collect";
+import { appDataDir } from "./desktop-apps";
+import type { Ping, PromptEvent, Turn, UsageEvent, Warning } from "./wrapped/collect";
 
-// Local history of the other CLIs an alias can start: Antigravity (agy),
-// Cursor and CodeBuddy. One reader each, shared by the yearly report and the
+// Local history of the other tools an alias can start, as a CLI or as its
+// desktop app: Antigravity (agy), Cursor and CodeBuddy. One reader each, shared by the yearly report and the
 // 30-day trend. Read-only; login files beside the history are never opened.
 // The formats are the tools' own and undocumented, so anything that does not
 // look as expected is skipped.
@@ -16,8 +17,10 @@ export interface HarnessSink {
   usage: (event: UsageEvent) => void;
   prompt?: (event: PromptEvent) => void;
   turn?: (turn: Turn) => void;
+  /** A moment a session was active that has no token count. */
+  ping?: (ping: Ping) => void;
   /** A source that exists but has no usable figures. */
-  warn?: (warning: "antigravity-db-unreadable" | "cursor-old-sessions") => void;
+  warn?: (warning: Warning) => void;
 }
 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
@@ -33,7 +36,9 @@ const cliProxyDir = () => join(CLAUDEX_DIR(), "cliproxyapi");
 export async function readHarnessLogs(since: number, sink: HarnessSink): Promise<void> {
   await Promise.all([
     readAntigravity(since, sink).catch(() => sink.warn?.("antigravity-db-unreadable")),
+    readAntigravityApp(since, sink).catch(() => {}),
     readCursor(since, sink).catch(() => {}),
+    readCursorApp(since, sink).catch(() => sink.warn?.("cursor-db-unreadable")),
     readCodeBuddy(since, sink).catch(() => {}),
   ]);
 }
@@ -42,9 +47,16 @@ export async function readHarnessLogs(since: number, sink: HarnessSink): Promise
 
 type Proto = Map<number, number | Buffer>;
 
-/** Top-level fields of a protobuf message, the first of each; stops where the bytes stop making sense. */
+/** Top-level fields of a protobuf message, the first of each. */
 export function protoFields(bytes: Buffer): Proto {
   const fields: Proto = new Map();
+  for (const [field, value] of protoEntries(bytes)) if (!fields.has(field)) fields.set(field, value);
+  return fields;
+}
+
+/** Every top-level field in order; stops where the bytes stop making sense. */
+function protoEntries(bytes: Buffer): Array<[number, number | Buffer]> {
+  const entries: Array<[number, number | Buffer]> = [];
   let i = 0;
   const varint = (): number => {
     let value = 0;
@@ -71,9 +83,9 @@ export function protoFields(bytes: Buffer): Proto {
       i += length;
     } else break;
     if (Number.isNaN(value) || !(i <= bytes.length)) break;
-    if (!fields.has(field)) fields.set(field, value);
+    entries.push([field, value]);
   }
-  return fields;
+  return entries;
 }
 
 const sub = (fields: Proto, id: number): Proto => {
@@ -207,6 +219,34 @@ async function readAntigravity(since: number, sink: HarnessSink): Promise<void> 
   }
 }
 
+/**
+ * The desktop app encrypts its conversations (`conversations/<id>.pb`). Its
+ * index beside them is plain: per conversation its folder and when it was
+ * created, last written to by the user and last changed. No tokens.
+ */
+async function readAntigravityApp(since: number, sink: HarnessSink): Promise<void> {
+  const index = await readFile(join(homeDir(), ".gemini", "antigravity", "agyhub_summaries_proto.pb")).catch(() => null);
+  if (!index) return;
+  let found = false;
+  for (const [field, entry] of protoEntries(index)) {
+    if (field !== 1 || !Buffer.isBuffer(entry)) continue;
+    const record = protoFields(entry);
+    const session = string(record, 1);
+    const about = sub(record, 2);
+    if (!session || !int(about, 2)) continue;
+    let cwd: string | null = null;
+    try {
+      cwd = fileURLToPath(string(sub(about, 9), 1));
+    } catch {}
+    for (const at of new Set([time(sub(about, 7)), time(sub(about, 10)), time(sub(about, 3))])) {
+      if (!at || at < since) continue;
+      found = true;
+      sink.ping?.({ tool: "antigravity", at, session, cwd });
+    }
+  }
+  if (found) sink.warn?.("antigravity-app-sessions");
+}
+
 function firstVarint(bytes: Buffer): number | undefined {
   let value = 0;
   let scale = 1;
@@ -272,6 +312,148 @@ async function readCursor(since: number, sink: HarnessSink): Promise<void> {
     const info = await stat(join(chat, "store.db")).catch(() => null);
     if (info && info.mtimeMs >= since) return sink.warn?.("cursor-old-sessions");
   }
+}
+
+/** The folder of each editor conversation. */
+async function cursorFolders(user: string, database: string): Promise<Map<string, string>> {
+  const folders = new Map<string, string>();
+  const folderOf = async (workspace: string): Promise<string | null> => {
+    try {
+      return fileURLToPath(JSON.parse(await readFile(join(workspace, "workspace.json"), "utf-8")).folder);
+    } catch {
+      return null;
+    }
+  };
+  const list = (rows: Record<string, unknown>[] | null): any[] => {
+    try {
+      const all = JSON.parse(String(rows?.[0]?.value)).allComposers;
+      return Array.isArray(all) ? all : [];
+    } catch {
+      return [];
+    }
+  };
+  // Cursor keeps the list per workspace, and in later versions one for all of them.
+  const query = (key: string) => `SELECT CAST(value AS TEXT) AS value FROM ItemTable WHERE key = '${key}'`;
+  const byId = new Map<string, string>();
+  const workspaces = await under(join(user, "workspaceStorage"));
+  for (let i = 0; i < workspaces.length; i += 8) {
+    await Promise.all(workspaces.slice(i, i + 8).map(async (workspace) => {
+      const folder = await folderOf(workspace);
+      if (!folder) return;
+      byId.set(basename(workspace), folder);
+      const file = join(workspace, "state.vscdb");
+      if (!await stat(file).catch(() => null)) return;
+      for (const c of list(await queryRows(file, query("composer.composerData")))) folders.set(c?.composerId, folder);
+    }));
+  }
+  for (const c of list(await queryRows(database, query("composer.composerHeaders")))) {
+    const folder = byId.get(c?.workspaceIdentifier?.id);
+    if (folder) folders.set(c.composerId, folder);
+  }
+  return folders;
+}
+
+const PING_MS = 5 * 60_000;
+
+/**
+ * The Cursor editor: conversations ("composers") and their messages
+ * ("bubbles") as JSON in one key-value table. Few answers carry a token count,
+ * so the others only mark when a session was active.
+ */
+async function readCursorApp(since: number, sink: HarnessSink): Promise<void> {
+  const user = join(appDataDir("Cursor"), "User");
+  const database = join(user, "globalStorage", "state.vscdb");
+  const times = await Promise.all([database, `${database}-wal`].map((f) => stat(f).then((s) => s.mtimeMs, () => 0)));
+  if (!times[0] || Math.max(...times) < since) return;
+  // Figures and flags only; of what the person typed, enough to tell a short phrase.
+  // The key range reads just the messages of the conversations in question.
+  const rows = await queryWithRetry(database, `
+    WITH raw AS (
+      SELECT substr(key, 14) AS id, CASE WHEN json_valid(value) THEN value END AS v
+      FROM cursorDiskKV WHERE key >= 'composerData:' AND key < 'composerData;'
+    ), c AS (
+      SELECT id, json_extract(v, '$.createdAt') AS created, json_extract(v, '$.lastUpdatedAt') AS updated,
+        json_extract(v, '$.modelConfig.modelName') AS model, json_extract(v, '$.subagentInfo.parentComposerId') AS parent
+      FROM raw WHERE v IS NOT NULL
+    ), b AS (
+      SELECT c.id, c.created, c.model, c.parent, CASE WHEN json_valid(m.value) THEN m.value END AS v
+      FROM c CROSS JOIN cursorDiskKV m ON m.key >= 'bubbleId:' || c.id || ':' AND m.key < 'bubbleId:' || c.id || ';'
+      WHERE c.updated IS NULL OR c.updated >= ${since} OR c.created >= ${since}
+    )
+    SELECT id, created, model, parent, json_extract(v, '$.type') AS type, json_extract(v, '$.createdAt') AS at,
+      json_extract(v, '$.modelInfo.modelName') AS own, json_extract(v, '$.workspaceUris[0]') AS uri,
+      json_extract(v, '$.tokenCount.inputTokens') AS input, json_extract(v, '$.tokenCount.outputTokens') AS output,
+      json_extract(v, '$.toolFormerData.name') IS NOT NULL AS tool,
+      CASE WHEN json_extract(v, '$.type') = 1 THEN substr(json_extract(v, '$.text'), 1, 200) END AS text
+    FROM b WHERE v IS NOT NULL`);
+  if (rows === null) return sink.warn?.("cursor-db-unreadable");
+  if (!rows.length) return;
+
+  interface Message { at: number; dated: boolean; row: Record<string, unknown> }
+  const sessions = new Map<string, Message[]>();
+  for (const row of rows) {
+    // Messages of 2025 and before can lack a time of their own: they get their conversation's.
+    const own = Date.parse(String(row.at));
+    const at = Number.isFinite(own) ? own : num(row.created);
+    if (!(at >= since)) continue;
+    const id = String(row.id);
+    const messages = sessions.get(id);
+    if (messages) messages.push({ at, dated: Number.isFinite(own), row });
+    else sessions.set(id, [{ at, dated: Number.isFinite(own), row }]);
+  }
+  if (!sessions.size) return;
+
+  const folders = await cursorFolders(user, database);
+  let uncounted = false;
+  for (const [session, messages] of sessions) {
+    messages.sort((a, b) => a.at - b.at || Number(a.row.type) - Number(b.row.type));
+    let cwd = folders.get(session) ?? null;
+    if (!cwd) {
+      try {
+        cwd = fileURLToPath(String(messages.find((m) => m.row.uri)?.row.uri));
+      } catch {}
+    }
+    const helper = !!messages[0]!.row.parent;
+    // "default" is Cursor's Auto: it does not say which model answered.
+    const name = (value: unknown) => (typeof value === "string" && value && value !== "default" ? value : null);
+    let model = name(messages[0]!.row.model) ?? "unknown";
+    let turn: Turn | null = null;
+    const closeTurn = () => {
+      if (turn) sink.turn?.(turn);
+      turn = null;
+    };
+    let pinged = -Infinity;
+    for (const { at, dated, row } of messages) {
+      model = name(row.own) ?? model;
+      if (Number(row.type) === 1) {
+        closeTurn();
+        if (helper) continue;
+        sink.prompt?.({ tool: "cursor", at, cwd, text: typeof row.text === "string" ? row.text : "" });
+        if (dated) turn = { tool: "cursor", at, steps: 0, durationMs: 0 };
+        continue;
+      }
+      if (turn && dated) {
+        const t: Turn = turn;
+        if (at - (t.at + t.durationMs) > TURN_IDLE_MS) closeTurn();
+        else {
+          t.durationMs = Math.max(t.durationMs, at - t.at);
+          if (row.tool) t.steps++;
+        }
+      }
+      const tokens = num(row.input) + num(row.output);
+      if (tokens > 0) {
+        sink.usage({ tool: "cursor", at, tokens, model, session: helper ? null : session, cwd });
+      } else {
+        uncounted = true;
+        if (!helper && at - pinged >= PING_MS) {
+          pinged = at;
+          sink.ping?.({ tool: "cursor", at, session, cwd });
+        }
+      }
+    }
+    closeTurn();
+  }
+  if (uncounted) sink.warn?.("cursor-app-tokens");
 }
 
 // --------------------------------------------------------------- CodeBuddy

@@ -4808,10 +4808,35 @@ var init_usage_cache = __esm(() => {
   TRANSIENT_NOTES = new Set(["usage n/a", "quota unavailable"]);
 });
 
+// src/lib/desktop-apps.ts
+import { readdir as readdir10 } from "fs/promises";
+import { join as join25 } from "path";
+function appDataDir(app) {
+  if (process.platform === "darwin")
+    return join25(homeDir(), "Library", "Application Support", app);
+  if (process.platform === "win32")
+    return join25(homeDir(), "AppData", "Roaming", app);
+  return join25(homeDir(), ".config", app);
+}
+async function coworkConfigDirs() {
+  const list = async (dir) => (await readdir10(dir).catch(() => [])).map((name) => join25(dir, name));
+  let dirs = [join25(appDataDir("Claude"), COWORK)];
+  for (let depth = 0;depth < 3; depth++)
+    dirs = (await Promise.all(dirs.map(list))).flat();
+  return dirs.map((dir) => join25(dir, ".claude"));
+}
+function isCoworkFolder(cwd) {
+  return cwd.split(/[\\/]/).includes(COWORK);
+}
+var COWORK = "local-agent-mode-sessions";
+var init_desktop_apps = __esm(() => {
+  init_paths();
+});
+
 // src/lib/jsonl-files.ts
 import { createReadStream as createReadStream2 } from "fs";
-import { readdir as readdir10, realpath as realpath4, stat as stat9 } from "fs/promises";
-import { join as join25 } from "path";
+import { readdir as readdir11, realpath as realpath4, stat as stat9 } from "fs/promises";
+import { join as join26 } from "path";
 import { createInterface as createInterface4 } from "readline";
 import * as zlib2 from "zlib";
 async function recentJsonlFiles(roots, since, compressed = false) {
@@ -4828,9 +4853,9 @@ async function recentJsonlFiles(roots, since, compressed = false) {
     if (seenDirs.has(real))
       return;
     seenDirs.add(real);
-    const entries = await readdir10(real, { withFileTypes: true }).catch(() => []);
+    const entries = await readdir11(real, { withFileTypes: true }).catch(() => []);
     await Promise.all(entries.map(async (entry) => {
-      const path = join25(real, entry.name);
+      const path = join26(real, entry.name);
       if (entry.isDirectory() || entry.isSymbolicLink()) {
         const info = await stat9(path).catch(() => null);
         if (info?.isDirectory())
@@ -4887,21 +4912,30 @@ async function forEachJsonLine(file, marker, onLine, accept) {
 var init_jsonl_files = () => {};
 
 // src/lib/harness-logs.ts
-import { readdir as readdir11, readFile as readFile17, stat as stat10 } from "fs/promises";
-import { basename as basename5, dirname as dirname11, join as join26 } from "path";
+import { readdir as readdir12, readFile as readFile17, stat as stat10 } from "fs/promises";
+import { basename as basename5, dirname as dirname11, join as join27 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 async function under(root, ...rest) {
-  return (await readdir11(root).catch(() => [])).map((name) => join26(root, name, ...rest));
+  return (await readdir12(root).catch(() => [])).map((name) => join27(root, name, ...rest));
 }
 async function readHarnessLogs(since, sink) {
   await Promise.all([
     readAntigravity(since, sink).catch(() => sink.warn?.("antigravity-db-unreadable")),
+    readAntigravityApp(since, sink).catch(() => {}),
     readCursor(since, sink).catch(() => {}),
+    readCursorApp(since, sink).catch(() => sink.warn?.("cursor-db-unreadable")),
     readCodeBuddy(since, sink).catch(() => {})
   ]);
 }
 function protoFields(bytes) {
   const fields = new Map;
+  for (const [field, value] of protoEntries(bytes))
+    if (!fields.has(field))
+      fields.set(field, value);
+  return fields;
+}
+function protoEntries(bytes) {
+  const entries = [];
   let i = 0;
   const varint = () => {
     let value = 0;
@@ -4935,26 +4969,25 @@ function protoFields(bytes) {
       break;
     if (Number.isNaN(value) || !(i <= bytes.length))
       break;
-    if (!fields.has(field))
-      fields.set(field, value);
+    entries.push([field, value]);
   }
-  return fields;
+  return entries;
 }
 async function readAntigravity(since, sink) {
-  const roots = [join26(homeDir(), ".gemini", "antigravity-cli"), ...await under(CLAUDE_PROFILES_DIR(), "agy-native", "antigravity-cli")];
+  const roots = [join27(homeDir(), ".gemini", "antigravity-cli"), ...await under(CLAUDE_PROFILES_DIR(), "agy-native", "antigravity-cli")];
   const seen = new Set;
   for (const root of roots) {
     const files = [];
-    for (const name of await readdir11(join26(root, "conversations")).catch(() => [])) {
+    for (const name of await readdir12(join27(root, "conversations")).catch(() => [])) {
       if (!name.endsWith(".db"))
         continue;
-      const file = join26(root, "conversations", name);
+      const file = join27(root, "conversations", name);
       const times = await Promise.all([file, `${file}-wal`].map((f) => stat10(f).then((s) => s.mtimeMs, () => 0)));
       if (Math.max(...times) >= since)
         files.push(file);
     }
     const typed = new Set;
-    await forEachJsonLine(join26(root, "history.jsonl"), '"timestamp"', (record) => {
+    await forEachJsonLine(join27(root, "history.jsonl"), '"timestamp"', (record) => {
       if (typeof record?.conversationId === "string")
         typed.add(record.conversationId);
       const at = num2(record?.timestamp);
@@ -4970,7 +5003,7 @@ async function readAntigravity(since, sink) {
     if (!files.length)
       continue;
     const about = new Map;
-    for (const row of await queryWithRetry(join26(root, "conversation_summaries.db"), "SELECT conversation_id AS id, workspace_uris AS uris, parent_conversation_id AS parent FROM conversation_summaries") ?? []) {
+    for (const row of await queryWithRetry(join27(root, "conversation_summaries.db"), "SELECT conversation_id AS id, workspace_uris AS uris, parent_conversation_id AS parent FROM conversation_summaries") ?? []) {
       let cwd = null;
       try {
         cwd = fileURLToPath2(JSON.parse(String(row.uris))[0]);
@@ -5051,6 +5084,33 @@ async function readAntigravity(since, sink) {
     }
   }
 }
+async function readAntigravityApp(since, sink) {
+  const index = await readFile17(join27(homeDir(), ".gemini", "antigravity", "agyhub_summaries_proto.pb")).catch(() => null);
+  if (!index)
+    return;
+  let found = false;
+  for (const [field, entry] of protoEntries(index)) {
+    if (field !== 1 || !Buffer.isBuffer(entry))
+      continue;
+    const record = protoFields(entry);
+    const session = string(record, 1);
+    const about = sub(record, 2);
+    if (!session || !int(about, 2))
+      continue;
+    let cwd = null;
+    try {
+      cwd = fileURLToPath2(string(sub(about, 9), 1));
+    } catch {}
+    for (const at of new Set([time(sub(about, 7)), time(sub(about, 10)), time(sub(about, 3))])) {
+      if (!at || at < since)
+        continue;
+      found = true;
+      sink.ping?.({ tool: "antigravity", at, session, cwd });
+    }
+  }
+  if (found)
+    sink.warn?.("antigravity-app-sessions");
+}
 function firstVarint(bytes) {
   let value = 0;
   let scale = 1;
@@ -5071,15 +5131,15 @@ async function readCursor(since, sink) {
     }
   };
   const headless = new Set;
-  await Promise.all((await under(join26(cursorHome(), "agent-host", "sessions"))).map(async (dir) => {
+  await Promise.all((await under(join27(cursorHome(), "agent-host", "sessions"))).map(async (dir) => {
     const id = basename5(dir);
-    if (await stat10(join26(dir, "grok-headless")).catch(() => null))
+    if (await stat10(join27(dir, "grok-headless")).catch(() => null))
       headless.add(id);
-    const file = join26(dir, "usage.json");
+    const file = join27(dir, "usage.json");
     const info = await stat10(file).catch(() => null);
     if (!info || info.mtimeMs < since)
       return;
-    const [record, meta] = await Promise.all([json(file), json(join26(dir, "meta.json"))]);
+    const [record, meta] = await Promise.all([json(file), json(join27(dir, "meta.json"))]);
     const cwd = typeof meta?.workspacePaths?.[0] === "string" ? meta.workspacePaths[0] : null;
     for (const turn of Array.isArray(record?.turns) ? record.turns : []) {
       const at = Date.parse(turn?.endedAt);
@@ -5092,7 +5152,7 @@ async function readCursor(since, sink) {
       }
     }
   }));
-  for (const file of await recentJsonlFiles([join26(cursorHome(), "sessions")], since)) {
+  for (const file of await recentJsonlFiles([join27(cursorHome(), "sessions")], since)) {
     if (basename5(file) !== "prompt_history.jsonl")
       continue;
     let cwd = null;
@@ -5106,23 +5166,164 @@ async function readCursor(since, sink) {
       sink.prompt?.({ tool: "cursor", at, cwd, text: typeof record.prompt === "string" ? record.prompt : "" });
     });
   }
-  const chats = [join26(homeDir(), ".cursor", "chats"), ...await under(cliProxyDir(), "cursor-native", "chats")];
+  const chats = [join27(homeDir(), ".cursor", "chats"), ...await under(cliProxyDir(), "cursor-native", "chats")];
   for (const chat of (await Promise.all((await Promise.all(chats.map((dir) => under(dir)))).flat().map((dir) => under(dir)))).flat()) {
-    const info = await stat10(join26(chat, "store.db")).catch(() => null);
+    const info = await stat10(join27(chat, "store.db")).catch(() => null);
     if (info && info.mtimeMs >= since)
       return sink.warn?.("cursor-old-sessions");
   }
 }
+async function cursorFolders(user, database) {
+  const folders = new Map;
+  const folderOf = async (workspace) => {
+    try {
+      return fileURLToPath2(JSON.parse(await readFile17(join27(workspace, "workspace.json"), "utf-8")).folder);
+    } catch {
+      return null;
+    }
+  };
+  const list = (rows) => {
+    try {
+      const all = JSON.parse(String(rows?.[0]?.value)).allComposers;
+      return Array.isArray(all) ? all : [];
+    } catch {
+      return [];
+    }
+  };
+  const query = (key) => `SELECT CAST(value AS TEXT) AS value FROM ItemTable WHERE key = '${key}'`;
+  const byId = new Map;
+  const workspaces = await under(join27(user, "workspaceStorage"));
+  for (let i = 0;i < workspaces.length; i += 8) {
+    await Promise.all(workspaces.slice(i, i + 8).map(async (workspace) => {
+      const folder = await folderOf(workspace);
+      if (!folder)
+        return;
+      byId.set(basename5(workspace), folder);
+      const file = join27(workspace, "state.vscdb");
+      if (!await stat10(file).catch(() => null))
+        return;
+      for (const c of list(await queryRows(file, query("composer.composerData"))))
+        folders.set(c?.composerId, folder);
+    }));
+  }
+  for (const c of list(await queryRows(database, query("composer.composerHeaders")))) {
+    const folder = byId.get(c?.workspaceIdentifier?.id);
+    if (folder)
+      folders.set(c.composerId, folder);
+  }
+  return folders;
+}
+async function readCursorApp(since, sink) {
+  const user = join27(appDataDir("Cursor"), "User");
+  const database = join27(user, "globalStorage", "state.vscdb");
+  const times = await Promise.all([database, `${database}-wal`].map((f) => stat10(f).then((s) => s.mtimeMs, () => 0)));
+  if (!times[0] || Math.max(...times) < since)
+    return;
+  const rows = await queryWithRetry(database, `
+    WITH raw AS (
+      SELECT substr(key, 14) AS id, CASE WHEN json_valid(value) THEN value END AS v
+      FROM cursorDiskKV WHERE key >= 'composerData:' AND key < 'composerData;'
+    ), c AS (
+      SELECT id, json_extract(v, '$.createdAt') AS created, json_extract(v, '$.lastUpdatedAt') AS updated,
+        json_extract(v, '$.modelConfig.modelName') AS model, json_extract(v, '$.subagentInfo.parentComposerId') AS parent
+      FROM raw WHERE v IS NOT NULL
+    ), b AS (
+      SELECT c.id, c.created, c.model, c.parent, CASE WHEN json_valid(m.value) THEN m.value END AS v
+      FROM c CROSS JOIN cursorDiskKV m ON m.key >= 'bubbleId:' || c.id || ':' AND m.key < 'bubbleId:' || c.id || ';'
+      WHERE c.updated IS NULL OR c.updated >= ${since} OR c.created >= ${since}
+    )
+    SELECT id, created, model, parent, json_extract(v, '$.type') AS type, json_extract(v, '$.createdAt') AS at,
+      json_extract(v, '$.modelInfo.modelName') AS own, json_extract(v, '$.workspaceUris[0]') AS uri,
+      json_extract(v, '$.tokenCount.inputTokens') AS input, json_extract(v, '$.tokenCount.outputTokens') AS output,
+      json_extract(v, '$.toolFormerData.name') IS NOT NULL AS tool,
+      CASE WHEN json_extract(v, '$.type') = 1 THEN substr(json_extract(v, '$.text'), 1, 200) END AS text
+    FROM b WHERE v IS NOT NULL`);
+  if (rows === null)
+    return sink.warn?.("cursor-db-unreadable");
+  if (!rows.length)
+    return;
+  const sessions = new Map;
+  for (const row of rows) {
+    const own = Date.parse(String(row.at));
+    const at = Number.isFinite(own) ? own : num2(row.created);
+    if (!(at >= since))
+      continue;
+    const id = String(row.id);
+    const messages = sessions.get(id);
+    if (messages)
+      messages.push({ at, dated: Number.isFinite(own), row });
+    else
+      sessions.set(id, [{ at, dated: Number.isFinite(own), row }]);
+  }
+  if (!sessions.size)
+    return;
+  const folders = await cursorFolders(user, database);
+  let uncounted = false;
+  for (const [session, messages] of sessions) {
+    messages.sort((a, b) => a.at - b.at || Number(a.row.type) - Number(b.row.type));
+    let cwd = folders.get(session) ?? null;
+    if (!cwd) {
+      try {
+        cwd = fileURLToPath2(String(messages.find((m) => m.row.uri)?.row.uri));
+      } catch {}
+    }
+    const helper = !!messages[0].row.parent;
+    const name = (value) => typeof value === "string" && value && value !== "default" ? value : null;
+    let model = name(messages[0].row.model) ?? "unknown";
+    let turn = null;
+    const closeTurn = () => {
+      if (turn)
+        sink.turn?.(turn);
+      turn = null;
+    };
+    let pinged = -Infinity;
+    for (const { at, dated, row } of messages) {
+      model = name(row.own) ?? model;
+      if (Number(row.type) === 1) {
+        closeTurn();
+        if (helper)
+          continue;
+        sink.prompt?.({ tool: "cursor", at, cwd, text: typeof row.text === "string" ? row.text : "" });
+        if (dated)
+          turn = { tool: "cursor", at, steps: 0, durationMs: 0 };
+        continue;
+      }
+      if (turn && dated) {
+        const t = turn;
+        if (at - (t.at + t.durationMs) > TURN_IDLE_MS)
+          closeTurn();
+        else {
+          t.durationMs = Math.max(t.durationMs, at - t.at);
+          if (row.tool)
+            t.steps++;
+        }
+      }
+      const tokens = num2(row.input) + num2(row.output);
+      if (tokens > 0) {
+        sink.usage({ tool: "cursor", at, tokens, model, session: helper ? null : session, cwd });
+      } else {
+        uncounted = true;
+        if (!helper && at - pinged >= PING_MS) {
+          pinged = at;
+          sink.ping?.({ tool: "cursor", at, session, cwd });
+        }
+      }
+    }
+    closeTurn();
+  }
+  if (uncounted)
+    sink.warn?.("cursor-app-tokens");
+}
 async function readCodeBuddy(since, sink) {
   const dirs = [
-    process.env.CODEBUDDY_CONFIG_DIR?.trim() || join26(homeDir(), ".codebuddy"),
-    join26(homeDir(), ".codebuddy"),
-    join26(homeDir(), ".workbuddy"),
-    join26(homeDir(), ".workbuddy-ai"),
+    process.env.CODEBUDDY_CONFIG_DIR?.trim() || join27(homeDir(), ".codebuddy"),
+    join27(homeDir(), ".codebuddy"),
+    join27(homeDir(), ".workbuddy"),
+    join27(homeDir(), ".workbuddy-ai"),
     ...await under(cliProxyDir(), "codebuddy-native")
   ];
   const seen = new Set;
-  for (const file of await recentJsonlFiles(dirs.map((dir) => join26(dir, "projects")), since)) {
+  for (const file of await recentJsonlFiles(dirs.map((dir) => join27(dir, "projects")), since)) {
     let turn = null;
     const closeTurn = () => {
       if (turn)
@@ -5181,22 +5382,24 @@ function codeBuddyHumanText(record) {
   const typed = (/<user_query>([\s\S]*)<\/user_query>/.exec(text)?.[1] ?? text).trim();
   return typed && !typed.startsWith("<") ? typed : null;
 }
-var num2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0, TURN_IDLE_MS, cliProxyDir = () => join26(CLAUDEX_DIR(), "cliproxyapi"), sub = (fields, id) => {
+var num2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0, TURN_IDLE_MS, cliProxyDir = () => join27(CLAUDEX_DIR(), "cliproxyapi"), sub = (fields, id) => {
   const value = fields.get(id);
   return Buffer.isBuffer(value) ? protoFields(value) : new Map;
 }, int = (fields, id) => num2(fields.get(id)), string = (fields, id) => {
   const value = fields.get(id);
   return Buffer.isBuffer(value) ? value.toString("utf-8") : "";
-}, time = (fields) => int(fields, 1) * 1000 + Math.floor(int(fields, 2) / 1e6), USER_STEP = 14, COMPACTION_STEP = 23, NOT_A_TOOL, CONVERSATION_SQL, cursorHome = () => process.env.GROK_HOME?.trim() || join26(homeDir(), ".grok");
+}, time = (fields) => int(fields, 1) * 1000 + Math.floor(int(fields, 2) / 1e6), USER_STEP = 14, COMPACTION_STEP = 23, NOT_A_TOOL, CONVERSATION_SQL, cursorHome = () => process.env.GROK_HOME?.trim() || join27(homeDir(), ".grok"), PING_MS;
 var init_harness_logs = __esm(() => {
   init_native();
   init_jsonl_files();
   init_paths();
+  init_desktop_apps();
   TURN_IDLE_MS = 30 * 60000;
   NOT_A_TOOL = new Set([USER_STEP, 15, 17, COMPACTION_STEP, 90, 98, 99, 101]);
   CONVERSATION_SQL = `SELECT 0 AS kind, idx, 0 AS type, hex(data) AS data FROM gen_metadata
   UNION ALL SELECT 1, idx, step_type, hex(CASE WHEN step_type = ${COMPACTION_STEP} THEN metadata ELSE substr(metadata, 1, 32) END) FROM steps
   ORDER BY 1, 2`;
+  PING_MS = 5 * 60000;
 });
 
 // src/lib/git-lines.ts
@@ -5376,8 +5579,8 @@ var init_git_lines = __esm(() => {
 });
 
 // src/lib/activity.ts
-import { mkdir as mkdir24, readdir as readdir12, readFile as readFile18, rename as rename12, stat as stat12, writeFile as writeFile12 } from "fs/promises";
-import { basename as basename7, join as join27 } from "path";
+import { mkdir as mkdir24, readdir as readdir13, readFile as readFile18, rename as rename12, stat as stat12, writeFile as writeFile12 } from "fs/promises";
+import { basename as basename7, join as join28 } from "path";
 function emptyActivityCache() {
   return { version: 1, startedAt: null, finishedAt: null, repos: 0, days: {} };
 }
@@ -5447,10 +5650,11 @@ async function computeActivity(now) {
   return { repos, days };
 }
 async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join27(CLAUDE_DIR(), "projects")];
-  for (const profile of await readdir12(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join27(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+  const roots = [join28(CLAUDE_DIR(), "projects")];
+  for (const profile of await readdir13(CLAUDE_PROFILES_DIR()).catch(() => [])) {
+    roots.push(join28(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
+  roots.push(...(await coworkConfigDirs()).map((dir) => join28(dir, "projects")));
   const seen = new Set;
   for (const file of await recentJsonlFiles(roots, since)) {
     const text = await readFile18(file, "utf-8").catch(() => "");
@@ -5479,7 +5683,7 @@ async function collectClaudeTokens(since, addTokens, cwds) {
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join27(CODEX_DIR(), "sessions"), join27(CODEX_DIR(), "archived_sessions")], since, true);
+  const files = await recentJsonlFiles([join28(CODEX_DIR(), "sessions"), join28(CODEX_DIR(), "archived_sessions")], since, true);
   const seen = new Set;
   for (const file of files) {
     const rollout = basename7(file).replace(/\.jsonl(\.zst)?$/, "");
@@ -5505,7 +5709,7 @@ async function collectCodexTokens(since, addTokens, cwds) {
 }
 async function collectOpenCodeTokens(since, addTokens, cwds) {
   const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir12(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+  for (const profileId of await readdir13(OPENCODE_PROFILES_DIR()).catch(() => [])) {
     dbs.push(openCodeProfileV2DatabaseFile(profileId));
   }
   const seen = new Set;
@@ -5589,6 +5793,7 @@ var init_activity = __esm(() => {
   init_source();
   init_paths();
   init_usage_cache();
+  init_desktop_apps();
   init_harness_logs();
   init_jsonl_files();
   init_git_lines();
@@ -5598,9 +5803,9 @@ var init_activity = __esm(() => {
 });
 
 // src/lib/wrapped/collect.ts
-import { readdir as readdir14, readFile as readFile20, realpath as realpath5, stat as stat13 } from "fs/promises";
+import { readdir as readdir15, readFile as readFile20, realpath as realpath5, stat as stat13 } from "fs/promises";
 import { createHash as createHash9 } from "crypto";
-import { basename as basename8, join as join29 } from "path";
+import { basename as basename8, join as join30 } from "path";
 function yearRange(year) {
   return {
     since: new Date(year, 0, 1).getTime(),
@@ -5650,6 +5855,13 @@ async function collectWrappedData(year, options = {}) {
     turn: (turn) => {
       if (sink.inYear(turn.at))
         sink.turns.push(turn);
+    },
+    ping: (ping) => {
+      if (!sink.inYear(ping.at))
+        return;
+      if (ping.cwd)
+        sink.dirs.add(ping.cwd);
+      sink.pings.push(ping);
     },
     warn: (warning) => warn2(sink, warning)
   });
@@ -5728,12 +5940,12 @@ function warn2(sink, warning) {
   if (!sink.warnings.includes(warning))
     sink.warnings.push(warning);
 }
-function claudeConfigDirs() {
-  const dirs = [CLAUDE_DIR()];
+async function claudeConfigDirs() {
+  const dirs = [CLAUDE_DIR(), ...await coworkConfigDirs()];
   const override = process.env.CLAUDE_CONFIG_DIR?.trim();
   if (override)
     dirs.push(override);
-  return readdir14(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join29(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
+  return readdir15(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join30(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
 }
 async function uniqueExisting(paths) {
   const real = await Promise.all(paths.map((p) => realpath5(p).catch(() => null)));
@@ -5762,9 +5974,10 @@ function claudeHumanText(record) {
   return text;
 }
 async function claudeLogFiles(since) {
-  return recentJsonlFiles((await claudeConfigDirs()).map((d) => join29(d, "projects")), since);
+  return recentJsonlFiles((await claudeConfigDirs()).map((d) => join30(d, "projects")), since);
 }
-async function readClaudeLogs(files, onUsage, onTurn) {
+async function readClaudeLogs(files, onUsage, onTurn, onPrompt) {
+  const cwdOf = (record) => typeof record.cwd === "string" && !isCoworkFolder(record.cwd) ? record.cwd : null;
   const seen = new Set;
   for (const file of files) {
     let turn = null;
@@ -5776,8 +5989,11 @@ async function readClaudeLogs(files, onUsage, onTurn) {
     await forEachJsonLine(file, ['"usage"', '"type":"user"'], (record) => {
       const at = Date.parse(record?.timestamp);
       if (record?.type === "user") {
-        if (claudeHumanText(record) === null)
+        const text = claudeHumanText(record);
+        if (text === null)
           return;
+        if (Number.isFinite(at))
+          onPrompt?.({ tool: "claude", at, cwd: cwdOf(record), text, session: String(record.sessionId), entrypoint: String(record.entrypoint ?? "cli") });
         closeTurn();
         turn = { tool: "claude", at, steps: 0, durationMs: 0 };
         return;
@@ -5811,7 +6027,7 @@ async function readClaudeLogs(files, onUsage, onTurn) {
         cacheRead,
         model: typeof message.model === "string" && !message.model.startsWith("<") ? message.model : "unknown",
         session: typeof record.sessionId === "string" ? record.sessionId : file,
-        cwd: typeof record.cwd === "string" ? record.cwd : null,
+        cwd: cwdOf(record),
         key
       });
     }, (line) => !(line.includes('"type":"user"') && line.includes('"tool_use_id"')));
@@ -5823,6 +6039,7 @@ async function collectClaude(sink) {
   const keys = new Set;
   const turnsAt = new Set;
   const loggedDays = new Set;
+  const appPrompts = [];
   await readClaudeLogs(await claudeLogFiles(sink.since), ({ key, ...event }) => {
     if (!sink.inYear(event.at))
       return;
@@ -5836,6 +6053,9 @@ async function collectClaude(sink) {
       return;
     turnsAt.add(turn.at);
     sink.turns.push(turn);
+  }, (prompt) => {
+    if (prompt.entrypoint !== "cli" && sink.inYear(prompt.at))
+      appPrompts.push(prompt);
   });
   const ledger = await readUsageLedger(sink.since, sink.until);
   for (const row of ledger.usage) {
@@ -5851,7 +6071,7 @@ async function collectClaude(sink) {
   for (const turn of ledger.turns)
     if (!turnsAt.has(turn.at))
       sink.turns.push({ tool: "claude", ...turn });
-  for (const file of await uniqueExisting(configDirs.map((d) => join29(d, "stats-cache.json")))) {
+  for (const file of await uniqueExisting(configDirs.map((d) => join30(d, "stats-cache.json")))) {
     try {
       for (const event of claudeStatsUsage(JSON.parse(await readFile20(file, "utf-8")))) {
         if (sink.inYear(event.at) && !loggedDays.has(localDay(event.at)))
@@ -5859,8 +6079,11 @@ async function collectClaude(sink) {
       }
     } catch {}
   }
-  for (const file of await uniqueExisting(configDirs.map((d) => join29(d, "history.jsonl")))) {
+  const inHistory = new Set;
+  for (const file of await uniqueExisting(configDirs.map((d) => join30(d, "history.jsonl")))) {
     await forEachJsonLine(file, '"timestamp"', (record) => {
+      if (typeof record?.sessionId === "string")
+        inHistory.add(record.sessionId);
       const at = num4(record?.timestamp);
       if (!sink.inYear(at))
         return;
@@ -5870,7 +6093,14 @@ async function collectClaude(sink) {
       sink.prompts.push({ tool: "claude", at, cwd, text: typeof record.display === "string" ? record.display : "" });
     });
   }
-  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join29(d, ".claude.json"))])) {
+  for (const { session, entrypoint: _entrypoint, ...prompt } of appPrompts) {
+    if (inHistory.has(session))
+      continue;
+    if (prompt.cwd)
+      sink.dirs.add(prompt.cwd);
+    sink.prompts.push(prompt);
+  }
+  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join30(d, ".claude.json"))])) {
     try {
       const projects = JSON.parse(await readFile20(file, "utf-8"))?.projects;
       if (projects && typeof projects === "object")
@@ -5912,9 +6142,9 @@ function codexHome() {
   return process.env.CODEX_HOME?.trim() || CODEX_DIR();
 }
 async function codexStateDatabase() {
-  const names = await readdir14(codexHome()).catch(() => []);
+  const names = await readdir15(codexHome()).catch(() => []);
   const versions = names.map((name) => /^state_(\d+)\.sqlite$/.exec(name)).filter((m) => m !== null).sort((a, b) => Number(b[1]) - Number(a[1]));
-  return versions[0] ? join29(codexHome(), versions[0][0]) : null;
+  return versions[0] ? join30(codexHome(), versions[0][0]) : null;
 }
 async function collectCodex(sink) {
   const covered = new Set;
@@ -5952,7 +6182,7 @@ async function collectCodex(sink) {
       cwd
     });
   }
-  const files = await recentJsonlFiles([join29(codexHome(), "sessions"), join29(codexHome(), "archived_sessions")], sink.since, true);
+  const files = await recentJsonlFiles([join30(codexHome(), "sessions"), join30(codexHome(), "archived_sessions")], sink.since, true);
   const seenIds = new Set;
   for (const file of files.sort()) {
     const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/.exec(file)?.[1];
@@ -6044,7 +6274,7 @@ async function collectCodex(sink) {
       sink.codexCache.bySession[fileId] = [previous, previousCached];
     }
   }
-  await forEachJsonLine(join29(codexHome(), "history.jsonl"), '"ts"', (record) => {
+  await forEachJsonLine(join30(codexHome(), "history.jsonl"), '"ts"', (record) => {
     const at = num4(record?.ts) * 1000;
     if (!sink.inYear(at))
       return;
@@ -6058,7 +6288,7 @@ async function collectCodex(sink) {
 }
 async function collectOpenCode(sink) {
   const dbs = [nativeOpenCodeDatabaseFile()];
-  for (const profileId of await readdir14(OPENCODE_PROFILES_DIR()).catch(() => [])) {
+  for (const profileId of await readdir15(OPENCODE_PROFILES_DIR()).catch(() => [])) {
     dbs.push(openCodeProfileV2DatabaseFile(profileId));
   }
   const seen = new Set;
@@ -6129,6 +6359,7 @@ var init_collect = __esm(() => {
   init_git_lines();
   init_paths();
   init_activity();
+  init_desktop_apps();
   init_harness_logs();
   init_usage_ledger();
   init_native();
@@ -6139,14 +6370,17 @@ var init_collect = __esm(() => {
     "codex-compressed-unreadable",
     "opencode-db-unreadable",
     "antigravity-db-unreadable",
+    "antigravity-app-sessions",
+    "cursor-db-unreadable",
     "cursor-old-sessions",
+    "cursor-app-tokens",
     "git-missing"
   ];
 });
 
 // src/lib/usage-ledger.ts
 import { mkdir as mkdir25, readFile as readFile21, rename as rename13, writeFile as writeFile13 } from "fs/promises";
-import { basename as basename9, join as join30 } from "path";
+import { basename as basename9, join as join31 } from "path";
 import { gunzipSync as gunzipSync2, gzipSync } from "zlib";
 function isRow(row) {
   if (!Array.isArray(row) || !Number.isFinite(row[1]))
@@ -6178,7 +6412,7 @@ async function captureUsage(now = Date.now()) {
   if (!(await due()).due)
     return false;
   await mkdir25(USAGE_LEDGER_DIR(), { recursive: true, mode: 448 });
-  const release = await acquireFileLock(join30(USAGE_LEDGER_DIR(), ".lock"), "usage ledger", 1000, "Claude Code");
+  const release = await acquireFileLock(join31(USAGE_LEDGER_DIR(), ".lock"), "usage ledger", 1000, "Claude Code");
   try {
     const state = await due();
     if (!state.due)
@@ -6252,7 +6486,7 @@ async function readUsageLedger(since, until) {
 var CAPTURE_INTERVAL_MS, OVERLAP_MS, rowId = (row) => row[0] === "u" ? `u${row[2]}` : `t${row[1]}`, monthOf = (at) => {
   const d = new Date(at);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}, monthFile = (month) => join30(USAGE_LEDGER_DIR(), `${month}.jsonl.gz`), stateFile2 = () => join30(USAGE_LEDGER_DIR(), "state.json");
+}, monthFile = (month) => join31(USAGE_LEDGER_DIR(), `${month}.jsonl.gz`), stateFile2 = () => join31(USAGE_LEDGER_DIR(), "state.json");
 var init_usage_ledger = __esm(() => {
   init_file_lock();
   init_paths();
@@ -6531,6 +6765,9 @@ function devicesOf(data) {
   }
   for (const p of data.prompts)
     add(p.device, p.at);
+  for (const p of data.pings)
+    if (p.tool !== "codex")
+      add(p.device, p.at)?.sessionIds.add(`${p.tool}:${p.session}`);
   for (const c of data.commits)
     if (c.device)
       stats.get(c.device)?.days.add(c.day);
@@ -6798,6 +7035,14 @@ function analyzeWrapped(data, now = Date.now()) {
     promptsByHour[new Date(prompt.at).getHours()]++;
     dayOf(day).prompts++;
     promptDays[prompt.tool].push(day);
+  }
+  for (const ping of data.pings) {
+    if (ping.tool === "codex")
+      continue;
+    const day = localDay3(ping.at);
+    dayOf(day);
+    usageDays[ping.tool].push(day);
+    sessions[ping.tool].add(ping.session);
   }
   const codeByMonth = Array.from({ length: 12 }, () => ({ commits: 0, added: 0, deleted: 0 }));
   const codeByHour = Array(24).fill(0);
@@ -7227,7 +7472,7 @@ var init_devices = __esm(() => {
 import { execFile as execFile5, spawn as spawn12 } from "child_process";
 import { existsSync as existsSync2 } from "fs";
 import { readFile as readFile23 } from "fs/promises";
-import { join as join35 } from "path";
+import { join as join36 } from "path";
 import { promisify as promisify4 } from "util";
 function remoteScript(run) {
   return [
@@ -7243,7 +7488,7 @@ async function remotePlan(year, version, script = process.argv[1]) {
   if (script && /(^|[\\/])cli\.js$/.test(script) && existsSync2(script)) {
     return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile23(script) };
   }
-  const bundled = script ? join35(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
+  const bundled = script ? join36(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
   if (bundled && existsSync2(bundled))
     return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile23(bundled) };
   if (!/^\d+\.\d+\.\d+$/.test(version))
@@ -7313,7 +7558,7 @@ async function discoverHosts(home) {
       continue;
     found.push({ host, source: "tailscale", os, online: peer.Online === true });
   }
-  const config = await readFile23(join35(home, ".ssh", "config"), "utf-8").catch(() => "");
+  const config = await readFile23(join36(home, ".ssh", "config"), "utf-8").catch(() => "");
   for (const line of config.split(`
 `)) {
     const m = /^\s*Host\s+(.+)$/i.exec(line);
@@ -16496,7 +16741,7 @@ async function aliasSection(entry) {
 // src/index.ts
 init_esm9();
 import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
-import { basename as basename10, dirname as dirname14, join as join38, resolve as resolve5 } from "path";
+import { basename as basename10, dirname as dirname14, join as join39, resolve as resolve5 } from "path";
 
 // src/alias/store.ts
 init_paths();
@@ -22877,8 +23122,8 @@ function parseSnapshot(snapshot) {
 
 // src/providers/cliproxyapi/usage.ts
 init_paths();
-import { readFile as readFile19, readdir as readdir13 } from "node:fs/promises";
-import { join as join28 } from "node:path";
+import { readFile as readFile19, readdir as readdir14 } from "node:fs/promises";
+import { join as join29 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
   if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
@@ -22887,10 +23132,10 @@ async function fetchCLIProxyAPIUsage(profile) {
     return { usage: null, note: null };
   try {
     const directory = cliProxyAPIAuthDir(profile.profileId);
-    const files = (await readdir13(directory)).filter((name) => name.endsWith(".json"));
+    const files = (await readdir14(directory)).filter((name) => name.endsWith(".json"));
     if (files.length !== 1)
       return { usage: null, note: "usage n/a" };
-    const auth = JSON.parse(await readFile19(join28(directory, files[0]), "utf8"));
+    const auth = JSON.parse(await readFile19(join29(directory, files[0]), "utf8"));
     if (auth.type !== "antigravity" || typeof auth.access_token !== "string" || !auth.access_token) {
       return { usage: null, note: "usage n/a" };
     }
@@ -23746,7 +23991,7 @@ async function current2() {
 // src/commands/import.ts
 init_source();
 init_paths();
-import { readdir as readdir15 } from "fs/promises";
+import { readdir as readdir16 } from "fs/promises";
 init_fs();
 async function importAccounts() {
   blank();
@@ -23778,7 +24023,7 @@ async function importClaudeProfiles(reg) {
     return { imported: 0, skipped: 0 };
   let imported = 0;
   let skipped = 0;
-  const entries = await readdir15(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
+  const entries = await readdir16(CLAUDE_PROFILES_DIR(), { withFileTypes: true });
   const linked = await linkedClaudeProfileNames();
   for (const entry of entries) {
     if (!entry.isDirectory())
@@ -23868,7 +24113,7 @@ init_source();
 init_esm9();
 import { randomUUID as randomUUID14 } from "node:crypto";
 import { rm as rm15, stat as stat14 } from "node:fs/promises";
-import { join as join31 } from "node:path";
+import { join as join32 } from "node:path";
 init_fs();
 init_paths();
 async function refresh(aliasOrName, options = {}) {
@@ -24089,7 +24334,7 @@ async function refreshNativeAntigravity(alias, profileName) {
 }
 async function stagedNativeAntigravityLogin(alias, profileName) {
   const live = await prepareNativeAntigravity(profileName);
-  const staging = join31(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
+  const staging = join32(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
   try {
     const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
     const exitCode = await runLoginCommand("agy", args, env);
@@ -24285,12 +24530,12 @@ async function runLoginCommand(command, args, extraEnv) {
 
 // src/lib/update.ts
 import { realpathSync as realpathSync3 } from "fs";
-import { join as join32 } from "path";
+import { join as join33 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.48.5",
+  version: "1.49.0",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -24422,7 +24667,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join32(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join33(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -24644,7 +24889,7 @@ init_paths();
 import { spawnSync as spawnSync11 } from "child_process";
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4 } from "fs";
 import { homedir as homedir5 } from "os";
-import { dirname as dirname13, join as join33 } from "path";
+import { dirname as dirname13, join as join34 } from "path";
 
 // src/lib/sync-check.ts
 function parseVersion(text) {
@@ -24864,7 +25109,7 @@ function changeHold(flag, value) {
   console.log(flag === "--hold" ? `${name} held at ${holds[name]}: sync-check will not upgrade it. Resume: claudex-switch sync-check --unhold ${name}` : `${name} released: the next sync-check --apply upgrades it again.`);
 }
 function stateDir(env = process.env) {
-  return env.CLAUDEX_SYNC_STATE_DIR || join33(homedir5(), ".local", "state", "claudex-switch", "sync");
+  return env.CLAUDEX_SYNC_STATE_DIR || join34(homedir5(), ".local", "state", "claudex-switch", "sync");
 }
 async function fetchCatalog(env) {
   try {
@@ -24889,7 +25134,7 @@ async function fetchCatalog(env) {
 }
 function codexModelList() {
   try {
-    const data = JSON.parse(readFileSync3(join33(homedir5(), ".codex", "models_cache.json"), "utf-8"));
+    const data = JSON.parse(readFileSync3(join34(homedir5(), ".codex", "models_cache.json"), "utf-8"));
     const models = Array.isArray(data) ? data : data.models ?? [];
     const ids = new Set(models.map((m) => m.slug ?? m.id ?? "").filter(Boolean));
     return ids.size ? { ids, fetched: String(data.fetched_at ?? "?"), version: firstVersion(String(data.client_version ?? "")) } : null;
@@ -24943,12 +25188,12 @@ function writeReport(report, env = process.env) {
   mkdirSync2(dir, { recursive: true });
   const text = JSON.stringify(report, null, 2) + `
 `;
-  writeTextAtomicSync(join33(dir, `${report.at.slice(0, 10)}.json`), text);
-  writeTextAtomicSync(join33(dir, "latest.json"), text);
-  return join33(dir, "latest.json");
+  writeTextAtomicSync(join34(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeTextAtomicSync(join34(dir, "latest.json"), text);
+  return join34(dir, "latest.json");
 }
 function health(env = process.env, now = new Date) {
-  const path = join33(stateDir(env), "latest.json");
+  const path = join34(stateDir(env), "latest.json");
   if (!existsSync(path))
     return { code: 1, text: `claudex-switch sync: no report yet (${path}); run claudex-switch sync-check --apply` };
   const report = JSON.parse(readFileSync3(path, "utf-8"));
@@ -27005,9 +27250,9 @@ function fail(message) {
 
 // src/commands/wrapped.ts
 init_source();
-import { mkdir as mkdir26, readdir as readdir16, writeFile as writeFile16 } from "fs/promises";
+import { mkdir as mkdir26, readdir as readdir17, writeFile as writeFile16 } from "fs/promises";
 import { homedir as homedir7, tmpdir as tmpdir6 } from "os";
-import { join as join37, resolve as resolve4 } from "path";
+import { join as join38, resolve as resolve4 } from "path";
 import { pathToFileURL as pathToFileURL3 } from "url";
 init_collect();
 init_analyze();
@@ -27174,6 +27419,10 @@ function coverageNotes(report, lang) {
       notes.push(zh ? "这个 Node 版本读不了 Codex 的压缩记录，Codex 的部分统计可能偏少。用 Node 22.15 以上版本运行可补全。" : "This Node version cannot read Codex's compressed logs, so some Codex figures may be low. Run with Node 22.15+ to include them.");
     } else if (warning === "cursor-old-sessions") {
       notes.push(zh ? "Cursor 旧版 CLI 的会话不记录 token，没有计入。" : "Sessions of older Cursor CLI versions have no token record and are not counted.");
+    } else if (warning === "cursor-app-tokens") {
+      notes.push(zh ? "Cursor 编辑器只给一部分回答记录 token，其余没有计入，它的实际用量更高；会话数和提问数照常统计。" : "The Cursor editor records tokens for only some of its answers. The rest are left out, so its real usage is higher; sessions and prompts are counted as usual.");
+    } else if (warning === "antigravity-app-sessions") {
+      notes.push(zh ? "Antigravity 应用加密保存对话，只能统计会话数和日期，token 和提问没有计入。" : "The Antigravity app encrypts its conversations, so only their number and dates are counted, not tokens or prompts.");
     } else {
       const tool = TOOL_NAMES[warning.split("-")[0]];
       notes.push(zh ? `${tool} 的数据库没能读取，它的用量可能偏少。安装 sqlite3，或用 Node 22.13 以上版本运行即可。` : `Could not read ${tool}'s database, so its usage may be undercounted. Install sqlite3 or run with Node 22.13+.`);
@@ -27319,6 +27568,20 @@ ${report.note}` : totalsNote
       },
       body: [zh ? `${zhCount(n(report.sessions.total), "个会话")} · ${zhCount(n(report.prompts.total), "次提问")}` : `${n(report.sessions.total)} sessions · ${n(report.prompts.total)} prompts`],
       note: tokenNote
+    });
+  } else if (report.sessions.total) {
+    const total = report.sessions.total;
+    const used = TOOLS.filter((t) => report.sessions.byTool[t] > 0).sort((a, b) => report.sessions.byTool[b] - report.sessions.byTool[a]);
+    const lead = used[0];
+    const count = zhCount(n(total), "个会话");
+    push("tools", {
+      headline: used.length === 1 ? zh ? `${count}，全部交给了 ${TOOL_NAMES[lead]}` : `${n(total)} sessions, all on ${TOOL_NAMES[lead]}` : zh ? `${TOOL_NAMES[lead]} 承担了你 ${pct(report.sessions.byTool[lead] / total)}% 的会话` : `${TOOL_NAMES[lead]} took ${pct(report.sessions.byTool[lead] / total)}% of your sessions`,
+      viz: {
+        kind: "split",
+        items: used.map((t) => ({ tool: t, label: TOOL_NAMES[t], value: n(report.sessions.byTool[t]), share: report.sessions.byTool[t] / total }))
+      },
+      body: report.prompts.total ? [zh ? zhCount(n(report.prompts.total), "次提问") : `${n(report.prompts.total)} prompts`] : [],
+      note: aiNote
     });
   }
   const devices = report.devices ?? [];
@@ -30447,7 +30710,7 @@ function buildShareSource(report) {
   };
   put("tokens", report.tokens.total);
   put("models", report.tokens.modelCount);
-  put("tools", TOOLS.filter((t) => report.tokens.byTool[t] > 0).length);
+  put("tools", TOOLS.filter((t) => report.tokens.byTool[t] > 0 || report.sessions.byTool[t] > 0).length);
   put("peakDay", report.tokens.peakDay?.tokens);
   put("peakAgents", i.concurrency?.peakSessions);
   put("steps", i.autonomy?.stepsMedian);
@@ -31457,7 +31720,7 @@ function renderTerminal(report, lang) {
 
 // src/lib/wrapped/locale.ts
 import { execFileSync } from "child_process";
-import { join as join34 } from "path";
+import { join as join35 } from "path";
 var LANGUAGE_TAG = /[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*/g;
 function macLanguages() {
   try {
@@ -31472,7 +31735,7 @@ function parseRegLanguages(out) {
   return value?.split("\\0").flatMap((v) => v.match(LANGUAGE_TAG) ?? []) ?? [];
 }
 function windowsLanguages() {
-  const reg = join34(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
+  const reg = join35(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
   for (const [key, name] of [
     ["HKCU\\Control Panel\\Desktop", "PreferredUILanguages"],
     ["HKCU\\Control Panel\\Desktop\\MuiCached", "MachinePreferredUILanguages"]
@@ -31518,7 +31781,7 @@ import { spawn as spawn13 } from "child_process";
 import { existsSync as existsSync3 } from "fs";
 import { mkdtemp as mkdtemp3, readFile as readFile24, rm as rm16, writeFile as writeFile15 } from "fs/promises";
 import { tmpdir as tmpdir5 } from "os";
-import { delimiter, join as join36 } from "path";
+import { delimiter, join as join37 } from "path";
 import { pathToFileURL as pathToFileURL2 } from "url";
 function onPath(names, env) {
   const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
@@ -31526,7 +31789,7 @@ function onPath(names, env) {
   for (const name of names) {
     for (const dir of dirs) {
       for (const ext of exts) {
-        const candidate = join36(dir, name + ext);
+        const candidate = join37(dir, name + ext);
         if (existsSync3(candidate))
           return candidate;
       }
@@ -31536,14 +31799,14 @@ function onPath(names, env) {
 }
 function browserCandidates(env = process.env, platform = process.platform) {
   if (platform === "darwin") {
-    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join36(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
+    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join37(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
   }
   if (platform === "win32") {
     const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((r) => !!r);
     return roots.flatMap((root) => [
-      join36(root, "Google", "Chrome", "Application", "chrome.exe"),
-      join36(root, "Microsoft", "Edge", "Application", "msedge.exe"),
-      join36(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+      join37(root, "Google", "Chrome", "Application", "chrome.exe"),
+      join37(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+      join37(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
     ]);
   }
   return [];
@@ -31581,17 +31844,17 @@ function isPng(bytes, width, height) {
   return !!bytes && bytes.length > 24 && bytes.subarray(1, 4).toString() === "PNG" && bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height;
 }
 async function renderPngs(jobs, renderer) {
-  const work = await mkdtemp3(join36(tmpdir5(), "claudex-wrapped-png-"));
+  const work = await mkdtemp3(join37(tmpdir5(), "claudex-wrapped-png-"));
   try {
     const results = [];
     for (const [index, job] of jobs.entries()) {
       await rm16(job.out, { force: true });
-      const svgFile = join36(work, `card-${index}.svg`);
+      const svgFile = join37(work, `card-${index}.svg`);
       await writeFile15(svgFile, job.svg);
       if (renderer.kind === "rsvg") {
         await run3(renderer.path, ["-w", String(job.width), "-h", String(job.height), "-o", job.out, svgFile], 60000);
       } else {
-        const page = join36(work, `card-${index}.html`);
+        const page = join37(work, `card-${index}.html`);
         await writeFile15(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
         await run3(renderer.path, [
           ...process.platform === "darwin" ? ["--use-mock-keychain"] : [],
@@ -31606,7 +31869,7 @@ async function renderPngs(jobs, renderer) {
           "--disable-component-update",
           "--disable-sync",
           "--force-device-scale-factor=1",
-          `--user-data-dir=${join36(work, `profile-${index}`)}`,
+          `--user-data-dir=${join37(work, `profile-${index}`)}`,
           `--window-size=${job.width},${job.height}`,
           `--screenshot=${job.out}`,
           pathToFileURL2(page).href
@@ -31737,12 +32000,12 @@ function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
 }
 var SKIP_DIRS = new Set(["node_modules", ".venv", "venv", "vendor", "dist", "build", "Library", ".Trash"]);
 async function findRepos(root, depth = 3) {
-  const entries = await readdir16(root, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir17(root, { withFileTypes: true }).catch(() => []);
   if (entries.some((e) => e.name === ".git"))
     return [root];
   if (depth === 0)
     return [];
-  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join37(root, e.name), depth - 1)));
+  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join38(root, e.name), depth - 1)));
   return nested.flat();
 }
 function chineseHint(options, entry) {
@@ -31833,8 +32096,8 @@ async function wrapped(args = [], entry = "installed") {
 `);
     return;
   }
-  const pngDir = options.png === undefined ? null : options.png || join37(tmpdir6(), fileStem(options.year));
-  const out = options.out ?? join37(pngDir ?? tmpdir6(), `${fileStem(options.year)}.html`);
+  const pngDir = options.png === undefined ? null : options.png || join38(tmpdir6(), fileStem(options.year));
+  const out = options.out ?? join38(pngDir ?? tmpdir6(), `${fileStem(options.year)}.html`);
   const html = renderHtml(report, options.lang);
   if (pngDir)
     await mkdir26(pngDir, { recursive: true });
@@ -31910,7 +32173,7 @@ async function exportPngs(report, options, dir, reportFile) {
   }));
   const jobs = cards.map((card) => {
     const [width, height] = kit.size(card);
-    return { svg: kit.render(card), width, height, out: join37(dir, kit.fileName(card)) };
+    return { svg: kit.render(card), width, height, out: join38(dir, kit.fileName(card)) };
   });
   if (options.all) {
     const shown = options.showPhrase ? report : withoutPhrases(report);
@@ -31919,7 +32182,7 @@ async function exportPngs(report, options, dir, reportFile) {
       svg: renderCardSvg(card, index, story.length, options.lang, report.year, { anon: !options.showProjects }),
       width: 1080,
       height: 1350,
-      out: join37(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
+      out: join38(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
     }));
   }
   const renderer = findRenderer();
@@ -31935,7 +32198,7 @@ async function exportPngs(report, options, dir, reportFile) {
     }
   }
   const text = kit.shareText(cards[0]);
-  await writeFile16(join37(dir, "share.txt"), `${text}
+  await writeFile16(join38(dir, "share.txt"), `${text}
 `);
   const summary = {
     year: report.year,
@@ -31947,7 +32210,7 @@ async function exportPngs(report, options, dir, reportFile) {
     renderer: renderer ? renderer.kind : null,
     containsProjectNames: options.showProjects
   };
-  await writeFile16(join37(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
+  await writeFile16(join38(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
 `);
   const stats = topStats(report, options.lang).map((s) => s.short).join(" · ");
   console.log(`  ${source_default.green("✓")} ${source_default.bold(zh ? `你的 ${report.year} 年度名片已生成！` : `Your ${report.year} Wrapped cards are ready!`)}`);
@@ -31960,9 +32223,9 @@ async function exportPngs(report, options, dir, reportFile) {
   for (const [i, card] of cards.entries())
     console.log(`    ${source_default.cyan(files[i])}  ${source_default.dim(kit.cardTitle(card))}`);
   if (options.all)
-    console.log(`    ${source_default.cyan(join37(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
-  console.log(`    ${source_default.cyan(join37(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
-  console.log(`    ${source_default.cyan(join37(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
+    console.log(`    ${source_default.cyan(join38(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
+  console.log(`    ${source_default.cyan(join38(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
+  console.log(`    ${source_default.cyan(join38(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
   if (!renderer || done.some((ok) => !ok)) {
     blank();
     console.log(source_default.yellow(zh ? "    没找到可用的 Chrome / Edge（或 rsvg-convert），部分卡片存成了 SVG。装一个浏览器后重新运行，或用浏览器打开 SVG 另存为图片。" : "    No Chrome / Edge (or rsvg-convert) found, so some cards were saved as SVG. Install a browser and run again, or open the SVG in a browser to save it as an image."));
@@ -32096,7 +32359,7 @@ function isRepoLocalEntrypoint(scriptPath) {
   }
   if (!root)
     return false;
-  const packageFile = join38(root, "package.json");
+  const packageFile = join39(root, "package.json");
   if (!existsSync4(packageFile))
     return false;
   try {
