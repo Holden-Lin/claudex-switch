@@ -10,7 +10,8 @@ import { collectWrappedData } from "../lib/wrapped/collect";
 import { analyzeWrapped, type WrappedReport } from "../lib/wrapped/analyze";
 import { renderCardSvg, renderHtml, renderTerminal } from "../lib/wrapped/cards";
 import { BRAND, fileStem, REPO_URL, WRAPPED_COMMAND } from "../lib/wrapped/brand";
-import { buildStory, detectLang, multiNote, topStats, withoutPhrases, type Lang } from "../lib/wrapped/story";
+import { buildStory, multiNote, topStats, withoutPhrases, type Lang } from "../lib/wrapped/story";
+import { detectLang } from "../lib/wrapped/locale";
 import { exportData, localDevice, mergeData, readExport, writeExport, type ExportFile } from "../lib/wrapped/devices";
 import { canReach, collectRemote, discoverHosts, HOST_PATTERN, remotePlan } from "../lib/wrapped/remote";
 import { buildShareSource, loadKit, recommended, shareFor, type Ratio, type ShareLang, type TemplateId, type Theme } from "../lib/wrapped/share/share";
@@ -48,11 +49,14 @@ export interface WrappedOptions {
 
 export const WRAPPED_USAGE = "wrapped [--year <yyyy>] [--lang zh|en|ja] [--png [dir]] [--export <file>] [--import <file>] [--host <name>] [--multi] [--serve] [--no-open] [--json]";
 
+/** The story and terminal speak Chinese or English; Japanese cards come with English around them. */
+const storyLang = (lang: ShareLang): Lang => (lang === "ja" ? "en" : lang);
+
 const TEMPLATES: TemplateId[] = ["tokens", "conductor", "solo", "engineer", "growth", "efficiency", "fun", "cluster", "starter"];
 
-export function parseWrappedArgs(args: string[], now = new Date(), lang: Lang = detectLang()): WrappedOptions {
+export function parseWrappedArgs(args: string[], now = new Date(), lang: ShareLang = detectLang()): WrappedOptions {
   const options: WrappedOptions = {
-    year: now.getFullYear(), open: true, json: false, scan: [], lang, shareLang: lang, all: false, theme: "classic", ratio: "4:5",
+    year: now.getFullYear(), open: true, json: false, scan: [], lang: storyLang(lang), shareLang: lang, all: false, theme: "classic", ratio: "4:5",
     nick: "", qr: true, showProjects: false, showPhrase: false, imports: [], hosts: [], multi: false, serve: false, serveMinutes: 30,
   };
   let isPrivate = false;
@@ -81,8 +85,7 @@ export function parseWrappedArgs(args: string[], now = new Date(), lang: Lang = 
     else if (arg === "--lang") {
       const picked = oneOf(["zh", "en", "ja"] as const);
       options.shareLang = picked;
-      // The story and terminal speak Chinese or English; Japanese cards come with English around them.
-      options.lang = picked === "ja" ? "en" : picked;
+      options.lang = storyLang(picked);
     } else if (arg === "--png") {
       const next = args[i + 1];
       options.png = next && !next.startsWith("-") ? resolve(args[++i]!) : "";

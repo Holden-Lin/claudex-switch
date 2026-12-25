@@ -52,11 +52,14 @@ const probe = spawnSync("sh", ["-c", 'printf "%s\\n%s" "$CLAUDEX_TEST_HOME" "$(c
 const [childHome, childSecurity] = (probe.stdout ?? "").split("\n");
 if (childHome !== testHome || childSecurity !== join(import.meta.dir, "fixtures", "keychain-shim", "security")) {
   rmSync(testHome, { recursive: true, force: true });
-  throw new Error(
+  // Exit, not throw: Bun 1.3.5 reports a throwing preload and then runs the tests
+  // anyway, against the real HOME, Keychain and browser.
+  console.error(
     `tests/preload.ts: this Bun (${Bun.version}) does not pass process.env changes to child processes ` +
     "started without an explicit env, so the test HOME and the Keychain shim would not reach them. " +
     "Run the suite with the Bun pinned in .github/workflows/ci.yml.",
   );
+  process.exit(1);
 }
 
 mock.module("os", () => ({

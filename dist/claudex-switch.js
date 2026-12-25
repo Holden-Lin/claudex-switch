@@ -6920,7 +6920,7 @@ var init_analyze = __esm(() => {
 });
 
 // src/lib/wrapped/devices.ts
-import { execFileSync } from "child_process";
+import { execFileSync as execFileSync2 } from "child_process";
 import { createHash as createHash10 } from "crypto";
 import { readFile as readFile22, writeFile as writeFile14 } from "fs/promises";
 import { homedir as homedir6, hostname } from "os";
@@ -6928,13 +6928,13 @@ import { gunzipSync as gunzipSync3, gzipSync as gzipSync2 } from "zlib";
 function machineKind() {
   if (process.platform === "darwin") {
     try {
-      const out = execFileSync("system_profiler", ["SPHardwareDataType", "-json"], { encoding: "utf-8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] });
+      const out = execFileSync2("system_profiler", ["SPHardwareDataType", "-json"], { encoding: "utf-8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] });
       const name = JSON.parse(out)?.SPHardwareDataType?.[0]?.machine_name;
       if (typeof name === "string" && /^[A-Za-z0-9 ]{2,40}$/.test(name) && !/^(unknown|unknown model|n\/a)$/i.test(name))
         return name;
     } catch {}
     try {
-      const model = execFileSync("sysctl", ["-n", "hw.model"], { encoding: "utf-8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      const model = execFileSync2("sysctl", ["-n", "hw.model"], { encoding: "utf-8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim();
       for (const kind of ["MacBook Pro", "MacBook Air", "MacBook", "Mac mini", "Mac Studio", "Mac Pro", "iMac"]) {
         if (model.startsWith(kind.replace(/ /g, "")))
           return kind;
@@ -24290,7 +24290,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.48.1",
+  version: "1.48.2",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -27034,10 +27034,6 @@ var TOOL_NAMES = {
 };
 var MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 var MONTHS_EN_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-function detectLang(env = process.env) {
-  const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || "";
-  return /^zh/i.test(locale) ? "zh" : "en";
-}
 function fmtNum(n, lang) {
   const fixed = (v) => v >= 100 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, "");
   if (lang === "zh") {
@@ -31369,6 +31365,35 @@ function renderTerminal(report, lang) {
   return lines;
 }
 
+// src/lib/wrapped/locale.ts
+import { execFileSync } from "child_process";
+function macLanguages() {
+  if (process.platform !== "darwin")
+    return [];
+  try {
+    const out = execFileSync("defaults", ["read", "-g", "AppleLanguages"], { encoding: "utf-8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
+    return out.match(/[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*/g) ?? [];
+  } catch {
+    return [];
+  }
+}
+function detectLang(env = process.env, systemLanguages = macLanguages) {
+  const real = (locale) => locale && !/^(C|POSIX)(\.|$)/i.test(locale) ? locale : "";
+  const supported = (locale) => /^(zh|ja|en)(?![a-z])/i.exec(locale)?.[1]?.toLowerCase();
+  const chosen = real(env.LC_ALL) || real(env.LC_MESSAGES);
+  if (chosen)
+    return supported(chosen) ?? "en";
+  const lang = real(env.LANG);
+  if (lang && supported(lang) !== "en")
+    return supported(lang) ?? "en";
+  for (const l of systemLanguages()) {
+    const found = supported(l);
+    if (found)
+      return found;
+  }
+  return supported(lang || Intl.DateTimeFormat().resolvedOptions().locale) ?? "en";
+}
+
 // src/commands/wrapped.ts
 init_devices();
 init_remote();
@@ -31482,6 +31507,7 @@ async function renderPngs(jobs, renderer) {
 
 // src/commands/wrapped.ts
 var WRAPPED_USAGE = "wrapped [--year <yyyy>] [--lang zh|en|ja] [--png [dir]] [--export <file>] [--import <file>] [--host <name>] [--multi] [--serve] [--no-open] [--json]";
+var storyLang = (lang) => lang === "ja" ? "en" : lang;
 var TEMPLATES = ["tokens", "conductor", "solo", "engineer", "growth", "efficiency", "fun", "cluster", "starter"];
 function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
   const options = {
@@ -31489,7 +31515,7 @@ function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
     open: true,
     json: false,
     scan: [],
-    lang,
+    lang: storyLang(lang),
     shareLang: lang,
     all: false,
     theme: "classic",
@@ -31536,7 +31562,7 @@ function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
     else if (arg === "--lang") {
       const picked = oneOf(["zh", "en", "ja"]);
       options.shareLang = picked;
-      options.lang = picked === "ja" ? "en" : picked;
+      options.lang = storyLang(picked);
     } else if (arg === "--png") {
       const next = args[i + 1];
       options.png = next && !next.startsWith("-") ? resolve4(args[++i]) : "";

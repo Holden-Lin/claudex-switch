@@ -9,6 +9,7 @@ import { analyzeWrapped, localDay, modelName, type WrappedReport } from "../src/
 import { collectWrappedData } from "../src/lib/wrapped/collect";
 import { renderCardSvg, renderHtml, renderTerminal, wrapText } from "../src/lib/wrapped/cards";
 import { buildStory, coverageNotes, fmtNum, personaText, promoOf, shareText } from "../src/lib/wrapped/story";
+import { detectLang } from "../src/lib/wrapped/locale";
 import { REPO_TEXT, REPO_URL, WRAPPED_COMMAND } from "../src/lib/wrapped/brand";
 import { autonomyOf, burstOf, languageOf, phraseOf } from "../src/lib/wrapped/insights";
 import { nodeSqliteNeedsFlag, queryRows } from "../src/providers/opencode/native";
@@ -439,12 +440,24 @@ describe("wrapped command", () => {
     process.exitCode = 0;
   });
 
+  test("follows the system language when the terminal's LANG is only a default", () => {
+    const chineseMac = () => ["zh-Hans-JP", "ja-JP"];
+    expect(detectLang({ LANG: "en_US.UTF-8" }, chineseMac)).toBe("zh");
+    expect(detectLang({ LC_ALL: "C.UTF-8" }, chineseMac)).toBe("zh");
+    expect(detectLang({ LANG: "en_US.UTF-8" }, () => ["fr-FR", "ja-JP"])).toBe("ja");
+    expect(detectLang({ LC_ALL: "en_US.UTF-8" }, chineseMac)).toBe("en");
+    expect(detectLang({ LANG: "zh_CN.UTF-8" }, () => ["en-US"])).toBe("zh");
+    expect(detectLang({ LANG: "fr_FR.UTF-8" }, () => [])).toBe("en");
+    expect(detectLang({ LANG: "en_US.UTF-8" }, () => [])).toBe("en");
+  });
+
   test("parses its options", () => {
     const now = new Date(2026, 11, 20);
     expect(parseWrappedArgs([], now, "zh")).toMatchObject({ year: 2026, open: true, json: false, scan: [], lang: "zh", shareLang: "zh", imports: [], hosts: [] });
     expect(parseWrappedArgs(["--year", "2025", "--no-open", "--json", "--scan", "/tmp/x", "--out", "/tmp/r.html", "--lang", "en"], now, "zh"))
       .toMatchObject({ year: 2025, open: false, json: true, scan: ["/tmp/x"], out: "/tmp/r.html", lang: "en", shareLang: "en" });
     expect(parseWrappedArgs(["--lang", "ja"], now, "zh")).toMatchObject({ lang: "en", shareLang: "ja" });
+    expect(parseWrappedArgs([], now, "ja")).toMatchObject({ lang: "en", shareLang: "ja" });
     expect(parseWrappedArgs(["--png"], now)).toMatchObject({ png: "" });
     expect(parseWrappedArgs(["--png", "/tmp/cards", "--no-open"], now)).toMatchObject({ png: "/tmp/cards", open: false });
     expect(parseWrappedArgs(["--show-projects", "--show-phrase", "--private"], now)).toMatchObject({ showProjects: false, showPhrase: false });
