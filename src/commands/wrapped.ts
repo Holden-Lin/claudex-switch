@@ -27,6 +27,8 @@ export interface WrappedOptions {
   lang: Lang;
   /** Language of share cards: also Japanese. */
   shareLang: ShareLang;
+  /** The language was given with --lang, not detected. */
+  langChosen: boolean;
   /** Write share cards as PNG files into this folder ("" = the default folder). */
   png?: string;
   all: boolean;
@@ -56,7 +58,7 @@ const TEMPLATES: TemplateId[] = ["tokens", "conductor", "solo", "engineer", "gro
 
 export function parseWrappedArgs(args: string[], now = new Date(), lang: ShareLang = detectLang()): WrappedOptions {
   const options: WrappedOptions = {
-    year: now.getFullYear(), open: true, json: false, scan: [], lang: storyLang(lang), shareLang: lang, all: false, theme: "classic", ratio: "4:5",
+    year: now.getFullYear(), open: true, json: false, scan: [], lang: storyLang(lang), shareLang: lang, langChosen: false, all: false, theme: "classic", ratio: "4:5",
     nick: "", qr: true, showProjects: false, showPhrase: false, imports: [], hosts: [], multi: false, serve: false, serveMinutes: 30,
   };
   let isPrivate = false;
@@ -86,6 +88,7 @@ export function parseWrappedArgs(args: string[], now = new Date(), lang: ShareLa
       const picked = oneOf(["zh", "en", "ja"] as const);
       options.shareLang = picked;
       options.lang = storyLang(picked);
+      options.langChosen = true;
     } else if (arg === "--png") {
       const next = args[i + 1];
       options.png = next && !next.startsWith("-") ? resolve(args[++i]!) : "";
@@ -141,6 +144,12 @@ export async function findRepos(root: string, depth = 3): Promise<string[]> {
 /** How the report was started: from the npm package, or by an installed claudex-switch. */
 export type WrappedEntry = "npx" | "installed";
 
+/** Detection can guess wrong: tell a Chinese reader who got English how to switch. */
+export function chineseHint(options: WrappedOptions, entry: WrappedEntry): string | null {
+  if (options.langChosen || options.shareLang !== "en" || options.json || options.exportTo) return null;
+  return `中文版：${entry === "npx" ? WRAPPED_COMMAND : "claudex-switch wrapped"} --lang zh`;
+}
+
 const say = (line = "") => process.stderr.write(`${line}\n`);
 
 export async function wrapped(args: string[] = [], entry: WrappedEntry = "installed"): Promise<void> {
@@ -156,6 +165,7 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
   }
 
   const zh = options.lang === "zh";
+  const switchHint = chineseHint(options, entry);
   // Banner and progress go to stderr, so `--json` and `--export -` output stays clean.
   process.stderr.write([
     "",
@@ -163,6 +173,7 @@ export async function wrapped(args: string[] = [], entry: WrappedEntry = "instal
     "",
     chalk.dim(zh ? "  你的 AI 编程年度报告，在本机由你的编程记录生成。" : "  Your AI coding year in review."),
     chalk.dim(zh ? "  不上传任何数据。" : "  Generated locally from your coding history."),
+    ...(switchHint ? [chalk.dim(`  ${switchHint}`)] : []),
     "",
     "",
   ].join("\n"));

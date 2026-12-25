@@ -95,23 +95,24 @@ export function studioMarkup(lang: UiLang): string {
 }
 
 /**
- * The panel's script. Expects `copy(text)`, `toast(text)` and `download(blob, name)`
- * from the page around it.
+ * The panel's script. Defines `__wrappedStudioFor(root, lang, ui)`, which runs
+ * the panel inside `root`; `ui` is `copy(text)`, `toast(text)` and
+ * `download(blob, name)` from the page around it.
  */
-export function studioScript(source: ShareSource, lang: UiLang): string {
-  const t = T[lang];
+export function studioScript(source: ShareSource): string {
   const defaults = Object.fromEntries(source.templates.map((tpl) => [tpl.id, templateStats(source, tpl.id)]));
   const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
   return `${KIT_SCRIPT}
 (() => {
   const K = WrappedKit(qrcode);
-  const { copy, toast, download } = window.__wrappedUi;
   const SRC = ${json(source)};
   const DEFAULTS = ${json(defaults)};
   const REC = ${json(recommended(source))};
-  const T = ${json(t)};
-  const $ = (id) => document.getElementById(id);
-  const state = { template: REC[0], stats: DEFAULTS[REC[0]].slice(), lang: ${json(lang)}, theme: "classic", ratio: "4:5", nick: "", title: "", projects: false, phrase: false, qr: true };
+  const TEXT = ${json(T)};
+  window.__wrappedStudioFor = (root, lang, { copy, toast, download }) => {
+  const T = TEXT[lang];
+  const $ = (id) => root.querySelector("#" + id);
+  const state = { template: REC[0], stats: DEFAULTS[REC[0]].slice(), lang, theme: "classic", ratio: "4:5", nick: "", title: "", projects: false, phrase: false, qr: true };
   const data = () => K.sanitize({
     v: 1, year: SRC.year, lang: state.lang, template: state.template, theme: state.theme, ratio: state.ratio,
     nick: state.nick, title: state.title, qr: state.qr,
@@ -206,6 +207,17 @@ export function studioScript(source: ShareSource, lang: UiLang): string {
   };
   $("phoneClose").onclick = () => $("phoneDialog").close();
   update();
-  window.__wrappedStudio = { data, save, render: () => K.render(data()), state, update, kit: K };
+  // Take over the edits made in the page's other language.
+  const restore = (from, cardLang) => {
+    Object.assign(state, from, { stats: from.stats.slice(), lang: cardLang });
+    $("stNick").value = state.nick;
+    $("stTitle").value = state.title;
+    $("stProjects").checked = state.projects;
+    $("stPhrase").checked = state.phrase;
+    $("stQr").checked = state.qr;
+    update();
+  };
+  return { data, save, render: () => K.render(data()), state, update, restore, kit: K };
+  };
 })();`;
 }

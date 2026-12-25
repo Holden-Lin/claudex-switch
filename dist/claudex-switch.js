@@ -7227,7 +7227,7 @@ var init_devices = __esm(() => {
 import { execFile as execFile5, spawn as spawn12 } from "child_process";
 import { existsSync as existsSync2 } from "fs";
 import { readFile as readFile23 } from "fs/promises";
-import { join as join34 } from "path";
+import { join as join35 } from "path";
 import { promisify as promisify4 } from "util";
 function remoteScript(run) {
   return [
@@ -7243,7 +7243,7 @@ async function remotePlan(year, version, script = process.argv[1]) {
   if (script && /(^|[\\/])cli\.js$/.test(script) && existsSync2(script)) {
     return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile23(script) };
   }
-  const bundled = script ? join34(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
+  const bundled = script ? join35(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
   if (bundled && existsSync2(bundled))
     return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile23(bundled) };
   if (!/^\d+\.\d+\.\d+$/.test(version))
@@ -7313,7 +7313,7 @@ async function discoverHosts(home) {
       continue;
     found.push({ host, source: "tailscale", os, online: peer.Online === true });
   }
-  const config = await readFile23(join34(home, ".ssh", "config"), "utf-8").catch(() => "");
+  const config = await readFile23(join35(home, ".ssh", "config"), "utf-8").catch(() => "");
   for (const line of config.split(`
 `)) {
     const m = /^\s*Host\s+(.+)$/i.exec(line);
@@ -16496,7 +16496,7 @@ async function aliasSection(entry) {
 // src/index.ts
 init_esm9();
 import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
-import { basename as basename10, dirname as dirname14, join as join37, resolve as resolve5 } from "path";
+import { basename as basename10, dirname as dirname14, join as join38, resolve as resolve5 } from "path";
 
 // src/alias/store.ts
 init_paths();
@@ -24290,7 +24290,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.48.4",
+  version: "1.48.5",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -27007,7 +27007,7 @@ function fail(message) {
 init_source();
 import { mkdir as mkdir26, readdir as readdir16, writeFile as writeFile16 } from "fs/promises";
 import { homedir as homedir7, tmpdir as tmpdir6 } from "os";
-import { join as join36, resolve as resolve4 } from "path";
+import { join as join37, resolve as resolve4 } from "path";
 import { pathToFileURL as pathToFileURL3 } from "url";
 init_collect();
 init_analyze();
@@ -30654,20 +30654,20 @@ function studioMarkup(lang) {
 </div>
 <dialog id="phoneDialog"><div class="qrbox"><h3 style="margin:0">${t.phoneTitle}</h3><div id="phoneQr"></div><p id="phoneBody" style="margin:0">${t.phoneBody}</p><p style="margin:0;color:#fbbf24">${t.phoneWarn}</p><div class="actions"><button id="phoneCopy">${t.copyLink}</button><button id="phoneClose">${t.close}</button></div></div></dialog>`;
 }
-function studioScript(source, lang) {
-  const t = T[lang];
+function studioScript(source) {
   const defaults = Object.fromEntries(source.templates.map((tpl) => [tpl.id, templateStats(source, tpl.id)]));
   const json = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
   return `${KIT_SCRIPT}
 (() => {
   const K = WrappedKit(qrcode);
-  const { copy, toast, download } = window.__wrappedUi;
   const SRC = ${json(source)};
   const DEFAULTS = ${json(defaults)};
   const REC = ${json(recommended(source))};
-  const T = ${json(t)};
-  const $ = (id) => document.getElementById(id);
-  const state = { template: REC[0], stats: DEFAULTS[REC[0]].slice(), lang: ${json(lang)}, theme: "classic", ratio: "4:5", nick: "", title: "", projects: false, phrase: false, qr: true };
+  const TEXT = ${json(T)};
+  window.__wrappedStudioFor = (root, lang, { copy, toast, download }) => {
+  const T = TEXT[lang];
+  const $ = (id) => root.querySelector("#" + id);
+  const state = { template: REC[0], stats: DEFAULTS[REC[0]].slice(), lang, theme: "classic", ratio: "4:5", nick: "", title: "", projects: false, phrase: false, qr: true };
   const data = () => K.sanitize({
     v: 1, year: SRC.year, lang: state.lang, template: state.template, theme: state.theme, ratio: state.ratio,
     nick: state.nick, title: state.title, qr: state.qr,
@@ -30762,7 +30762,18 @@ function studioScript(source, lang) {
   };
   $("phoneClose").onclick = () => $("phoneDialog").close();
   update();
-  window.__wrappedStudio = { data, save, render: () => K.render(data()), state, update, kit: K };
+  // Take over the edits made in the page's other language.
+  const restore = (from, cardLang) => {
+    Object.assign(state, from, { stats: from.stats.slice(), lang: cardLang });
+    $("stNick").value = state.nick;
+    $("stTitle").value = state.title;
+    $("stProjects").checked = state.projects;
+    $("stPhrase").checked = state.phrase;
+    $("stQr").checked = state.qr;
+    update();
+  };
+  return { data, save, render: () => K.render(data()), state, update, restore, kit: K };
+  };
 })();`;
 }
 
@@ -31056,7 +31067,7 @@ function listDemo(zh) {
   return rows.map(([line, cls]) => `<span class="${cls}">${esc(line)}</span>`).join(`
 `);
 }
-function renderHtml(report, lang) {
+function renderBody(report, lang) {
   const cards = buildStory(report, lang);
   const zh = lang === "zh";
   const figures = cards.map((card, index) => `<figure class="card${index === 0 ? " active" : ""}" data-id="${card.id}">${renderCardSvg(card, index, cards.length, lang, report.year)}</figure>`).join(`
@@ -31115,9 +31126,65 @@ function renderHtml(report, lang) {
     saveCard: "Save card",
     editCard: "Change template or figures"
   };
+  const body = `<div class="stage">
+  <div class="progress">${[...cards, t.cardTitle, t.endKicker].map((card, index) => {
+    const label = esc(`${index + 1} · ${typeof card === "string" ? card : card.headlineAnon ?? card.headline}`);
+    return `<button type="button"${index === 0 ? ` class="done" aria-current="true"` : ""} title="${label}" aria-label="${label}"></button>`;
+  }).join("")}</div>
+  <div class="deck" id="deck">
+${figures}
+  <section class="card sharecard" data-id="share">
+    <div class="kicker">${esc(t.cardKicker)}</div>
+    <h2>${esc(t.cardTitle)}</h2>
+    <div class="own" id="shareSlide"></div>
+    <div class="links"><button id="saveShare" class="primary">${esc(t.saveCard)}</button><button id="openStudioShare">${esc(t.editCard)}</button></div>
+  </section>
+  <section class="card end" data-id="end">
+    <div class="kicker">${esc(t.endKicker)}</div>
+    <h2>${esc(promo.title)}</h2>
+    ${promo.lines.map((line) => `<p>${esc(line)}</p>`).join(`
+    `)}
+    <pre>${listDemo(zh)}</pre>
+    <div class="demo">${esc(t.demo)}</div>
+    <div class="links">
+      <a class="primary" href="${REPO_URL}" target="_blank" rel="noopener">${esc(t.learn)}</a>
+      <a href="${installUrl(lang)}" target="_blank" rel="noopener">${esc(t.install)}</a>
+      <a href="${REPO_URL}" target="_blank" rel="noopener">★ ${esc(t.star)}</a>
+    </div>
+    <div class="share">
+      <h3>${esc(t.shareTitle)}</h3>
+      <div class="cmdline"><code>${esc(WRAPPED_COMMAND)}</code><button id="copyCmd">${esc(t.copyCmd)}</button></div>
+      <div class="small">${esc(t.cmdHint)} · ${esc(t.local)}</div>
+      <div class="links"><button id="openStudioEnd" class="primary">${esc(t.studio)}</button><button id="copyShareEnd">${esc(t.copyShare)}</button><button id="saveAllEnd">${esc(t.saveAll)}</button></div>
+    </div>
+  </section>
+  </div>
+  <div class="controls">
+    <button id="prev">${t.prev}</button>
+    <button id="next">${t.next}</button>
+  </div>
+  <div class="controls">
+    <button id="openStudio" class="primary">${t.studio}</button>
+    <button id="save">${t.save}</button>
+    <button id="saveAll">${t.saveAll}</button>
+    <button id="copyShare">${t.copyShare}</button>
+    <label class="toggle"><input type="checkbox" id="anon">${t.anon}</label>
+  </div>
+  <div class="hint">${esc(t.hint)}</div>
+  ${notes.length ? `<div class="notes">${notes.map(esc).join(" ")}</div>` : ""}
+</div>
+<div class="toast" id="toast"></div>
+${studioMarkup(lang)}
+<dialog id="manual"><p>${esc(t.copyFailed)}</p><textarea id="manualText" readonly></textarea><p><button id="closeManual">${esc(t.close)}</button></p></dialog>`;
+  return { body, strings: { share, copied: t.copied } };
+}
+function renderHtml(report, lang) {
+  const other = lang === "zh" ? "en" : "zh";
+  const pages = { [lang]: renderBody(report, lang), [other]: renderBody(report, other) };
+  const json = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
   const stem = fileStem(report.year);
   return `<!DOCTYPE html>
-<html lang="${zh ? "zh-CN" : "en"}">
+<html lang="${lang === "zh" ? "zh-CN" : "en"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -31125,6 +31192,10 @@ function renderHtml(report, lang) {
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #05060a; color: #fff; font: 15px/1.45 ${FONT}; overflow: hidden; }
+.page { display: contents; }
+.langs { position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 10; display: flex; padding: 2px; border-radius: 999px; background: rgba(255,255,255,.1); }
+.langs button { padding: 4px 12px; font-size: 13px; background: none; border: 0; color: rgba(255,255,255,.7); }
+.langs button[aria-pressed=true] { background: #fff; color: #05060a; font-weight: 700; }
 .stage { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 14px; }
 .progress { display: flex; width: min(92vw, calc((100vh - 280px) * 0.8)); }
 /* The bar is thin; the button around it is tall enough to hit. */
@@ -31180,68 +31251,29 @@ label.toggle input { margin-right: 6px; vertical-align: -1px; }
 .toast.show { opacity: 1; }
 dialog { background: #11131c; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 14px; width: min(92vw, 520px); }
 ${STUDIO_CSS}
+/* Narrow windows: the page starts below the language switch. */
+@media (max-width: 900px) { .stage { padding-top: 48px; } }
 dialog textarea { width: 100%; height: 220px; background: #05060a; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 10px; font: 13px/1.5 ${FONT}; }
 </style>
 </head>
 <body>
-<div class="stage">
-  <div class="progress">${[...cards, t.cardTitle, t.endKicker].map((card, index) => {
-    const label = esc(`${index + 1} · ${typeof card === "string" ? card : card.headlineAnon ?? card.headline}`);
-    return `<button type="button"${index === 0 ? ` class="done" aria-current="true"` : ""} title="${label}" aria-label="${label}"></button>`;
-  }).join("")}</div>
-  <div class="deck" id="deck">
-${figures}
-  <section class="card sharecard" data-id="share">
-    <div class="kicker">${esc(t.cardKicker)}</div>
-    <h2>${esc(t.cardTitle)}</h2>
-    <div class="own" id="shareSlide"></div>
-    <div class="links"><button id="saveShare" class="primary">${esc(t.saveCard)}</button><button id="openStudioShare">${esc(t.editCard)}</button></div>
-  </section>
-  <section class="card end" data-id="end">
-    <div class="kicker">${esc(t.endKicker)}</div>
-    <h2>${esc(promo.title)}</h2>
-    ${promo.lines.map((line) => `<p>${esc(line)}</p>`).join(`
-    `)}
-    <pre>${listDemo(zh)}</pre>
-    <div class="demo">${esc(t.demo)}</div>
-    <div class="links">
-      <a class="primary" href="${REPO_URL}" target="_blank" rel="noopener">${esc(t.learn)}</a>
-      <a href="${installUrl(lang)}" target="_blank" rel="noopener">${esc(t.install)}</a>
-      <a href="${REPO_URL}" target="_blank" rel="noopener">★ ${esc(t.star)}</a>
-    </div>
-    <div class="share">
-      <h3>${esc(t.shareTitle)}</h3>
-      <div class="cmdline"><code>${esc(WRAPPED_COMMAND)}</code><button id="copyCmd">${esc(t.copyCmd)}</button></div>
-      <div class="small">${esc(t.cmdHint)} · ${esc(t.local)}</div>
-      <div class="links"><button id="openStudioEnd" class="primary">${esc(t.studio)}</button><button id="copyShareEnd">${esc(t.copyShare)}</button><button id="saveAllEnd">${esc(t.saveAll)}</button></div>
-    </div>
-  </section>
-  </div>
-  <div class="controls">
-    <button id="prev">${t.prev}</button>
-    <button id="next">${t.next}</button>
-  </div>
-  <div class="controls">
-    <button id="openStudio" class="primary">${t.studio}</button>
-    <button id="save">${t.save}</button>
-    <button id="saveAll">${t.saveAll}</button>
-    <button id="copyShare">${t.copyShare}</button>
-    <label class="toggle"><input type="checkbox" id="anon">${t.anon}</label>
-  </div>
-  <div class="hint">${esc(t.hint)}</div>
-  ${notes.length ? `<div class="notes">${notes.map(esc).join(" ")}</div>` : ""}
+<div class="langs" role="group" aria-label="语言 / Language">${["zh", "en"].map((l) => `<button type="button" data-lang="${l}" lang="${l === "zh" ? "zh-CN" : "en"}" aria-pressed="${l === lang}">${l === "zh" ? "中文" : "English"}</button>`).join("")}</div>
+<div class="page" data-page="${lang}">
+${pages[lang].body}
 </div>
-<div class="toast" id="toast"></div>
-${studioMarkup(lang)}
-<dialog id="manual"><p>${esc(t.copyFailed)}</p><textarea id="manualText" readonly></textarea><p><button id="closeManual">${esc(t.close)}</button></p></dialog>
+<template id="otherPage"><div class="page" data-page="${other}">
+${pages[other].body}
+</div></template>
 <script>
-(() => {
-  const slides = [...document.querySelectorAll(".card")];
+// Runs once per language, on that language's own part of the page.
+window.__wrappedDeck = (root, strings) => {
+  const $ = (id) => root.querySelector("#" + id);
+  const slides = [...root.querySelectorAll(".card")];
   const cards = slides.filter((slide) => slide.tagName === "FIGURE");
-  const bars = [...document.querySelectorAll(".progress button")];
-  const shareText = ${JSON.stringify(share).replace(/</g, "\\u003c")};
+  const bars = [...root.querySelectorAll(".progress button")];
   const command = ${JSON.stringify(WRAPPED_COMMAND)};
   let current = 0;
+  let studio = null;
   const show = (index) => {
     current = Math.max(0, Math.min(slides.length - 1, index));
     slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
@@ -31250,11 +31282,11 @@ ${studioMarkup(lang)}
       if (i === current) bar.setAttribute("aria-current", "true"); else bar.removeAttribute("aria-current");
     });
     // The last page shows no figures, so it needs neither the notes on them nor the paging hint.
-    document.querySelector(".stage").classList.toggle("at-end", slides[current].dataset.id === "end");
+    root.querySelector(".stage").classList.toggle("at-end", slides[current].dataset.id === "end");
     const onCard = current < cards.length;
-    document.getElementById("save").disabled = !onCard && slides[current].dataset.id !== "share";
+    $("save").disabled = !onCard && slides[current].dataset.id !== "share";
   };
-  document.getElementById("deck").addEventListener("click", (e) => {
+  $("deck").addEventListener("click", (e) => {
     if (e.target.closest("a, button, code, pre, textarea")) return;
     const rect = e.currentTarget.getBoundingClientRect();
     show(current + (e.clientX - rect.left < rect.width * 0.35 ? -1 : 1));
@@ -31263,35 +31295,38 @@ ${studioMarkup(lang)}
   const go = (button, target) => {
     button.onclick = (e) => { if (e.detail) button.blur(); show(target()); };
   };
-  go(document.getElementById("prev"), () => current - 1);
-  go(document.getElementById("next"), () => current + 1);
+  go($("prev"), () => current - 1);
+  go($("next"), () => current + 1);
   bars.forEach((bar, i) => go(bar, () => i));
   document.addEventListener("keydown", (e) => {
-    if (document.getElementById("manual").open || document.getElementById("studio").classList.contains("open")) return;
+    if (!root.isConnected) return;
+    if ($("manual").open || $("studio").classList.contains("open")) return;
     if (e.target.closest && e.target.closest("input, textarea")) return;
     if (e.key === "ArrowRight" || (e.key === " " && !e.target.closest("button"))) show(current + 1);
     if (e.key === "ArrowLeft") show(current - 1);
   });
   let touchX = null;
-  document.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; });
+  document.addEventListener("touchstart", (e) => { touchX = root.isConnected ? e.touches[0].clientX : null; });
   document.addEventListener("touchend", (e) => {
-    if (touchX === null || document.getElementById("studio").classList.contains("open")) return;
+    if (touchX === null || $("studio").classList.contains("open")) return;
     const dx = e.changedTouches[0].clientX - touchX;
     if (Math.abs(dx) > 40) show(current + (dx < 0 ? 1 : -1));
     touchX = null;
   });
-  document.getElementById("anon").addEventListener("change", (e) => {
-    for (const node of document.querySelectorAll("[data-anon]")) {
+  const setAnon = (hidden) => {
+    $("anon").checked = hidden;
+    for (const node of root.querySelectorAll("[data-anon]")) {
       if (!node.dataset.real) node.dataset.real = node.textContent;
-      node.textContent = e.target.checked ? node.dataset.anon : node.dataset.real;
+      node.textContent = hidden ? node.dataset.anon : node.dataset.real;
     }
-    for (const g of document.querySelectorAll("[data-headline]")) {
-      const show = (g.dataset.headline === "anon") === e.target.checked;
+    for (const g of root.querySelectorAll("[data-headline]")) {
+      const show = (g.dataset.headline === "anon") === hidden;
       if (show) g.removeAttribute("display"); else g.setAttribute("display", "none");
     }
-  });
+  };
+  $("anon").addEventListener("change", (e) => setAnon(e.target.checked));
   const toast = (message) => {
-    const el = document.getElementById("toast");
+    const el = $("toast");
     el.textContent = message;
     el.classList.add("show");
     setTimeout(() => el.classList.remove("show"), 1800);
@@ -31299,7 +31334,7 @@ ${studioMarkup(lang)}
   const copy = async (text) => {
     try {
       await navigator.clipboard.writeText(text);
-      return toast(${JSON.stringify(t.copied)});
+      return toast(strings.copied);
     } catch {}
     const area = document.createElement("textarea");
     area.value = text;
@@ -31309,16 +31344,16 @@ ${studioMarkup(lang)}
     let ok = false;
     try { ok = document.execCommand("copy"); } catch {}
     area.remove();
-    if (ok) return toast(${JSON.stringify(t.copied)});
-    const dialog = document.getElementById("manual");
-    document.getElementById("manualText").value = text;
+    if (ok) return toast(strings.copied);
+    const dialog = $("manual");
+    $("manualText").value = text;
     dialog.showModal();
-    document.getElementById("manualText").select();
+    $("manualText").select();
   };
-  document.getElementById("closeManual").onclick = () => document.getElementById("manual").close();
-  document.getElementById("copyShare").onclick = () => copy(shareText);
-  document.getElementById("copyShareEnd").onclick = () => copy(shareText);
-  document.getElementById("copyCmd").onclick = () => copy(command);
+  $("closeManual").onclick = () => $("manual").close();
+  $("copyShare").onclick = () => copy(strings.share);
+  $("copyShareEnd").onclick = () => copy(strings.share);
+  $("copyCmd").onclick = () => copy(command);
   const png = (card) => new Promise((resolve, reject) => {
     const svg = card.querySelector("svg").cloneNode(true);
     const xml = new XMLSerializer().serializeToString(svg);
@@ -31332,7 +31367,6 @@ ${studioMarkup(lang)}
     img.onerror = reject;
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
   });
-  window.__wrappedPng = png;
   const download = (blob, name) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -31341,25 +31375,64 @@ ${studioMarkup(lang)}
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
-  const name = (i) => ${JSON.stringify(stem)} + "-" + String(i + 1).padStart(2, "0") + ".png";
-  document.getElementById("save").onclick = async () => {
+  const name = (i) => ${json(stem)} + "-" + String(i + 1).padStart(2, "0") + ".png";
+  $("save").onclick = async () => {
     if (current < cards.length) download(await png(cards[current]), name(current));
-    else await window.__wrappedStudio.save();
+    else await studio.save();
   };
   const saveAll = async () => {
     for (let i = 0; i < cards.length; i++) {
       download(await png(cards[i]), name(i));
       await new Promise((r) => setTimeout(r, 350));
     }
-    await window.__wrappedStudio.save();
+    await studio.save();
   };
-  document.getElementById("saveAll").onclick = saveAll;
-  document.getElementById("saveAllEnd").onclick = saveAll;
-  window.__wrappedUi = { copy, toast, download };
-})();
+  $("saveAll").onclick = saveAll;
+  $("saveAllEnd").onclick = saveAll;
+  return {
+    ui: { copy, toast, download },
+    connect: (s) => { studio = s; },
+    view: () => ({ slide: slides[current].dataset.id, hidden: $("anon").checked }),
+    restore: (view) => {
+      setAnon(view.hidden);
+      show(Math.max(0, slides.findIndex((slide) => slide.dataset.id === view.slide)));
+    },
+  };
+};
 </script>
 <script>
-${studioScript(buildShareSource(report), lang)}
+${studioScript(buildShareSource(report))}
+(() => {
+  const STRINGS = ${json({ zh: pages.zh.strings, en: pages.en.strings })};
+  const start = (root) => {
+    const lang = root.dataset.page;
+    const deck = window.__wrappedDeck(root, STRINGS[lang]);
+    const studio = window.__wrappedStudioFor(root, lang, deck.ui);
+    deck.connect(studio);
+    return { root, deck, studio };
+  };
+  const pages = {};
+  const first = document.querySelector(".page");
+  let lang = first.dataset.page;
+  pages[lang] = start(first);
+  window.__wrappedStudio = pages[lang].studio;
+  const buttons = [...document.querySelectorAll(".langs button")];
+  // Same slide, same hidden names, same card edits: only the language changes.
+  const switchTo = (next) => {
+    if (next === lang) return;
+    const from = pages[lang];
+    const root = pages[next]?.root ?? document.getElementById("otherPage").content.firstElementChild;
+    from.root.replaceWith(root);
+    pages[next] ??= start(root);
+    pages[next].deck.restore(from.deck.view());
+    pages[next].studio.restore(from.studio.state, next);
+    window.__wrappedStudio = pages[next].studio;
+    lang = next;
+    document.documentElement.lang = next === "zh" ? "zh-CN" : "en";
+    for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.lang === next));
+  };
+  for (const b of buttons) b.onclick = (e) => { if (e.detail) b.blur(); switchTo(b.dataset.lang); };
+})();
 </script>
 </body>
 </html>
@@ -31384,17 +31457,42 @@ function renderTerminal(report, lang) {
 
 // src/lib/wrapped/locale.ts
 import { execFileSync } from "child_process";
+import { join as join34 } from "path";
+var LANGUAGE_TAG = /[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*/g;
 function macLanguages() {
-  if (process.platform !== "darwin")
-    return [];
   try {
     const out = execFileSync("defaults", ["read", "-g", "AppleLanguages"], { encoding: "utf-8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
-    return out.match(/[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*/g) ?? [];
+    return out.match(LANGUAGE_TAG) ?? [];
   } catch {
     return [];
   }
 }
-function detectLang(env = process.env, systemLanguages = macLanguages) {
+function parseRegLanguages(out) {
+  const value = /REG_(?:MULTI_)?SZ[ \t]+(.+)/.exec(out)?.[1];
+  return value?.split("\\0").flatMap((v) => v.match(LANGUAGE_TAG) ?? []) ?? [];
+}
+function windowsLanguages() {
+  const reg = join34(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
+  for (const [key, name] of [
+    ["HKCU\\Control Panel\\Desktop", "PreferredUILanguages"],
+    ["HKCU\\Control Panel\\Desktop\\MuiCached", "MachinePreferredUILanguages"]
+  ]) {
+    try {
+      const found = parseRegLanguages(execFileSync(reg, ["query", key, "/v", name], { encoding: "utf-8", timeout: 2000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }));
+      if (found.length)
+        return found;
+    } catch {}
+  }
+  return [];
+}
+function systemLanguagesHere() {
+  if (process.platform === "darwin")
+    return macLanguages();
+  if (process.platform === "win32")
+    return windowsLanguages();
+  return [];
+}
+function detectLang(env = process.env, systemLanguages = systemLanguagesHere) {
   const real = (locale) => locale && !/^(C|POSIX)(\.|$)/i.test(locale) ? locale : "";
   const supported = (locale) => /^(zh|ja|en)(?![a-z])/i.exec(locale)?.[1]?.toLowerCase();
   const chosen = real(env.LC_ALL) || real(env.LC_MESSAGES);
@@ -31420,7 +31518,7 @@ import { spawn as spawn13 } from "child_process";
 import { existsSync as existsSync3 } from "fs";
 import { mkdtemp as mkdtemp3, readFile as readFile24, rm as rm16, writeFile as writeFile15 } from "fs/promises";
 import { tmpdir as tmpdir5 } from "os";
-import { delimiter, join as join35 } from "path";
+import { delimiter, join as join36 } from "path";
 import { pathToFileURL as pathToFileURL2 } from "url";
 function onPath(names, env) {
   const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
@@ -31428,7 +31526,7 @@ function onPath(names, env) {
   for (const name of names) {
     for (const dir of dirs) {
       for (const ext of exts) {
-        const candidate = join35(dir, name + ext);
+        const candidate = join36(dir, name + ext);
         if (existsSync3(candidate))
           return candidate;
       }
@@ -31438,14 +31536,14 @@ function onPath(names, env) {
 }
 function browserCandidates(env = process.env, platform = process.platform) {
   if (platform === "darwin") {
-    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join35(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
+    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join36(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
   }
   if (platform === "win32") {
     const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((r) => !!r);
     return roots.flatMap((root) => [
-      join35(root, "Google", "Chrome", "Application", "chrome.exe"),
-      join35(root, "Microsoft", "Edge", "Application", "msedge.exe"),
-      join35(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+      join36(root, "Google", "Chrome", "Application", "chrome.exe"),
+      join36(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+      join36(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
     ]);
   }
   return [];
@@ -31483,17 +31581,17 @@ function isPng(bytes, width, height) {
   return !!bytes && bytes.length > 24 && bytes.subarray(1, 4).toString() === "PNG" && bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height;
 }
 async function renderPngs(jobs, renderer) {
-  const work = await mkdtemp3(join35(tmpdir5(), "claudex-wrapped-png-"));
+  const work = await mkdtemp3(join36(tmpdir5(), "claudex-wrapped-png-"));
   try {
     const results = [];
     for (const [index, job] of jobs.entries()) {
       await rm16(job.out, { force: true });
-      const svgFile = join35(work, `card-${index}.svg`);
+      const svgFile = join36(work, `card-${index}.svg`);
       await writeFile15(svgFile, job.svg);
       if (renderer.kind === "rsvg") {
         await run3(renderer.path, ["-w", String(job.width), "-h", String(job.height), "-o", job.out, svgFile], 60000);
       } else {
-        const page = join35(work, `card-${index}.html`);
+        const page = join36(work, `card-${index}.html`);
         await writeFile15(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
         await run3(renderer.path, [
           ...process.platform === "darwin" ? ["--use-mock-keychain"] : [],
@@ -31508,7 +31606,7 @@ async function renderPngs(jobs, renderer) {
           "--disable-component-update",
           "--disable-sync",
           "--force-device-scale-factor=1",
-          `--user-data-dir=${join35(work, `profile-${index}`)}`,
+          `--user-data-dir=${join36(work, `profile-${index}`)}`,
           `--window-size=${job.width},${job.height}`,
           `--screenshot=${job.out}`,
           pathToFileURL2(page).href
@@ -31534,6 +31632,7 @@ function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
     scan: [],
     lang: storyLang(lang),
     shareLang: lang,
+    langChosen: false,
     all: false,
     theme: "classic",
     ratio: "4:5",
@@ -31580,6 +31679,7 @@ function parseWrappedArgs(args, now = new Date, lang = detectLang()) {
       const picked = oneOf(["zh", "en", "ja"]);
       options.shareLang = picked;
       options.lang = storyLang(picked);
+      options.langChosen = true;
     } else if (arg === "--png") {
       const next = args[i + 1];
       options.png = next && !next.startsWith("-") ? resolve4(args[++i]) : "";
@@ -31642,8 +31742,13 @@ async function findRepos(root, depth = 3) {
     return [root];
   if (depth === 0)
     return [];
-  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join36(root, e.name), depth - 1)));
+  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join37(root, e.name), depth - 1)));
   return nested.flat();
+}
+function chineseHint(options, entry) {
+  if (options.langChosen || options.shareLang !== "en" || options.json || options.exportTo)
+    return null;
+  return `中文版：${entry === "npx" ? WRAPPED_COMMAND : "claudex-switch wrapped"} --lang zh`;
 }
 var say = (line = "") => process.stderr.write(`${line}
 `);
@@ -31659,12 +31764,14 @@ async function wrapped(args = [], entry = "installed") {
     process.exit(1);
   }
   const zh = options.lang === "zh";
+  const switchHint = chineseHint(options, entry);
   process.stderr.write([
     "",
     `  ${source_default.bold(`${BRAND} · ${options.year} Wrapped`)}`,
     "",
     source_default.dim(zh ? "  你的 AI 编程年度报告，在本机由你的编程记录生成。" : "  Your AI coding year in review."),
     source_default.dim(zh ? "  不上传任何数据。" : "  Generated locally from your coding history."),
+    ...switchHint ? [source_default.dim(`  ${switchHint}`)] : [],
     "",
     ""
   ].join(`
@@ -31726,8 +31833,8 @@ async function wrapped(args = [], entry = "installed") {
 `);
     return;
   }
-  const pngDir = options.png === undefined ? null : options.png || join36(tmpdir6(), fileStem(options.year));
-  const out = options.out ?? join36(pngDir ?? tmpdir6(), `${fileStem(options.year)}.html`);
+  const pngDir = options.png === undefined ? null : options.png || join37(tmpdir6(), fileStem(options.year));
+  const out = options.out ?? join37(pngDir ?? tmpdir6(), `${fileStem(options.year)}.html`);
   const html = renderHtml(report, options.lang);
   if (pngDir)
     await mkdir26(pngDir, { recursive: true });
@@ -31803,7 +31910,7 @@ async function exportPngs(report, options, dir, reportFile) {
   }));
   const jobs = cards.map((card) => {
     const [width, height] = kit.size(card);
-    return { svg: kit.render(card), width, height, out: join36(dir, kit.fileName(card)) };
+    return { svg: kit.render(card), width, height, out: join37(dir, kit.fileName(card)) };
   });
   if (options.all) {
     const shown = options.showPhrase ? report : withoutPhrases(report);
@@ -31812,7 +31919,7 @@ async function exportPngs(report, options, dir, reportFile) {
       svg: renderCardSvg(card, index, story.length, options.lang, report.year, { anon: !options.showProjects }),
       width: 1080,
       height: 1350,
-      out: join36(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
+      out: join37(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
     }));
   }
   const renderer = findRenderer();
@@ -31828,7 +31935,7 @@ async function exportPngs(report, options, dir, reportFile) {
     }
   }
   const text = kit.shareText(cards[0]);
-  await writeFile16(join36(dir, "share.txt"), `${text}
+  await writeFile16(join37(dir, "share.txt"), `${text}
 `);
   const summary = {
     year: report.year,
@@ -31840,7 +31947,7 @@ async function exportPngs(report, options, dir, reportFile) {
     renderer: renderer ? renderer.kind : null,
     containsProjectNames: options.showProjects
   };
-  await writeFile16(join36(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
+  await writeFile16(join37(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
 `);
   const stats = topStats(report, options.lang).map((s) => s.short).join(" · ");
   console.log(`  ${source_default.green("✓")} ${source_default.bold(zh ? `你的 ${report.year} 年度名片已生成！` : `Your ${report.year} Wrapped cards are ready!`)}`);
@@ -31853,9 +31960,9 @@ async function exportPngs(report, options, dir, reportFile) {
   for (const [i, card] of cards.entries())
     console.log(`    ${source_default.cyan(files[i])}  ${source_default.dim(kit.cardTitle(card))}`);
   if (options.all)
-    console.log(`    ${source_default.cyan(join36(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
-  console.log(`    ${source_default.cyan(join36(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
-  console.log(`    ${source_default.cyan(join36(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
+    console.log(`    ${source_default.cyan(join37(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
+  console.log(`    ${source_default.cyan(join37(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
+  console.log(`    ${source_default.cyan(join37(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
   if (!renderer || done.some((ok) => !ok)) {
     blank();
     console.log(source_default.yellow(zh ? "    没找到可用的 Chrome / Edge（或 rsvg-convert），部分卡片存成了 SVG。装一个浏览器后重新运行，或用浏览器打开 SVG 另存为图片。" : "    No Chrome / Edge (or rsvg-convert) found, so some cards were saved as SVG. Install a browser and run again, or open the SVG in a browser to save it as an image."));
@@ -31989,7 +32096,7 @@ function isRepoLocalEntrypoint(scriptPath) {
   }
   if (!root)
     return false;
-  const packageFile = join37(root, "package.json");
+  const packageFile = join38(root, "package.json");
   if (!existsSync4(packageFile))
     return false;
   try {

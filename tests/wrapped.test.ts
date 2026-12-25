@@ -3,13 +3,13 @@ import { Database } from "bun:sqlite";
 import { execFileSync } from "child_process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { dirname, join } from "path";
-import { findRepos, parseWrappedArgs, wrapped } from "../src/commands/wrapped";
+import { chineseHint, findRepos, parseWrappedArgs, wrapped } from "../src/commands/wrapped";
 import { dedupeCommits, repoNameFromUrl, scanCommittedLines } from "../src/lib/git-lines";
 import { analyzeWrapped, localDay, modelName, type WrappedReport } from "../src/lib/wrapped/analyze";
 import { collectWrappedData } from "../src/lib/wrapped/collect";
 import { renderCardSvg, renderHtml, renderTerminal, wrapText } from "../src/lib/wrapped/cards";
 import { buildStory, coverageNotes, fmtNum, personaText, promoOf, shareText } from "../src/lib/wrapped/story";
-import { detectLang } from "../src/lib/wrapped/locale";
+import { detectLang, parseRegLanguages } from "../src/lib/wrapped/locale";
 import { REPO_TEXT, REPO_URL, WRAPPED_COMMAND } from "../src/lib/wrapped/brand";
 import { autonomyOf, burstOf, languageOf, phraseOf } from "../src/lib/wrapped/insights";
 import { nodeSqliteNeedsFlag, queryRows } from "../src/providers/opencode/native";
@@ -449,6 +449,25 @@ describe("wrapped command", () => {
     expect(detectLang({ LANG: "zh_CN.UTF-8" }, () => ["en-US"])).toBe("zh");
     expect(detectLang({ LANG: "fr_FR.UTF-8" }, () => [])).toBe("en");
     expect(detectLang({ LANG: "en_US.UTF-8" }, () => [])).toBe("en");
+  });
+
+  test("reads the Windows display languages from reg query output", () => {
+    const out = (value: string) => `\r\nHKEY_CURRENT_USER\\Control Panel\\Desktop\r\n    PreferredUILanguages    REG_MULTI_SZ    ${value}\r\n\r\n`;
+    expect(parseRegLanguages(out("zh-CN\\0en-US"))).toEqual(["zh-CN", "en-US"]);
+    expect(parseRegLanguages(out("ja-JP"))).toEqual(["ja-JP"]);
+    expect(parseRegLanguages("")).toEqual([]);
+  });
+
+  test("names the Chinese version only when English was a guess", () => {
+    const now = new Date(2026, 11, 20);
+    const hint = (args: string[], lang: "zh" | "en" | "ja") => chineseHint(parseWrappedArgs(args, now, lang), "npx");
+    expect(hint([], "en")).toBe("中文版：npx @claudex-switch/wrapped --lang zh");
+    expect(chineseHint(parseWrappedArgs([], now, "en"), "installed")).toBe("中文版：claudex-switch wrapped --lang zh");
+    expect(hint(["--lang", "en"], "en")).toBeNull();
+    expect(hint([], "zh")).toBeNull();
+    expect(hint([], "ja")).toBeNull();
+    expect(hint(["--json"], "en")).toBeNull();
+    expect(hint(["--export", "-"], "en")).toBeNull();
   });
 
   test("parses its options", () => {

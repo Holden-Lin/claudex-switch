@@ -97,6 +97,14 @@ try {
   const html = readFileSync(out, "utf-8");
   check("report page written with the brand", html.includes("Claudex Switch") && html.includes("npx @claudex-switch/wrapped"), html.length);
 
+  // Git Bash sets LANG=en_US.UTF-8 whatever language Windows is in. Only on CI: this edits the registry.
+  if (process.platform === "win32" && process.env.GITHUB_ACTIONS) {
+    execFileSync("reg", ["add", "HKCU\\Control Panel\\Desktop", "/v", "PreferredUILanguages", "/t", "REG_MULTI_SZ", "/d", "zh-CN\\0en-US", "/f"]);
+    run(["--out", out], { ...env, LANG: "en_US.UTF-8", LC_ALL: "", LC_MESSAGES: "" });
+    const lang = /<html lang="([^"]+)"/.exec(readFileSync(out, "utf-8"))?.[1];
+    check("follows the Windows display language", lang === "zh-CN", lang);
+  }
+
   // The page's card kit runs as plain script.
   const block = html.split("<script>\n").find((b) => b.includes("function WrappedKit")) ?? "";
   const kit = new Function(`${block.slice(0, block.indexOf("\n(() => {"))}\nreturn WrappedKit(qrcode);`)();

@@ -166,6 +166,20 @@ describe("share source", () => {
     expect(kit.render(shareFor(nothing, "starter", { lang: "en" }))).toContain("<svg");
   });
 
+  test("the report page holds both languages, starting in the detected one", () => {
+    for (const [lang, other, htmlLang] of [["zh", "en", "zh-CN"], ["en", "zh", "en"]] as const) {
+      const html = renderHtml(heavyReport(), lang);
+      expect(html).toContain(`<html lang="${htmlLang}">`);
+      const [shown, waiting] = html.split('<template id="otherPage">') as [string, string];
+      expect(shown).toContain(`<div class="page" data-page="${lang}">`);
+      expect(waiting).toContain(`<div class="page" data-page="${other}">`);
+      expect(shown).toContain(`data-lang="${lang}" lang="${htmlLang}" aria-pressed="true"`);
+      // The switch carries the open slide over by its id, so both languages need the same slides.
+      const ids = (part: string) => [...part.matchAll(/class="card[^"]*" data-id="([^"]+)"/g)].map((m) => m[1]);
+      expect(ids(shown)).toEqual(ids(waiting));
+    }
+  });
+
   test("the report page carries the studio, with names escaped", () => {
     const html = renderHtml(heavyReport(), "zh");
     expect(html).toContain("制作我的年度名片");
