@@ -173,6 +173,9 @@ describe("share source", () => {
     // The share card is a card of the report, between the story and the closing page.
     const order = [...html.matchAll(/class="card[^"]*" data-id="([^"]+)"/g)].map((m) => m[1]);
     expect(order.slice(-3)).toEqual(["persona", "share", "end"]);
+    // The last page: the demo keeps its full height, and the grey notes below stay on the other pages.
+    expect(html).toContain(".end > * { flex: none; }");
+    expect(html).toContain(".at-end .hint, .at-end .notes { display: none; }");
     expect(html).not.toContain("<b>evil");
     expect(html).toContain("\\u003cb>evil");
   });

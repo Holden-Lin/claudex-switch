@@ -24290,7 +24290,7 @@ import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
   name: "claudex-switch",
-  version: "1.48.3",
+  version: "1.48.4",
   description: "Local CLI account switcher and quota viewer for Claude Code, Codex, and OpenCode Go",
   type: "module",
   bin: {
@@ -31148,6 +31148,13 @@ html, body { margin: 0; height: 100%; background: #05060a; color: #fff; font: 15
 .sharecard .own { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
 .sharecard .links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .end { background: linear-gradient(160deg, #0b1026, #1d1440 60%, #2a1650); padding: clamp(16px, 4.5%, 34px); overflow-y: auto; cursor: default; display: flex; flex-direction: column; gap: 12px; }
+/* Its parts keep their full height (the demo would otherwise be squeezed to one line)
+   and the page grows to fit them; it scrolls only when the window is too small. */
+.end > * { flex: none; }
+.at-end > * { flex: none; }
+.at-end .deck { flex: 0 1 auto; min-height: 0; width: min(92vw, 720px); aspect-ratio: auto; display: flex; flex-direction: column; }
+.at-end .end { position: relative; min-height: 0; }
+.at-end .hint, .at-end .notes { display: none; }
 .end .kicker { color: #c4b5fd; font-weight: 700; letter-spacing: .18em; font-size: 11px; text-transform: uppercase; }
 .end h2 { margin: 0; font-size: clamp(18px, 3.4vh, 26px); line-height: 1.25; }
 .end p { margin: 0; color: rgba(255,255,255,.82); }
@@ -31242,6 +31249,8 @@ ${studioMarkup(lang)}
       bar.classList.toggle("done", i <= current);
       if (i === current) bar.setAttribute("aria-current", "true"); else bar.removeAttribute("aria-current");
     });
+    // The last page shows no figures, so it needs neither the notes on them nor the paging hint.
+    document.querySelector(".stage").classList.toggle("at-end", slides[current].dataset.id === "end");
     const onCard = current < cards.length;
     document.getElementById("save").disabled = !onCard && slides[current].dataset.id !== "share";
   };
