@@ -75,7 +75,9 @@ Lines are counted on local and remote branches, once per change. A rebased or ch
 
 `--png` borrows a Chrome, Edge, Chromium or Brave you already have (or `rsvg-convert`) and never downloads one; without any, cards are saved as SVG.
 
-An export holds figures, times and project names: no prompts, conversations, code, paths or accounts. Merging counts each session, commit and prompt once even when several machines hold a copy. `--host` runs this same version on the other machine through your existing SSH (host keys checked, nothing installed there); that machine needs Node 18+.
+Keep exports private because they contain usage figures, times, device labels, project names, and paths within repositories. Merging counts each session, commit and prompt once even when several machines hold a copy. `--host` runs this same version on the other machine through your existing SSH (host keys checked, nothing installed there); that machine needs Node 18+.
+
+To merge devices without `npx`, give your agent the [Wrapped device sync skill](https://github.com/Holden-Lin/claudex-switch/blob/main/skills/wrapped-device-sync/SKILL.md) and tell it how you want to transfer the files.
 
 Needs Node 18+ and git. Reading the Codex, OpenCode and Antigravity databases uses `sqlite3` when present, otherwise the SQLite built into Node 22.5+.
 
