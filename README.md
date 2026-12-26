@@ -223,7 +223,7 @@ npx @claudex-switch/wrapped --png --template engineer --theme mono --ratio 9:16 
 ```
 借用本机已装的 Chrome / Edge 在后台渲染（不会下载浏览器）；都没有时存成 SVG。同目录的报告 HTML 含项目名，只给自己看，分享请发图片。
 
-**多台电脑合并**：在另一台电脑上导出，拷回来合并。导出文件只有数字、时间和项目名，没有对话、代码、路径和账号；同一份历史在多台机器上出现（同步过的 `~/.claude`、迁移过的 `~/.codex`、同一个仓库的多个克隆）只算一次。
+**多台电脑合并**：在另一台电脑上导出，拷回来合并。导出文件含用量、时间、设备标签、项目名和仓库内文件路径，适合私下传输。同一份历史出现在多台机器上时只算一次。
 ```bash
 npx @claudex-switch/wrapped --export macbook.wrapped     # 在 MacBook 上
 npx @claudex-switch/wrapped --import macbook.wrapped     # 在主力电脑上合并
@@ -231,6 +231,8 @@ npx @claudex-switch/wrapped --host dev-server            # 或经已有的免密
 npx @claudex-switch/wrapped --multi                      # 从 Tailscale 和 ~/.ssh/config 里勾选设备
 npx @claudex-switch/wrapped --serve                      # 通过 Tailscale 在手机上看私人报告（仅 tailnet 内、限时、不开 Funnel）
 ```
+
+**用自己的方式同步，跳过 `npx`**：把 [Wrapped 多端同步 skill](skills/wrapped-device-sync/SKILL.md) 发给能操作开发电脑的 Agent，并告诉它要合并哪些设备、哪一年，以及用什么方式传文件。也可以把 `wrapped-device-sync` 文件夹放进 Agent 的 skills 目录后按名称调用。示例：「用 `wrapped-device-sync` 把笔记本和主机的 2026 年数据合并，导出文件我用 AirDrop 传。」
 
 只读本机已有的数据，不上传任何内容，也不需要提前配置：
 - **代码**：git 历史里你本人（仓库 `user.email`）提交的源码行数。只算本地和远程分支（备份引用、stash 不算），rebase / cherry-pick 的副本只算一次；生成目录、单文件一次超过 2000 行、单次提交超过 1 万行的不计。默认统计 AI 工具用过或 Claude Code 打开过的仓库。

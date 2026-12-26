@@ -195,7 +195,7 @@ npx @claudex-switch/wrapped --png --template engineer --theme mono --ratio 9:16 
 ```
 Rendering borrows the Chrome or Edge you already have, headless (no browser download); without one, cards are saved as SVG. The HTML report beside them names your projects: keep it to yourself and share the images.
 
-**Several computers**: export on one, merge on another. An export holds figures, times and project names only: no conversations, code, paths or accounts. History that exists on several machines (a synced `~/.claude`, a moved `~/.codex`, clones of one repo) counts once.
+**Several computers**: export on one, merge on another. Keep exports private because they contain usage figures, times, device labels, project names, and paths within repositories. History that exists on several machines counts once.
 ```bash
 npx @claudex-switch/wrapped --export macbook.wrapped     # on the MacBook
 npx @claudex-switch/wrapped --import macbook.wrapped     # on your main machine
@@ -203,6 +203,8 @@ npx @claudex-switch/wrapped --host dev-server            # or read it over SSH y
 npx @claudex-switch/wrapped --multi                      # pick machines from Tailscale and ~/.ssh/config
 npx @claudex-switch/wrapped --serve                      # read your private report on your phone via Tailscale (tailnet only, time-limited, no Funnel)
 ```
+
+**Sync your way without `npx`**. Send the [Wrapped device sync skill](skills/wrapped-device-sync/SKILL.md) to an agent that can work on your computer, or copy the `wrapped-device-sync` folder into its skills directory. For example, “Use `wrapped-device-sync` to merge my laptop and desktop for 2026. I’ll transfer the export with AirDrop.”
 
 It only reads what is already on your machine, uploads nothing, and needs no setup:
 - **Code**: source lines you (the repo's `user.email`) committed. Local and remote branches only (backup refs and stashes do not count), a rebased or cherry-picked copy counts once, and generated paths, single files over 2,000 lines and commits over 10,000 lines are left out. By default it covers repos your AI tools worked in or Claude Code opened.
