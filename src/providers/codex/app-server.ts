@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from "child_process";
+import { writeFile } from "fs/promises";
+import { join } from "path";
 import { createInterface } from "readline";
 import type { CodexAuthFile } from "../../types";
 import {
@@ -9,6 +11,14 @@ import { decodeCodexPlan } from "./auth";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_CONCURRENT_SERVERS = 3;
+// A signed-in App Server takes 0.2-1.3 s to exit on SIGTERM (0.177.4); a
+// throw-away one has nothing to save, so it gets a short grace, then SIGKILL.
+const STOP_GRACE_MS = 100;
+const STOP_WAIT_MS = 2_000;
+// Codex 0.177 clones its curated plugin repo into $CODEX_HOME/.tmp at every
+// start. Set in config.toml, not by -c or --disable: a Codex that does not
+// know the feature ignores a config key but refuses the flag.
+const NO_PLUGIN_SYNC_CONFIG = "[features]\nplugins = false\n";
 
 /** First message of every App Server connection; its reply has id 0. */
 export const CODEX_APP_SERVER_INITIALIZE = {
@@ -58,8 +68,52 @@ type SpawnAppServer = (
   options: {
     stdio: ["pipe", "pipe", "pipe"];
     env: NodeJS.ProcessEnv;
+    detached: boolean;
   },
 ) => ChildProcess;
+
+/** True when the App Server's process group can be signalled as a whole. */
+export const APP_SERVER_OWN_GROUP = process.platform !== "win32";
+
+function signalAppServer(proc: ChildProcess, signal: NodeJS.Signals): void {
+  try {
+    // Spawned detached, the server leads its own process group: this also
+    // reaches anything it started (plugin sync, helpers).
+    if (APP_SERVER_OWN_GROUP && proc.pid) process.kill(-proc.pid, signal);
+    else proc.kill(signal);
+  } catch {
+    // Already gone.
+  }
+}
+
+function waitForExit(proc: ChildProcess, ms: number): Promise<boolean> {
+  if (proc.exitCode != null || proc.signalCode != null) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (exited: boolean): void => {
+      clearTimeout(timer);
+      proc.off("exit", onExit);
+      resolve(exited);
+    };
+    const onExit = (): void => done(true);
+    const timer = setTimeout(() => done(false), ms);
+    proc.once("exit", onExit);
+  });
+}
+
+/**
+ * Stop a throw-away App Server and everything it started; resolves once the
+ * server has exited (or STOP_WAIT_MS after SIGKILL). Its CODEX_HOME may be
+ * removed only after this: a server still shutting down recreates the home
+ * (`.tmp/plugins-clone-*`) after the rm and leaks it.
+ */
+export async function stopAppServer(proc: ChildProcess): Promise<void> {
+  if (proc.exitCode != null || proc.signalCode != null) return;
+  signalAppServer(proc, "SIGTERM");
+  const exited = await waitForExit(proc, STOP_GRACE_MS);
+  // Also after a clean exit: a child it left behind may still be writing.
+  signalAppServer(proc, "SIGKILL");
+  if (!exited) await waitForExit(proc, STOP_WAIT_MS);
+}
 
 let activeServers = 0;
 const serverWaiters: Array<() => void> = [];
@@ -87,6 +141,7 @@ export async function readCodexRateLimits(
     // token reaches this process, so a quota read cannot rotate a running
     // session's grant (Codex's refresh semaphore is only process-local).
     codexHome = await prepareIsolatedCodexHome(null, { copyConfig: false });
+    await writeFile(join(codexHome, "config.toml"), NO_PLUGIN_SYNC_CONFIG, { mode: 0o600 });
     try {
       const response = await requestRateLimits(codexHome, auth, spawnAppServer);
       return {
@@ -122,13 +177,13 @@ async function requestRateLimits(
     const proc = spawnAppServer(
       "codex",
       ["app-server", "-c", 'cli_auth_credentials_store="file"'],
-      { stdio: ["pipe", "pipe", "pipe"], env },
+      { stdio: ["pipe", "pipe", "pipe"], env, detached: APP_SERVER_OWN_GROUP },
     );
     const stdout = proc.stdout;
     const stdin = proc.stdin;
     if (!stdout || !stdin) {
-      proc.kill();
-      reject(new Error("Codex App Server did not expose stdio"));
+      void stopAppServer(proc).then(() =>
+        reject(new Error("Codex App Server did not expose stdio")));
       return;
     }
 
@@ -143,14 +198,17 @@ async function requestRateLimits(
       clearTimeout(timer);
       lines.close();
       stdin.end();
-      proc.kill();
-      if (error) reject(error);
-      else resolve(response ?? {});
+      // Settle only once the server is gone: the caller removes its home next.
+      void stopAppServer(proc).then(() => {
+        if (error) reject(error);
+        else resolve(response ?? {});
+      });
     };
     const send = (message: Record<string, unknown>): void => {
       stdin.write(`${JSON.stringify(message)}\n`);
     };
 
+    stdin.on("error", () => {}); // reported by "close"
     proc.stderr?.on("data", (chunk) => {
       stderr += String(chunk);
     });

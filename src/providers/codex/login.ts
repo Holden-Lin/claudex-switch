@@ -3,7 +3,12 @@ import { createInterface } from "readline";
 import { cleanupOpenShimDir, createOpenShimDir, openExternalUrl } from "../../lib/browser";
 import { error, hint, info } from "../../lib/ui";
 import type { CodexAuthFile } from "../../types";
-import { CODEX_APP_SERVER_INITIALIZE, jsonRpcErrorMessage } from "./app-server";
+import {
+  APP_SERVER_OWN_GROUP,
+  CODEX_APP_SERVER_INITIALIZE,
+  jsonRpcErrorMessage,
+  stopAppServer,
+} from "./app-server";
 import {
   cleanupIsolatedCodexHome,
   prepareIsolatedCodexHome,
@@ -59,11 +64,12 @@ function loginInPrivateWindow(env: NodeJS.ProcessEnv): Promise<number> {
     const proc = spawn("codex", ["app-server", ...FILE_STORE], {
       stdio: ["pipe", "pipe", "ignore"],
       env,
+      detached: APP_SERVER_OWN_GROUP,
     });
     const { stdin, stdout } = proc;
     if (!stdin || !stdout) {
-      proc.kill();
-      reject(new LoginNotStartedError("Codex App Server did not expose stdio"));
+      void stopAppServer(proc).then(() =>
+        reject(new LoginNotStartedError("Codex App Server did not expose stdio")));
       return;
     }
 
@@ -77,8 +83,8 @@ function loginInPrivateWindow(env: NodeJS.ProcessEnv): Promise<number> {
       process.off("SIGINT", cancel);
       lines.close();
       stdin.end();
-      proc.kill();
-      action();
+      // The caller reads auth.json and removes the home once this settles.
+      void stopAppServer(proc).then(action);
     };
     const finish = (code: number): void => settle(() => resolve(code));
     const notStarted = (message: string): void =>

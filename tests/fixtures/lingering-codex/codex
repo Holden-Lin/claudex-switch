@@ -1,0 +1,49 @@
+#!/usr/bin/env bun
+// Fake `codex app-server` that, like a signed-in 0.177 server, outlives its
+// stop: it ignores SIGTERM and stdin EOF for LINGER_MS and keeps writing into
+// $CODEX_HOME/.tmp, and so does a helper it started (the plugin sync's
+// git clone). Answers a quota read and a login the user cancels.
+// $LINGERING_PIDS_FILE receives both pids.
+import { spawn } from "child_process";
+import { mkdirSync, writeFileSync } from "fs";
+import { join } from "path";
+import { createInterface } from "readline";
+
+const LINGER_MS = 1_500;
+const home = process.env.CODEX_HOME;
+if (!home || !process.env.CLAUDEX_TEST_HOME) {
+  console.error("lingering codex: refusing to run outside the test HOME");
+  process.exit(91);
+}
+
+function keepWriting(tag) {
+  const dir = join(home, ".tmp", `plugins-clone-${tag}`);
+  let n = 0;
+  setInterval(() => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `object-${n++}`), "x");
+  }, 5);
+}
+
+process.on("SIGTERM", () => setTimeout(() => process.exit(0), LINGER_MS));
+setTimeout(() => process.exit(0), 5_000);
+
+if (process.argv[2] === "--helper") {
+  keepWriting("helper");
+} else {
+  const helper = spawn(process.execPath, [import.meta.path, "--helper"], { stdio: "ignore" });
+  writeFileSync(process.env.LINGERING_PIDS_FILE, JSON.stringify([process.pid, helper.pid]));
+  keepWriting("server");
+  const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const { id, method, params } = JSON.parse(line);
+    if (method === "initialize") send({ id, result: {} });
+    else if (method === "account/login/start" && params?.type === "chatgpt") {
+      send({ id, result: { authUrl: "https://auth.example/lingering", loginId: "l1" } });
+      send({ method: "account/login/completed", params: { loginId: "l1", success: false, error: null } });
+    } else if (method === "account/login/start") send({ id, result: { type: "chatgptAuthTokens" } });
+    else if (method === "account/rateLimits/read") {
+      send({ id, result: { rateLimits: { primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: null } } } });
+    }
+  });
+}

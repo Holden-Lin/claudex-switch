@@ -4680,7 +4680,7 @@ var init_console_proxy = __esm(() => {
 
 // src/lib/usage-cache.ts
 import { spawn as spawn10 } from "child_process";
-import { mkdir as mkdir23, open as open4, readFile as readFile16, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile11 } from "fs/promises";
+import { mkdir as mkdir23, open as open4, readFile as readFile16, rename as rename11, stat as stat8, unlink as unlink7, writeFile as writeFile12 } from "fs/promises";
 function emptyUsageCache() {
   return { version: 1, refreshStartedAt: null, refreshFinishedAt: null, entries: {} };
 }
@@ -4698,7 +4698,7 @@ async function readUsageCache() {
 async function writeUsageCache(cache) {
   await mkdir23(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${USAGE_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile11(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
+  await writeFile12(tmp, JSON.stringify(cache, null, 2), { mode: 384 });
   await rename11(tmp, USAGE_CACHE_FILE());
 }
 async function usageCacheMtime() {
@@ -4810,20 +4810,20 @@ var init_usage_cache = __esm(() => {
 
 // src/lib/desktop-apps.ts
 import { readdir as readdir10 } from "fs/promises";
-import { join as join25 } from "path";
+import { join as join26 } from "path";
 function appDataDir(app) {
   if (process.platform === "darwin")
-    return join25(homeDir(), "Library", "Application Support", app);
+    return join26(homeDir(), "Library", "Application Support", app);
   if (process.platform === "win32")
-    return join25(homeDir(), "AppData", "Roaming", app);
-  return join25(homeDir(), ".config", app);
+    return join26(homeDir(), "AppData", "Roaming", app);
+  return join26(homeDir(), ".config", app);
 }
 async function coworkConfigDirs() {
-  const list = async (dir) => (await readdir10(dir).catch(() => [])).map((name) => join25(dir, name));
-  let dirs = [join25(appDataDir("Claude"), COWORK)];
+  const list = async (dir) => (await readdir10(dir).catch(() => [])).map((name) => join26(dir, name));
+  let dirs = [join26(appDataDir("Claude"), COWORK)];
   for (let depth = 0;depth < 3; depth++)
     dirs = (await Promise.all(dirs.map(list))).flat();
-  return dirs.map((dir) => join25(dir, ".claude"));
+  return dirs.map((dir) => join26(dir, ".claude"));
 }
 function isCoworkFolder(cwd) {
   return cwd.split(/[\\/]/).includes(COWORK);
@@ -4836,7 +4836,7 @@ var init_desktop_apps = __esm(() => {
 // src/lib/jsonl-files.ts
 import { createReadStream as createReadStream2 } from "fs";
 import { readdir as readdir11, realpath as realpath4, stat as stat9 } from "fs/promises";
-import { join as join26 } from "path";
+import { join as join27 } from "path";
 import { createInterface as createInterface4 } from "readline";
 import * as zlib2 from "zlib";
 async function recentJsonlFiles(roots, since, compressed = false) {
@@ -4855,7 +4855,7 @@ async function recentJsonlFiles(roots, since, compressed = false) {
     seenDirs.add(real);
     const entries = await readdir11(real, { withFileTypes: true }).catch(() => []);
     await Promise.all(entries.map(async (entry) => {
-      const path = join26(real, entry.name);
+      const path = join27(real, entry.name);
       if (entry.isDirectory() || entry.isSymbolicLink()) {
         const info = await stat9(path).catch(() => null);
         if (info?.isDirectory())
@@ -4913,10 +4913,10 @@ var init_jsonl_files = () => {};
 
 // src/lib/harness-logs.ts
 import { readdir as readdir12, readFile as readFile17, stat as stat10 } from "fs/promises";
-import { basename as basename5, dirname as dirname11, join as join27 } from "path";
+import { basename as basename5, dirname as dirname11, join as join28 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 async function under(root, ...rest) {
-  return (await readdir12(root).catch(() => [])).map((name) => join27(root, name, ...rest));
+  return (await readdir12(root).catch(() => [])).map((name) => join28(root, name, ...rest));
 }
 async function readHarnessLogs(since, sink) {
   await Promise.all([
@@ -4977,20 +4977,20 @@ function protoEntries(bytes) {
 }
 async function readAntigravity(since, sink) {
   const samples = [];
-  const roots = [join27(homeDir(), ".gemini", "antigravity-cli"), ...await under(CLAUDE_PROFILES_DIR(), "agy-native", "antigravity-cli")];
+  const roots = [join28(homeDir(), ".gemini", "antigravity-cli"), ...await under(CLAUDE_PROFILES_DIR(), "agy-native", "antigravity-cli")];
   const seen = new Set;
   for (const root of roots) {
     const files = [];
-    for (const name of await readdir12(join27(root, "conversations")).catch(() => [])) {
+    for (const name of await readdir12(join28(root, "conversations")).catch(() => [])) {
       if (!name.endsWith(".db"))
         continue;
-      const file = join27(root, "conversations", name);
+      const file = join28(root, "conversations", name);
       const times = await Promise.all([file, `${file}-wal`].map((f) => stat10(f).then((s) => s.mtimeMs, () => 0)));
       if (Math.max(...times) >= since)
         files.push(file);
     }
     const typed = new Set;
-    await forEachJsonLine(join27(root, "history.jsonl"), '"timestamp"', (record) => {
+    await forEachJsonLine(join28(root, "history.jsonl"), '"timestamp"', (record) => {
       if (typeof record?.conversationId === "string")
         typed.add(record.conversationId);
       const at = num2(record?.timestamp);
@@ -5006,7 +5006,7 @@ async function readAntigravity(since, sink) {
     if (!files.length)
       continue;
     const about = new Map;
-    for (const row of await queryWithRetry(join27(root, "conversation_summaries.db"), "SELECT conversation_id AS id, workspace_uris AS uris, parent_conversation_id AS parent FROM conversation_summaries") ?? []) {
+    for (const row of await queryWithRetry(join28(root, "conversation_summaries.db"), "SELECT conversation_id AS id, workspace_uris AS uris, parent_conversation_id AS parent FROM conversation_summaries") ?? []) {
       let cwd = null;
       try {
         cwd = fileURLToPath2(JSON.parse(String(row.uris))[0]);
@@ -5105,7 +5105,7 @@ function tokensBySteps(samples) {
   return (steps) => ({ tokens: scale * Math.min(steps, LONGEST_KNOWN) ** power * Math.max(1, steps / LONGEST_KNOWN), spread });
 }
 async function readAntigravityApp(since, sink, samples) {
-  const index = await readFile17(join27(homeDir(), ".gemini", "antigravity", "agyhub_summaries_proto.pb")).catch(() => null);
+  const index = await readFile17(join28(homeDir(), ".gemini", "antigravity", "agyhub_summaries_proto.pb")).catch(() => null);
   if (!index)
     return;
   const tokensOf = tokensBySteps(samples);
@@ -5151,15 +5151,15 @@ async function readCursor(since, sink) {
     }
   };
   const headless = new Set;
-  await Promise.all((await under(join27(cursorHome(), "agent-host", "sessions"))).map(async (dir) => {
+  await Promise.all((await under(join28(cursorHome(), "agent-host", "sessions"))).map(async (dir) => {
     const id = basename5(dir);
-    if (await stat10(join27(dir, "grok-headless")).catch(() => null))
+    if (await stat10(join28(dir, "grok-headless")).catch(() => null))
       headless.add(id);
-    const file = join27(dir, "usage.json");
+    const file = join28(dir, "usage.json");
     const info = await stat10(file).catch(() => null);
     if (!info || info.mtimeMs < since)
       return;
-    const [record, meta] = await Promise.all([json(file), json(join27(dir, "meta.json"))]);
+    const [record, meta] = await Promise.all([json(file), json(join28(dir, "meta.json"))]);
     const cwd = typeof meta?.workspacePaths?.[0] === "string" ? meta.workspacePaths[0] : null;
     for (const turn of Array.isArray(record?.turns) ? record.turns : []) {
       const at = Date.parse(turn?.endedAt);
@@ -5172,7 +5172,7 @@ async function readCursor(since, sink) {
       }
     }
   }));
-  for (const file of await recentJsonlFiles([join27(cursorHome(), "sessions")], since)) {
+  for (const file of await recentJsonlFiles([join28(cursorHome(), "sessions")], since)) {
     if (basename5(file) !== "prompt_history.jsonl")
       continue;
     let cwd = null;
@@ -5186,9 +5186,9 @@ async function readCursor(since, sink) {
       sink.prompt?.({ tool: "cursor", at, cwd, text: typeof record.prompt === "string" ? record.prompt : "" });
     });
   }
-  const chats = [join27(homeDir(), ".cursor", "chats"), ...await under(cliProxyDir(), "cursor-native", "chats")];
+  const chats = [join28(homeDir(), ".cursor", "chats"), ...await under(cliProxyDir(), "cursor-native", "chats")];
   for (const chat of (await Promise.all((await Promise.all(chats.map((dir) => under(dir)))).flat().map((dir) => under(dir)))).flat()) {
-    const info = await stat10(join27(chat, "store.db")).catch(() => null);
+    const info = await stat10(join28(chat, "store.db")).catch(() => null);
     if (info && info.mtimeMs >= since)
       return sink.warn?.("cursor-old-sessions");
   }
@@ -5197,7 +5197,7 @@ async function cursorFolders(user, database) {
   const folders = new Map;
   const folderOf = async (workspace) => {
     try {
-      return fileURLToPath2(JSON.parse(await readFile17(join27(workspace, "workspace.json"), "utf-8")).folder);
+      return fileURLToPath2(JSON.parse(await readFile17(join28(workspace, "workspace.json"), "utf-8")).folder);
     } catch {
       return null;
     }
@@ -5212,14 +5212,14 @@ async function cursorFolders(user, database) {
   };
   const query = (key) => `SELECT CAST(value AS TEXT) AS value FROM ItemTable WHERE key = '${key}'`;
   const byId = new Map;
-  const workspaces = await under(join27(user, "workspaceStorage"));
+  const workspaces = await under(join28(user, "workspaceStorage"));
   for (let i = 0;i < workspaces.length; i += 8) {
     await Promise.all(workspaces.slice(i, i + 8).map(async (workspace) => {
       const folder = await folderOf(workspace);
       if (!folder)
         return;
       byId.set(basename5(workspace), folder);
-      const file = join27(workspace, "state.vscdb");
+      const file = join28(workspace, "state.vscdb");
       if (!await stat10(file).catch(() => null))
         return;
       for (const c of list(await queryRows(file, query("composer.composerData"))))
@@ -5234,8 +5234,8 @@ async function cursorFolders(user, database) {
   return folders;
 }
 async function readCursorApp(since, sink) {
-  const user = join27(appDataDir("Cursor"), "User");
-  const database = join27(user, "globalStorage", "state.vscdb");
+  const user = join28(appDataDir("Cursor"), "User");
+  const database = join28(user, "globalStorage", "state.vscdb");
   const times = await Promise.all([database, `${database}-wal`].map((f) => stat10(f).then((s) => s.mtimeMs, () => 0)));
   if (!times[0] || Math.max(...times) < since)
     return;
@@ -5381,14 +5381,14 @@ async function readCursorApp(since, sink) {
 }
 async function readCodeBuddy(since, sink) {
   const dirs = [
-    process.env.CODEBUDDY_CONFIG_DIR?.trim() || join27(homeDir(), ".codebuddy"),
-    join27(homeDir(), ".codebuddy"),
-    join27(homeDir(), ".workbuddy"),
-    join27(homeDir(), ".workbuddy-ai"),
+    process.env.CODEBUDDY_CONFIG_DIR?.trim() || join28(homeDir(), ".codebuddy"),
+    join28(homeDir(), ".codebuddy"),
+    join28(homeDir(), ".workbuddy"),
+    join28(homeDir(), ".workbuddy-ai"),
     ...await under(cliProxyDir(), "codebuddy-native")
   ];
   const seen = new Set;
-  for (const file of await recentJsonlFiles(dirs.map((dir) => join27(dir, "projects")), since)) {
+  for (const file of await recentJsonlFiles(dirs.map((dir) => join28(dir, "projects")), since)) {
     let turn = null;
     const closeTurn = () => {
       if (turn)
@@ -5447,13 +5447,13 @@ function codeBuddyHumanText(record) {
   const typed = (/<user_query>([\s\S]*)<\/user_query>/.exec(text)?.[1] ?? text).trim();
   return typed && !typed.startsWith("<") ? typed : null;
 }
-var num2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0, TURN_IDLE_MS, estimate = (tokens, spread) => ({ tokens: Math.round(tokens), range: [Math.round(tokens / spread), Math.round(tokens * spread)] }), cliProxyDir = () => join27(CLAUDEX_DIR(), "cliproxyapi"), sub = (fields, id) => {
+var num2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0, TURN_IDLE_MS, estimate = (tokens, spread) => ({ tokens: Math.round(tokens), range: [Math.round(tokens / spread), Math.round(tokens * spread)] }), cliProxyDir = () => join28(CLAUDEX_DIR(), "cliproxyapi"), sub = (fields, id) => {
   const value = fields.get(id);
   return Buffer.isBuffer(value) ? protoFields(value) : new Map;
 }, int = (fields, id) => num2(fields.get(id)), string = (fields, id) => {
   const value = fields.get(id);
   return Buffer.isBuffer(value) ? value.toString("utf-8") : "";
-}, time = (fields) => int(fields, 1) * 1000 + Math.floor(int(fields, 2) / 1e6), USER_STEP = 14, COMPACTION_STEP = 23, NOT_A_TOOL, CONVERSATION_SQL, TYPICAL, OWN_SPREAD = 1.5, LONGEST_KNOWN = 600, cursorHome = () => process.env.GROK_HOME?.trim() || join27(homeDir(), ".grok"), PING_MS, FIRST_CONTEXT = 20000, CURSOR_SPREAD = 1.3;
+}, time = (fields) => int(fields, 1) * 1000 + Math.floor(int(fields, 2) / 1e6), USER_STEP = 14, COMPACTION_STEP = 23, NOT_A_TOOL, CONVERSATION_SQL, TYPICAL, OWN_SPREAD = 1.5, LONGEST_KNOWN = 600, cursorHome = () => process.env.GROK_HOME?.trim() || join28(homeDir(), ".grok"), PING_MS, FIRST_CONTEXT = 20000, CURSOR_SPREAD = 1.3;
 var init_harness_logs = __esm(() => {
   init_native();
   init_jsonl_files();
@@ -5645,8 +5645,8 @@ var init_git_lines = __esm(() => {
 });
 
 // src/lib/activity.ts
-import { mkdir as mkdir24, readdir as readdir13, readFile as readFile18, rename as rename12, stat as stat12, writeFile as writeFile12 } from "fs/promises";
-import { basename as basename7, join as join28 } from "path";
+import { mkdir as mkdir24, readdir as readdir13, readFile as readFile18, rename as rename12, stat as stat12, writeFile as writeFile13 } from "fs/promises";
+import { basename as basename7, join as join29 } from "path";
 function emptyActivityCache() {
   return { version: 1, startedAt: null, finishedAt: null, repos: 0, days: {} };
 }
@@ -5664,7 +5664,7 @@ async function readActivityCache() {
 async function writeActivityCache(cache) {
   await mkdir24(CLAUDEX_DIR(), { recursive: true });
   const tmp = `${ACTIVITY_CACHE_FILE()}.${process.pid}.tmp`;
-  await writeFile12(tmp, JSON.stringify(cache), { mode: 384 });
+  await writeFile13(tmp, JSON.stringify(cache), { mode: 384 });
   await rename12(tmp, ACTIVITY_CACHE_FILE());
 }
 function localDay(ms) {
@@ -5716,11 +5716,11 @@ async function computeActivity(now) {
   return { repos, days };
 }
 async function collectClaudeTokens(since, addTokens, cwds) {
-  const roots = [join28(CLAUDE_DIR(), "projects")];
+  const roots = [join29(CLAUDE_DIR(), "projects")];
   for (const profile of await readdir13(CLAUDE_PROFILES_DIR()).catch(() => [])) {
-    roots.push(join28(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
+    roots.push(join29(CLAUDE_PROFILES_DIR(), profile, "config", "projects"));
   }
-  roots.push(...(await coworkConfigDirs()).map((dir) => join28(dir, "projects")));
+  roots.push(...(await coworkConfigDirs()).map((dir) => join29(dir, "projects")));
   const seen = new Set;
   for (const file of await recentJsonlFiles(roots, since)) {
     const text = await readFile18(file, "utf-8").catch(() => "");
@@ -5749,7 +5749,7 @@ async function collectClaudeTokens(since, addTokens, cwds) {
   }
 }
 async function collectCodexTokens(since, addTokens, cwds) {
-  const files = await recentJsonlFiles([join28(CODEX_DIR(), "sessions"), join28(CODEX_DIR(), "archived_sessions")], since, true);
+  const files = await recentJsonlFiles([join29(CODEX_DIR(), "sessions"), join29(CODEX_DIR(), "archived_sessions")], since, true);
   const seen = new Set;
   for (const file of files) {
     const rollout = basename7(file).replace(/\.jsonl(\.zst)?$/, "");
@@ -5871,7 +5871,7 @@ var init_activity = __esm(() => {
 // src/lib/wrapped/collect.ts
 import { readdir as readdir15, readFile as readFile20, realpath as realpath5, stat as stat13 } from "fs/promises";
 import { createHash as createHash9 } from "crypto";
-import { basename as basename8, join as join30 } from "path";
+import { basename as basename8, join as join31 } from "path";
 function yearRange(year) {
   return {
     since: new Date(year, 0, 1).getTime(),
@@ -6011,7 +6011,7 @@ async function claudeConfigDirs() {
   const override = process.env.CLAUDE_CONFIG_DIR?.trim();
   if (override)
     dirs.push(override);
-  return readdir15(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join30(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
+  return readdir15(CLAUDE_PROFILES_DIR()).then((profiles) => [...dirs, ...profiles.map((p) => join31(CLAUDE_PROFILES_DIR(), p, "config"))]).catch(() => dirs);
 }
 async function uniqueExisting(paths) {
   const real = await Promise.all(paths.map((p) => realpath5(p).catch(() => null)));
@@ -6040,7 +6040,7 @@ function claudeHumanText(record) {
   return text;
 }
 async function claudeLogFiles(since) {
-  return recentJsonlFiles((await claudeConfigDirs()).map((d) => join30(d, "projects")), since);
+  return recentJsonlFiles((await claudeConfigDirs()).map((d) => join31(d, "projects")), since);
 }
 async function readClaudeLogs(files, onUsage, onTurn, onPrompt) {
   const cwdOf = (record) => typeof record.cwd === "string" && !isCoworkFolder(record.cwd) ? record.cwd : null;
@@ -6137,7 +6137,7 @@ async function collectClaude(sink) {
   for (const turn of ledger.turns)
     if (!turnsAt.has(turn.at))
       sink.turns.push({ tool: "claude", ...turn });
-  for (const file of await uniqueExisting(configDirs.map((d) => join30(d, "stats-cache.json")))) {
+  for (const file of await uniqueExisting(configDirs.map((d) => join31(d, "stats-cache.json")))) {
     try {
       for (const event of claudeStatsUsage(JSON.parse(await readFile20(file, "utf-8")))) {
         if (sink.inYear(event.at) && !loggedDays.has(localDay(event.at)))
@@ -6146,7 +6146,7 @@ async function collectClaude(sink) {
     } catch {}
   }
   const inHistory = new Set;
-  for (const file of await uniqueExisting(configDirs.map((d) => join30(d, "history.jsonl")))) {
+  for (const file of await uniqueExisting(configDirs.map((d) => join31(d, "history.jsonl")))) {
     await forEachJsonLine(file, '"timestamp"', (record) => {
       if (typeof record?.sessionId === "string")
         inHistory.add(record.sessionId);
@@ -6166,7 +6166,7 @@ async function collectClaude(sink) {
       sink.dirs.add(prompt.cwd);
     sink.prompts.push(prompt);
   }
-  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join30(d, ".claude.json"))])) {
+  for (const file of await uniqueExisting([CLAUDE_JSON(), ...configDirs.map((d) => join31(d, ".claude.json"))])) {
     try {
       const projects = JSON.parse(await readFile20(file, "utf-8"))?.projects;
       if (projects && typeof projects === "object")
@@ -6210,7 +6210,7 @@ function codexHome() {
 async function codexStateDatabase() {
   const names = await readdir15(codexHome()).catch(() => []);
   const versions = names.map((name) => /^state_(\d+)\.sqlite$/.exec(name)).filter((m) => m !== null).sort((a, b) => Number(b[1]) - Number(a[1]));
-  return versions[0] ? join30(codexHome(), versions[0][0]) : null;
+  return versions[0] ? join31(codexHome(), versions[0][0]) : null;
 }
 async function collectCodex(sink) {
   const covered = new Set;
@@ -6248,7 +6248,7 @@ async function collectCodex(sink) {
       cwd
     });
   }
-  const files = await recentJsonlFiles([join30(codexHome(), "sessions"), join30(codexHome(), "archived_sessions")], sink.since, true);
+  const files = await recentJsonlFiles([join31(codexHome(), "sessions"), join31(codexHome(), "archived_sessions")], sink.since, true);
   const seenIds = new Set;
   for (const file of files.sort()) {
     const fileId = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/.exec(file)?.[1];
@@ -6340,7 +6340,7 @@ async function collectCodex(sink) {
       sink.codexCache.bySession[fileId] = [previous, previousCached];
     }
   }
-  await forEachJsonLine(join30(codexHome(), "history.jsonl"), '"ts"', (record) => {
+  await forEachJsonLine(join31(codexHome(), "history.jsonl"), '"ts"', (record) => {
     const at = num4(record?.ts) * 1000;
     if (!sink.inYear(at))
       return;
@@ -6444,8 +6444,8 @@ var init_collect = __esm(() => {
 });
 
 // src/lib/usage-ledger.ts
-import { mkdir as mkdir25, readFile as readFile21, rename as rename13, writeFile as writeFile13 } from "fs/promises";
-import { basename as basename9, join as join31 } from "path";
+import { mkdir as mkdir25, readFile as readFile21, rename as rename13, writeFile as writeFile14 } from "fs/promises";
+import { basename as basename9, join as join32 } from "path";
 import { gunzipSync as gunzipSync2, gzipSync } from "zlib";
 function isRow(row) {
   if (!Array.isArray(row) || !Number.isFinite(row[1]))
@@ -6466,7 +6466,7 @@ async function readMonth(month) {
 }
 async function replaceFile2(path, content) {
   const tmp = `${path}.${process.pid}.tmp`;
-  await writeFile13(tmp, content, { mode: 384 });
+  await writeFile14(tmp, content, { mode: 384 });
   await rename13(tmp, path);
 }
 async function captureUsage(now = Date.now()) {
@@ -6477,7 +6477,7 @@ async function captureUsage(now = Date.now()) {
   if (!(await due()).due)
     return false;
   await mkdir25(USAGE_LEDGER_DIR(), { recursive: true, mode: 448 });
-  const release = await acquireFileLock(join31(USAGE_LEDGER_DIR(), ".lock"), "usage ledger", 1000, "Claude Code");
+  const release = await acquireFileLock(join32(USAGE_LEDGER_DIR(), ".lock"), "usage ledger", 1000, "Claude Code");
   try {
     const state = await due();
     if (!state.due)
@@ -6551,7 +6551,7 @@ async function readUsageLedger(since, until) {
 var CAPTURE_INTERVAL_MS, OVERLAP_MS, rowId = (row) => row[0] === "u" ? `u${row[2]}` : `t${row[1]}`, monthOf = (at) => {
   const d = new Date(at);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}, monthFile = (month) => join31(USAGE_LEDGER_DIR(), `${month}.jsonl.gz`), stateFile2 = () => join31(USAGE_LEDGER_DIR(), "state.json");
+}, monthFile = (month) => join32(USAGE_LEDGER_DIR(), `${month}.jsonl.gz`), stateFile2 = () => join32(USAGE_LEDGER_DIR(), "state.json");
 var init_usage_ledger = __esm(() => {
   init_file_lock();
   init_paths();
@@ -7239,7 +7239,7 @@ var init_analyze = __esm(() => {
 // src/lib/wrapped/devices.ts
 import { execFileSync as execFileSync2 } from "child_process";
 import { createHash as createHash10 } from "crypto";
-import { readFile as readFile22, writeFile as writeFile14 } from "fs/promises";
+import { readFile as readFile22, writeFile as writeFile15 } from "fs/promises";
 import { homedir as homedir6, hostname } from "os";
 import { gunzipSync as gunzipSync3, gzipSync as gzipSync2 } from "zlib";
 function machineKind() {
@@ -7299,7 +7299,7 @@ async function writeExport(path, file) {
   if (path === "-") {
     await new Promise((resolve, reject) => process.stdout.write(encodeExport(file), (err) => err ? reject(err) : resolve()));
   } else {
-    await writeFile14(path, encodeExport(file));
+    await writeFile15(path, encodeExport(file));
   }
 }
 function parseExport(bytes) {
@@ -7544,7 +7544,7 @@ var init_devices = __esm(() => {
 import { execFile as execFile5, spawn as spawn12 } from "child_process";
 import { existsSync as existsSync2 } from "fs";
 import { readFile as readFile23 } from "fs/promises";
-import { join as join36 } from "path";
+import { join as join37 } from "path";
 import { promisify as promisify4 } from "util";
 function remoteScript(run) {
   return [
@@ -7560,7 +7560,7 @@ async function remotePlan(year, version, script = process.argv[1]) {
   if (script && /(^|[\\/])cli\.js$/.test(script) && existsSync2(script)) {
     return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile23(script) };
   }
-  const bundled = script ? join36(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
+  const bundled = script ? join37(script, "..", "..", "packages", "claudex-wrapped", "cli.js") : "";
   if (bundled && existsSync2(bundled))
     return { command: remoteScript(`node --input-type=module - ${args}`), stdin: await readFile23(bundled) };
   if (!/^\d+\.\d+\.\d+$/.test(version))
@@ -7630,7 +7630,7 @@ async function discoverHosts(home) {
       continue;
     found.push({ host, source: "tailscale", os, online: peer.Online === true });
   }
-  const config = await readFile23(join36(home, ".ssh", "config"), "utf-8").catch(() => "");
+  const config = await readFile23(join37(home, ".ssh", "config"), "utf-8").catch(() => "");
   for (const line of config.split(`
 `)) {
     const m = /^\s*Host\s+(.+)$/i.exec(line);
@@ -16813,7 +16813,7 @@ async function aliasSection(entry) {
 // src/index.ts
 init_esm9();
 import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
-import { basename as basename10, dirname as dirname14, join as join39, resolve as resolve5 } from "path";
+import { basename as basename10, dirname as dirname14, join as join40, resolve as resolve5 } from "path";
 
 // src/alias/store.ts
 init_paths();
@@ -18152,6 +18152,8 @@ import { createInterface as createInterface3 } from "readline";
 
 // src/providers/codex/app-server.ts
 import { spawn as spawn4 } from "child_process";
+import { writeFile as writeFile8 } from "fs/promises";
+import { join as join17 } from "path";
 import { createInterface as createInterface2 } from "readline";
 
 // src/providers/codex/isolated-home.ts
@@ -18186,6 +18188,11 @@ async function cleanupIsolatedCodexHome(home) {
 // src/providers/codex/app-server.ts
 var REQUEST_TIMEOUT_MS = 1e4;
 var MAX_CONCURRENT_SERVERS = 3;
+var STOP_GRACE_MS = 100;
+var STOP_WAIT_MS = 2000;
+var NO_PLUGIN_SYNC_CONFIG = `[features]
+plugins = false
+`;
 var CODEX_APP_SERVER_INITIALIZE = {
   id: 0,
   method: "initialize",
@@ -18202,6 +18209,38 @@ class CodexRateLimitsReadError extends Error {
     this.refreshedAuth = refreshedAuth;
     this.name = "CodexRateLimitsReadError";
   }
+}
+var APP_SERVER_OWN_GROUP = process.platform !== "win32";
+function signalAppServer(proc, signal) {
+  try {
+    if (APP_SERVER_OWN_GROUP && proc.pid)
+      process.kill(-proc.pid, signal);
+    else
+      proc.kill(signal);
+  } catch {}
+}
+function waitForExit(proc, ms) {
+  if (proc.exitCode != null || proc.signalCode != null)
+    return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (exited) => {
+      clearTimeout(timer);
+      proc.off("exit", onExit);
+      resolve(exited);
+    };
+    const onExit = () => done(true);
+    const timer = setTimeout(() => done(false), ms);
+    proc.once("exit", onExit);
+  });
+}
+async function stopAppServer(proc) {
+  if (proc.exitCode != null || proc.signalCode != null)
+    return;
+  signalAppServer(proc, "SIGTERM");
+  const exited = await waitForExit(proc, STOP_GRACE_MS);
+  signalAppServer(proc, "SIGKILL");
+  if (!exited)
+    await waitForExit(proc, STOP_WAIT_MS);
 }
 var activeServers = 0;
 var serverWaiters = [];
@@ -18220,6 +18259,7 @@ async function readCodexRateLimits(auth, spawnAppServer = spawn4) {
   let codexHome = null;
   try {
     codexHome = await prepareIsolatedCodexHome(null, { copyConfig: false });
+    await writeFile8(join17(codexHome, "config.toml"), NO_PLUGIN_SYNC_CONFIG, { mode: 384 });
     try {
       const response = await requestRateLimits(codexHome, auth, spawnAppServer);
       return {
@@ -18244,12 +18284,11 @@ async function requestRateLimits(codexHome, auth, spawnAppServer) {
   delete env.CODEX_API_KEY;
   delete env.CODEX_ACCESS_TOKEN;
   return new Promise((resolve, reject) => {
-    const proc = spawnAppServer("codex", ["app-server", "-c", 'cli_auth_credentials_store="file"'], { stdio: ["pipe", "pipe", "pipe"], env });
+    const proc = spawnAppServer("codex", ["app-server", "-c", 'cli_auth_credentials_store="file"'], { stdio: ["pipe", "pipe", "pipe"], env, detached: APP_SERVER_OWN_GROUP });
     const stdout = proc.stdout;
     const stdin = proc.stdin;
     if (!stdout || !stdin) {
-      proc.kill();
-      reject(new Error("Codex App Server did not expose stdio"));
+      stopAppServer(proc).then(() => reject(new Error("Codex App Server did not expose stdio")));
       return;
     }
     let settled = false;
@@ -18261,16 +18300,18 @@ async function requestRateLimits(codexHome, auth, spawnAppServer) {
       clearTimeout(timer);
       lines.close();
       stdin.end();
-      proc.kill();
-      if (error)
-        reject(error);
-      else
-        resolve(response ?? {});
+      stopAppServer(proc).then(() => {
+        if (error)
+          reject(error);
+        else
+          resolve(response ?? {});
+      });
     };
     const send = (message) => {
       stdin.write(`${JSON.stringify(message)}
 `);
     };
+    stdin.on("error", () => {});
     proc.stderr?.on("data", (chunk) => {
       stderr += String(chunk);
     });
@@ -18373,12 +18414,12 @@ function loginInPrivateWindow(env) {
   return new Promise((resolve, reject) => {
     const proc = spawn5("codex", ["app-server", ...FILE_STORE], {
       stdio: ["pipe", "pipe", "ignore"],
-      env
+      env,
+      detached: APP_SERVER_OWN_GROUP
     });
     const { stdin, stdout } = proc;
     if (!stdin || !stdout) {
-      proc.kill();
-      reject(new LoginNotStartedError("Codex App Server did not expose stdio"));
+      stopAppServer(proc).then(() => reject(new LoginNotStartedError("Codex App Server did not expose stdio")));
       return;
     }
     let loginId = null;
@@ -18392,8 +18433,7 @@ function loginInPrivateWindow(env) {
       process.off("SIGINT", cancel);
       lines.close();
       stdin.end();
-      proc.kill();
-      action();
+      stopAppServer(proc).then(action);
     };
     const finish = (code) => settle(() => resolve(code));
     const notStarted = (message) => settle(() => reject(new LoginNotStartedError(message)));
@@ -18644,7 +18684,7 @@ init_native();
 // src/providers/opencode/console.ts
 import { spawn as spawn8 } from "child_process";
 import { chmod as chmod12, mkdir as mkdir18 } from "fs/promises";
-import { join as join19 } from "path";
+import { join as join20 } from "path";
 init_paths();
 init_lock();
 init_console_proxy();
@@ -18652,15 +18692,15 @@ init_native();
 
 // src/providers/opencode/catalog.ts
 import { createHash as createHash8, randomUUID as randomUUID11 } from "crypto";
-import { link as link2, readFile as readFile13, rename as rename7, rm as rm11, stat as stat6, writeFile as writeFile8 } from "fs/promises";
-import { join as join17 } from "path";
+import { link as link2, readFile as readFile13, rename as rename7, rm as rm11, stat as stat6, writeFile as writeFile9 } from "fs/promises";
+import { join as join18 } from "path";
 var OPENCODE_GO_CATALOG_URL = "https://opencode.ai/zen/go/v1/models";
 async function prepareOpenCodeModelCatalog(env) {
   const offline = env.OPENCODE_DISABLE_MODELS_FETCH;
   env.OPENCODE_DISABLE_MODELS_FETCH = "1";
   if (env.OPENCODE_MODELS_PATH || !env.XDG_CACHE_HOME)
     return;
-  const path = join17(env.XDG_CACHE_HOME, "claudex-models.json");
+  const path = join18(env.XDG_CACHE_HOME, "claudex-models.json");
   let cached;
   let fresh = false;
   const valid = (data) => {
@@ -18686,7 +18726,7 @@ async function prepareOpenCodeModelCatalog(env) {
       if (response.ok) {
         const text = await response.text();
         if (valid(JSON.parse(text))) {
-          await writeFile8(temporary, text, { mode: 384 });
+          await writeFile9(temporary, text, { mode: 384 });
           await rename7(temporary, path);
           cached = text;
         }
@@ -18697,10 +18737,10 @@ async function prepareOpenCodeModelCatalog(env) {
   }
   if (cached) {
     const digest = createHash8("sha256").update(cached).digest("hex");
-    const snapshot = join17(env.XDG_CACHE_HOME, `claudex-models-${digest}.json`);
+    const snapshot = join18(env.XDG_CACHE_HOME, `claudex-models-${digest}.json`);
     const temporary = `${path}.${randomUUID11()}.tmp`;
     try {
-      await writeFile8(temporary, cached, { mode: 384 });
+      await writeFile9(temporary, cached, { mode: 384 });
       try {
         await link2(temporary, snapshot);
       } catch (error) {
@@ -18749,8 +18789,8 @@ init_paths();
 init_fs();
 import { randomBytes as randomBytes6, randomUUID as randomUUID12 } from "crypto";
 import { spawn as spawn7 } from "child_process";
-import { join as join18 } from "path";
-import { chmod as chmod11, mkdir as mkdir17, readFile as readFile14, rename as rename8, rm as rm12, writeFile as writeFile9 } from "fs/promises";
+import { join as join19 } from "path";
+import { chmod as chmod11, mkdir as mkdir17, readFile as readFile14, rename as rename8, rm as rm12, writeFile as writeFile10 } from "fs/promises";
 var OPENCODE_NATIVE_GO_KEY_ENV = "OPENCODE_API_KEY";
 var OPENCODE_FREE_PROVIDER_ID = "opencode";
 function isOpenCodeFreeModel(model) {
@@ -18906,7 +18946,7 @@ async function readModelInventory(file) {
 async function writeModelInventory(file, models) {
   const temporaryFile = `${file}.${randomUUID12()}.tmp`;
   try {
-    await writeFile9(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
+    await writeFile10(temporaryFile, JSON.stringify(models, null, 2), { flag: "wx", mode: 384 });
     await chmod11(temporaryFile, 384);
     await rename8(temporaryFile, file);
   } catch {
@@ -18960,7 +19000,7 @@ async function readOwnedCredentialIds(file) {
 async function writeOwnedCredentialIds(file, credentialIds) {
   const temporaryFile = `${file}.${randomUUID12()}.tmp`;
   try {
-    await writeFile9(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
+    await writeFile10(temporaryFile, JSON.stringify({ version: 1, credentialIds }, null, 2), {
       flag: "wx",
       mode: 384
     });
@@ -19462,15 +19502,15 @@ async function prepareOpenCodeV2RunEnvironment(profileId, selectedModel, credent
   const selectedManagedModelId = typeof managedConfig.model === "string" && managedConfig.model.startsWith(`${OPENCODE_V2_MANAGED_PROVIDER_ID}/`) ? managedConfig.model.slice(OPENCODE_V2_MANAGED_PROVIDER_ID.length + 1) : undefined;
   const privateRoot = openCodeProfileV2RuntimeDir(profileId);
   const dataHome = openCodeProfileV2DataHome(profileId);
-  const stateHome = join18(privateRoot, "state");
-  const cacheHome = join18(privateRoot, "cache");
-  const legacyAuthFile = join18(dataHome, "opencode", "auth.json");
+  const stateHome = join19(privateRoot, "state");
+  const cacheHome = join19(privateRoot, "cache");
+  const legacyAuthFile = join19(dataHome, "opencode", "auth.json");
   if (await fileExists(legacyAuthFile)) {
     throw new Error("OpenCode V2 found a legacy auth.json in this alias's private runtime data. It will not import that file into this alias's SQLite database; preserve or remove it before retrying.");
   }
   await mkdir17(privateRoot, { recursive: true, mode: 448 });
   await chmod11(privateRoot, 448);
-  await Promise.all([dataHome, join18(dataHome, "opencode"), stateHome, cacheHome].map((path) => mkdir17(path, { recursive: true, mode: 448 })));
+  await Promise.all([dataHome, join19(dataHome, "opencode"), stateHome, cacheHome].map((path) => mkdir17(path, { recursive: true, mode: 448 })));
   const env = { ...process.env };
   delete env.OPENCODE_AUTH_CONTENT;
   delete env[OPENCODE_NATIVE_GO_KEY_ENV];
@@ -19498,7 +19538,7 @@ function record(value) {
 async function openCodeConsoleEnvironment(profileId) {
   const root = openCodeProfileV2RuntimeDir(profileId);
   const data = openCodeProfileV2DataHome(profileId);
-  for (const path of [root, data, join19(data, "opencode"), join19(root, "state"), join19(root, "cache"), OPENCODE_LOCKS_DIR()]) {
+  for (const path of [root, data, join20(data, "opencode"), join20(root, "state"), join20(root, "cache"), OPENCODE_LOCKS_DIR()]) {
     await mkdir18(path, { recursive: true, mode: 448 });
     await chmod12(path, 448);
   }
@@ -19508,8 +19548,8 @@ async function openCodeConsoleEnvironment(profileId) {
   delete env.OPENCODE_PASSWORD;
   env.OPENCODE_DB = openCodeProfileV2DatabaseFile(profileId);
   env.XDG_DATA_HOME = data;
-  env.XDG_STATE_HOME = join19(root, "state");
-  env.XDG_CACHE_HOME = join19(root, "cache");
+  env.XDG_STATE_HOME = join20(root, "state");
+  env.XDG_CACHE_HOME = join20(root, "cache");
   env.OPENCODE_DISABLE_AUTOUPDATE = "1";
   await prepareOpenCodeModelCatalog(env);
   return env;
@@ -19725,7 +19765,7 @@ async function stageOpenCodeConsoleLogin(profileId, previous) {
   const stagedId = createOpenCodeProfileId();
   const stagedEnv = await openCodeConsoleEnvironment(stagedId);
   stagedEnv.OPENCODE_CONFIG_CONTENT = "{}";
-  stagedEnv.XDG_CONFIG_HOME = join19(openCodeProfileV2RuntimeDir(stagedId), "config");
+  stagedEnv.XDG_CONFIG_HOME = join20(openCodeProfileV2RuntimeDir(stagedId), "config");
   stagedEnv.OPENCODE_CONFIG_PROJECT_DISABLE = "1";
   delete stagedEnv.OPENCODE_CONFIG;
   delete stagedEnv.OPENCODE_CONFIG_DIR;
@@ -20967,7 +21007,7 @@ import {
   symlink as symlink2,
   unlink as unlink6
 } from "fs/promises";
-import { join as join20 } from "path";
+import { join as join21 } from "path";
 import { randomUUID as randomUUID13 } from "crypto";
 var AUTH_FILE = "auth.json";
 var CONFIG_FILE = "config.toml";
@@ -20990,32 +21030,32 @@ async function prepareCodexRunHome(account) {
   await mkdir20(home, { recursive: true, mode: 448 });
   await chmod13(home, 448);
   await mkdir20(CODEX_DIR(), { recursive: true });
-  const auth = await withJsonLock(join20(home, AUTH_FILE), async () => {
+  const auth = await withJsonLock(join21(home, AUTH_FILE), async () => {
     await syncCodexRunAuth(account);
     const snapshot = await readAccountAuth(account.account_key);
     if (!snapshot) {
       throw new Error(`Auth file not found for account: ${account.account_key}`);
     }
-    const live = await readJson(join20(home, AUTH_FILE), null);
+    const live = await readJson(join21(home, AUTH_FILE), null);
     if (snapshot.auth_mode === "apikey" || !live || !isNotOlderAuth(live, snapshot)) {
-      await writeJsonSecure(join20(home, AUTH_FILE), normalizeAuthForCodexCli(snapshot));
+      await writeJsonSecure(join21(home, AUTH_FILE), normalizeAuthForCodexCli(snapshot));
     }
     return snapshot;
   });
-  await chmod13(join20(home, AUTH_FILE), 384);
+  await chmod13(join21(home, AUTH_FILE), 384);
   const privateConfig = await renderCodexRunConfig(account.auth_mode === "apikey" ? account.api_provider : null, auth.auth_mode === "apikey" ? auth.OPENAI_API_KEY ?? undefined : undefined);
-  const configPath = join20(home, CONFIG_FILE);
+  const configPath = join21(home, CONFIG_FILE);
   await removeEntry(configPath);
   if (privateConfig === null) {
-    if (await fileExists(join20(CODEX_DIR(), CONFIG_FILE))) {
-      await linkEntry(join20(CODEX_DIR(), CONFIG_FILE), configPath);
+    if (await fileExists(join21(CODEX_DIR(), CONFIG_FILE))) {
+      await linkEntry(join21(CODEX_DIR(), CONFIG_FILE), configPath);
     }
   } else {
     await writeTextAtomic(configPath, privateConfig, 384);
     await chmod13(configPath, 384);
   }
   for (const dir of DAEMON_DIRS)
-    await ensurePrivateDir2(join20(home, dir));
+    await ensurePrivateDir2(join21(home, dir));
   await linkSharedEntries(home);
   return home;
 }
@@ -21027,7 +21067,7 @@ async function ensurePrivateDir2(path) {
   await mkdir20(path, { recursive: true, mode: 448 });
 }
 async function replaceCodexRunAuth(accountKey, auth) {
-  const file = join20(codexRunHome(accountKey), AUTH_FILE);
+  const file = join21(codexRunHome(accountKey), AUTH_FILE);
   if (!await fileExists(file))
     return;
   await withJsonLock(file, async () => {
@@ -21037,7 +21077,7 @@ async function replaceCodexRunAuth(accountKey, auth) {
 async function syncCodexRunAuth(account) {
   if (account.auth_mode !== "chatgpt")
     return;
-  const runAuth = await readJson(join20(codexRunHome(account.account_key), AUTH_FILE), null);
+  const runAuth = await readJson(join21(codexRunHome(account.account_key), AUTH_FILE), null);
   if (!runAuth || !authMatchesAccount(runAuth, account))
     return;
   const snapshot = await readAccountAuth(account.account_key);
@@ -21048,7 +21088,7 @@ async function syncCodexRunAuth(account) {
   await saveAccountAuth(account.account_key, runAuth);
 }
 async function shareRotatedAuthWithRunHome(accountKey, original, rotated) {
-  const file = join20(codexRunHome(accountKey), AUTH_FILE);
+  const file = join21(codexRunHome(accountKey), AUTH_FILE);
   const runAuth = await readJson(file, null);
   if (!runAuth || !sameAuthCredentialVersion(runAuth, original))
     return;
@@ -21075,7 +21115,7 @@ async function handRotatedAuthToDefault(account) {
     return;
   await switchToAccount(account.account_key);
 }
-var defaultSessionsDir = () => join20(CLAUDEX_DIR(), "codex-default-sessions");
+var defaultSessionsDir = () => join21(CLAUDEX_DIR(), "codex-default-sessions");
 function processAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -21087,7 +21127,7 @@ function processAlive(pid) {
 async function acquireCodexDefaultSessionLease(alias, accountKey) {
   const dir = defaultSessionsDir();
   await mkdir20(dir, { recursive: true, mode: 448 });
-  const file = join20(dir, `${process.pid}-${randomUUID13()}.json`);
+  const file = join21(dir, `${process.pid}-${randomUUID13()}.json`);
   const lease = {
     alias,
     accountKey,
@@ -21112,11 +21152,11 @@ async function liveCodexDefaultSessions() {
   for (const name of names) {
     if (!name.endsWith(".json"))
       continue;
-    const lease = await readJson(join20(dir, name), null);
+    const lease = await readJson(join21(dir, name), null);
     if (lease && typeof lease.pid === "number" && processAlive(lease.pid))
       live.push(lease);
     else
-      await unlink6(join20(dir, name)).catch(() => {});
+      await unlink6(join21(dir, name)).catch(() => {});
   }
   return live;
 }
@@ -21124,17 +21164,17 @@ async function linkSharedEntries(home) {
   for (const entry of await readdir8(home, { withFileTypes: true })) {
     if (PRIVATE_ENTRIES.has(entry.name) || entry.isSymbolicLink())
       continue;
-    const shared = join20(CODEX_DIR(), entry.name);
+    const shared = join21(CODEX_DIR(), entry.name);
     if (await exists2(shared))
       continue;
     try {
-      await rename9(join20(home, entry.name), shared);
+      await rename9(join21(home, entry.name), shared);
     } catch {}
   }
   for (const entry of await readdir8(CODEX_DIR(), { withFileTypes: true })) {
     if (PRIVATE_ENTRIES.has(entry.name))
       continue;
-    await linkEntry(join20(CODEX_DIR(), entry.name), join20(home, entry.name));
+    await linkEntry(join21(CODEX_DIR(), entry.name), join21(home, entry.name));
   }
 }
 async function linkEntry(source, destination) {
@@ -21180,19 +21220,19 @@ import {
   rm as rm13,
   stat as stat7,
   utimes,
-  writeFile as writeFile10
+  writeFile as writeFile11
 } from "fs/promises";
-import { basename as basename4, join as join21 } from "path";
+import { basename as basename4, join as join22 } from "path";
 import { pipeline as pipeline3 } from "stream/promises";
 import { promisify as promisify2 } from "util";
 import zlib from "zlib";
 var SESSION_DIRS = ["sessions", "archived_sessions"];
 var STATE_DB_CANDIDATES = [
-  join21("sqlite", "state_5.sqlite"),
+  join22("sqlite", "state_5.sqlite"),
   "state_5.sqlite"
 ];
 var HISTORY_DB_CANDIDATES = [
-  join21("sqlite", "thread_history_1.sqlite"),
+  join22("sqlite", "thread_history_1.sqlite"),
   "thread_history_1.sqlite"
 ];
 var PLAIN_SUFFIX = ".jsonl";
@@ -21212,7 +21252,7 @@ async function listRolloutFiles(root) {
       continue;
     }
     for (const entry of entries) {
-      const fullPath = join21(dir, entry.name);
+      const fullPath = join22(dir, entry.name);
       if (entry.isDirectory()) {
         stack.push(fullPath);
       } else if (!entry.isFile() || entry.name.startsWith(".")) {
@@ -21504,7 +21544,7 @@ async function rewriteCompressedRollout(filePath, options, growBy) {
     decoded.subarray(first.restOffset)
   ]);
   await replaceFile(filePath, async (tmpPath, mode) => {
-    await writeFile10(tmpPath, zlib.zstdCompressSync(updated), { mode });
+    await writeFile11(tmpPath, zlib.zstdCompressSync(updated), { mode });
   });
   return edit;
 }
@@ -21538,7 +21578,7 @@ function sqlQuote(value) {
 }
 async function findCodexFile(candidates) {
   for (const candidate of candidates) {
-    const fullPath = join21(CODEX_DIR(), candidate);
+    const fullPath = join22(CODEX_DIR(), candidate);
     if (await fileExists(fullPath))
       return fullPath;
   }
@@ -21660,7 +21700,7 @@ async function syncCodexSessions(options) {
   const keepIds = [];
   const candidates = [];
   for (const dirName of SESSION_DIRS) {
-    for (const file of await listRolloutFiles(join21(CODEX_DIR(), dirName))) {
+    for (const file of await listRolloutFiles(join22(CODEX_DIR(), dirName))) {
       if (file.compressed && !canDecompress)
         continue;
       try {
@@ -22032,7 +22072,7 @@ init_paths();
 // src/providers/cliproxyapi/native-codebuddy.ts
 init_paths();
 import { chmod as chmod14, mkdir as mkdir21 } from "node:fs/promises";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 var ACCOUNT_ENV = /^(?:CODEBUDDY_(?:AUTH_|API_KEY|BASE_URL$|CUSTOM_HEADERS$|USER_ID$|CREDENTIALS_IN_MEMORY$|(?:COPILOT_)?INTERNET_ENVIRON?MENT$)|ACC_|ENV_PRODUCT_CLI_ACCOUNT_TYPE$)/;
 function isWorkBuddyUpstream(upstream) {
   return upstream === "workbuddy" || upstream === "workbuddy-ai";
@@ -22052,7 +22092,7 @@ async function prepareNativeCodeBuddy(alias, profileName, profile) {
   }
   if (!auth)
     throw new Error(`WorkBuddy has no independent login. Retry claudex-switch refresh ${alias}.`);
-  const config = join22(directory, "codebuddy-native");
+  const config = join23(directory, "codebuddy-native");
   await mkdir21(config, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
     await chmod14(config, 448);
@@ -22086,7 +22126,7 @@ async function ownLogin(directory, upstream) {
 // src/providers/cliproxyapi/native-cursor.ts
 init_paths();
 import { chmod as chmod15, mkdir as mkdir22 } from "node:fs/promises";
-import { join as join23 } from "node:path";
+import { join as join24 } from "node:path";
 async function prepareNativeCursor(alias, profileName, profile, refresh = false) {
   const directory = cliProxyAPIProfileDir(profile.profileId);
   let token = cursorAccessToken(await readSubscriptionAuth(directory, "cursor"));
@@ -22101,7 +22141,7 @@ async function prepareNativeCursor(alias, profileName, profile, refresh = false)
   }
   if (!token)
     throw new Error(`Cursor has no independent login. Retry claudex-switch refresh ${alias}.`);
-  const config = join23(directory, "cursor-native");
+  const config = join24(directory, "cursor-native");
   await mkdir22(config, { recursive: true, mode: 448 });
   if (process.platform !== "win32")
     await chmod15(config, 448);
@@ -22129,7 +22169,7 @@ function cursorAccessToken(auth) {
 }
 
 // src/commands/run.ts
-import { join as join24 } from "path";
+import { join as join25 } from "path";
 var HEADER_FLAGS = new Set(["--attribution-header"]);
 var MODEL_FLAGS = new Set(["-model", "--model"]);
 var CLAUDE_ATTRIBUTION_HEADER_ENV = "CLAUDE_CODE_ATTRIBUTION_HEADER";
@@ -22442,7 +22482,7 @@ async function runAliasSession(aliasOrName, forwardedArgs = [], spawnCommand = s
       localSettingsFile = await prepareLocalCLIProxyAPIClaudeSettings(profile, runtime, {
         inheritModel: inheritProxyModel,
         modelOverride: runOptions.modelOverride ? resolvedModel : undefined,
-        savedModel: (await readJson(join24(configDir, "settings.json"), {})).model
+        savedModel: (await readJson(join25(configDir, "settings.json"), {})).model
       });
     } catch (err) {
       try {
@@ -23195,7 +23235,7 @@ function parseSnapshot(snapshot) {
 // src/providers/cliproxyapi/usage.ts
 init_paths();
 import { readFile as readFile19, readdir as readdir14 } from "node:fs/promises";
-import { join as join29 } from "node:path";
+import { join as join30 } from "node:path";
 async function fetchCLIProxyAPIUsage(profile) {
   if (profile.upstream === "cursor" || profile.upstream === "workbuddy" || profile.upstream === "workbuddy-ai") {
     return fetchSubscriptionUsage(cliProxyAPIProfileDir(profile.profileId), profile.upstream);
@@ -23207,7 +23247,7 @@ async function fetchCLIProxyAPIUsage(profile) {
     const files = (await readdir14(directory)).filter((name) => name.endsWith(".json"));
     if (files.length !== 1)
       return { usage: null, note: "usage n/a" };
-    const auth = JSON.parse(await readFile19(join29(directory, files[0]), "utf8"));
+    const auth = JSON.parse(await readFile19(join30(directory, files[0]), "utf8"));
     if (auth.type !== "antigravity" || typeof auth.access_token !== "string" || !auth.access_token) {
       return { usage: null, note: "usage n/a" };
     }
@@ -24185,7 +24225,7 @@ init_source();
 init_esm9();
 import { randomUUID as randomUUID14 } from "node:crypto";
 import { rm as rm15, stat as stat14 } from "node:fs/promises";
-import { join as join32 } from "node:path";
+import { join as join33 } from "node:path";
 init_fs();
 init_paths();
 async function refresh(aliasOrName, options = {}) {
@@ -24406,7 +24446,7 @@ async function refreshNativeAntigravity(alias, profileName) {
 }
 async function stagedNativeAntigravityLogin(alias, profileName) {
   const live = await prepareNativeAntigravity(profileName);
-  const staging = join32(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
+  const staging = join33(claudeProfileDir(profileName), `.agy-native-login-${randomUUID14()}`);
   try {
     const { args, env, tokenFile } = await prepareNativeAntigravity(profileName, staging);
     const exitCode = await runLoginCommand("agy", args, env);
@@ -24602,7 +24642,7 @@ async function runLoginCommand(command, args, extraEnv) {
 
 // src/lib/update.ts
 import { realpathSync as realpathSync3 } from "fs";
-import { join as join33 } from "path";
+import { join as join34 } from "path";
 import { spawnSync as spawnSync10 } from "child_process";
 // package.json
 var package_default = {
@@ -24739,7 +24779,7 @@ function detectInstallMethod(argv = process.argv, execPath = process.execPath, r
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"]
     }));
-    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join33(bunGlobalBin, "claudex-switch")))) {
+    if (bunGlobalBin && (pathStartsWith(cliPath, bunGlobalBin) || pathStartsWith(realCliPath, bunGlobalBin) || realCliPath === resolveRealPath(join34(bunGlobalBin, "claudex-switch")))) {
       return "bun";
     }
   }
@@ -24961,7 +25001,7 @@ init_paths();
 import { spawnSync as spawnSync11 } from "child_process";
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4 } from "fs";
 import { homedir as homedir5 } from "os";
-import { dirname as dirname13, join as join34 } from "path";
+import { dirname as dirname13, join as join35 } from "path";
 
 // src/lib/sync-check.ts
 function parseVersion(text) {
@@ -25181,7 +25221,7 @@ function changeHold(flag, value) {
   console.log(flag === "--hold" ? `${name} held at ${holds[name]}: sync-check will not upgrade it. Resume: claudex-switch sync-check --unhold ${name}` : `${name} released: the next sync-check --apply upgrades it again.`);
 }
 function stateDir(env = process.env) {
-  return env.CLAUDEX_SYNC_STATE_DIR || join34(homedir5(), ".local", "state", "claudex-switch", "sync");
+  return env.CLAUDEX_SYNC_STATE_DIR || join35(homedir5(), ".local", "state", "claudex-switch", "sync");
 }
 async function fetchCatalog(env) {
   try {
@@ -25206,7 +25246,7 @@ async function fetchCatalog(env) {
 }
 function codexModelList() {
   try {
-    const data = JSON.parse(readFileSync3(join34(homedir5(), ".codex", "models_cache.json"), "utf-8"));
+    const data = JSON.parse(readFileSync3(join35(homedir5(), ".codex", "models_cache.json"), "utf-8"));
     const models = Array.isArray(data) ? data : data.models ?? [];
     const ids = new Set(models.map((m) => m.slug ?? m.id ?? "").filter(Boolean));
     return ids.size ? { ids, fetched: String(data.fetched_at ?? "?"), version: firstVersion(String(data.client_version ?? "")) } : null;
@@ -25260,12 +25300,12 @@ function writeReport(report, env = process.env) {
   mkdirSync2(dir, { recursive: true });
   const text = JSON.stringify(report, null, 2) + `
 `;
-  writeTextAtomicSync(join34(dir, `${report.at.slice(0, 10)}.json`), text);
-  writeTextAtomicSync(join34(dir, "latest.json"), text);
-  return join34(dir, "latest.json");
+  writeTextAtomicSync(join35(dir, `${report.at.slice(0, 10)}.json`), text);
+  writeTextAtomicSync(join35(dir, "latest.json"), text);
+  return join35(dir, "latest.json");
 }
 function health(env = process.env, now = new Date) {
-  const path = join34(stateDir(env), "latest.json");
+  const path = join35(stateDir(env), "latest.json");
   if (!existsSync(path))
     return { code: 1, text: `claudex-switch sync: no report yet (${path}); run claudex-switch sync-check --apply` };
   const report = JSON.parse(readFileSync3(path, "utf-8"));
@@ -27322,9 +27362,9 @@ function fail(message) {
 
 // src/commands/wrapped.ts
 init_source();
-import { mkdir as mkdir26, readdir as readdir17, writeFile as writeFile16 } from "fs/promises";
+import { mkdir as mkdir26, readdir as readdir17, writeFile as writeFile17 } from "fs/promises";
 import { homedir as homedir7, tmpdir as tmpdir6 } from "os";
-import { join as join38, resolve as resolve4 } from "path";
+import { join as join39, resolve as resolve4 } from "path";
 import { pathToFileURL as pathToFileURL3 } from "url";
 init_collect();
 init_analyze();
@@ -31849,7 +31889,7 @@ function renderTerminal(report, lang) {
 
 // src/lib/wrapped/locale.ts
 import { execFileSync } from "child_process";
-import { join as join35 } from "path";
+import { join as join36 } from "path";
 var LANGUAGE_TAG = /[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*/g;
 function macLanguages() {
   try {
@@ -31864,7 +31904,7 @@ function parseRegLanguages(out) {
   return value?.split("\\0").flatMap((v) => v.match(LANGUAGE_TAG) ?? []) ?? [];
 }
 function windowsLanguages() {
-  const reg = join35(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
+  const reg = join36(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
   for (const [key, name] of [
     ["HKCU\\Control Panel\\Desktop", "PreferredUILanguages"],
     ["HKCU\\Control Panel\\Desktop\\MuiCached", "MachinePreferredUILanguages"]
@@ -31908,9 +31948,9 @@ init_remote();
 // src/lib/wrapped/png.ts
 import { spawn as spawn13 } from "child_process";
 import { existsSync as existsSync3 } from "fs";
-import { mkdtemp as mkdtemp3, readFile as readFile24, rm as rm16, writeFile as writeFile15 } from "fs/promises";
+import { mkdtemp as mkdtemp3, readFile as readFile24, rm as rm16, writeFile as writeFile16 } from "fs/promises";
 import { tmpdir as tmpdir5 } from "os";
-import { delimiter, join as join37 } from "path";
+import { delimiter, join as join38 } from "path";
 import { pathToFileURL as pathToFileURL2 } from "url";
 function onPath(names, env) {
   const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
@@ -31918,7 +31958,7 @@ function onPath(names, env) {
   for (const name of names) {
     for (const dir of dirs) {
       for (const ext of exts) {
-        const candidate = join37(dir, name + ext);
+        const candidate = join38(dir, name + ext);
         if (existsSync3(candidate))
           return candidate;
       }
@@ -31928,14 +31968,14 @@ function onPath(names, env) {
 }
 function browserCandidates(env = process.env, platform = process.platform) {
   if (platform === "darwin") {
-    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join37(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
+    return ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser", "Google Chrome Canary"].flatMap((app) => [`/Applications/${app}.app/Contents/MacOS/${app}`, join38(env.HOME ?? "", `Applications/${app}.app/Contents/MacOS/${app}`)]);
   }
   if (platform === "win32") {
     const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((r) => !!r);
     return roots.flatMap((root) => [
-      join37(root, "Google", "Chrome", "Application", "chrome.exe"),
-      join37(root, "Microsoft", "Edge", "Application", "msedge.exe"),
-      join37(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+      join38(root, "Google", "Chrome", "Application", "chrome.exe"),
+      join38(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+      join38(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
     ]);
   }
   return [];
@@ -31973,18 +32013,18 @@ function isPng(bytes, width, height) {
   return !!bytes && bytes.length > 24 && bytes.subarray(1, 4).toString() === "PNG" && bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height;
 }
 async function renderPngs(jobs, renderer) {
-  const work = await mkdtemp3(join37(tmpdir5(), "claudex-wrapped-png-"));
+  const work = await mkdtemp3(join38(tmpdir5(), "claudex-wrapped-png-"));
   try {
     const results = [];
     for (const [index, job] of jobs.entries()) {
       await rm16(job.out, { force: true });
-      const svgFile = join37(work, `card-${index}.svg`);
-      await writeFile15(svgFile, job.svg);
+      const svgFile = join38(work, `card-${index}.svg`);
+      await writeFile16(svgFile, job.svg);
       if (renderer.kind === "rsvg") {
         await run3(renderer.path, ["-w", String(job.width), "-h", String(job.height), "-o", job.out, svgFile], 60000);
       } else {
-        const page = join37(work, `card-${index}.html`);
-        await writeFile15(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
+        const page = join38(work, `card-${index}.html`);
+        await writeFile16(page, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}svg{display:block}</style></head><body>${job.svg}</body></html>`);
         await run3(renderer.path, [
           ...process.platform === "darwin" ? ["--use-mock-keychain"] : [],
           "--headless=new",
@@ -31998,7 +32038,7 @@ async function renderPngs(jobs, renderer) {
           "--disable-component-update",
           "--disable-sync",
           "--force-device-scale-factor=1",
-          `--user-data-dir=${join37(work, `profile-${index}`)}`,
+          `--user-data-dir=${join38(work, `profile-${index}`)}`,
           `--window-size=${job.width},${job.height}`,
           `--screenshot=${job.out}`,
           pathToFileURL2(page).href
@@ -32134,7 +32174,7 @@ async function findRepos(root, depth = 3) {
     return [root];
   if (depth === 0)
     return [];
-  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join38(root, e.name), depth - 1)));
+  const nested = await Promise.all(entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).map((e) => findRepos(join39(root, e.name), depth - 1)));
   return nested.flat();
 }
 function chineseHint(options, entry) {
@@ -32225,12 +32265,12 @@ async function wrapped(args = [], entry = "installed") {
 `);
     return;
   }
-  const pngDir = options.png === undefined ? null : options.png || join38(tmpdir6(), fileStem(options.year));
-  const out = options.out ?? join38(pngDir ?? tmpdir6(), `${fileStem(options.year)}.html`);
+  const pngDir = options.png === undefined ? null : options.png || join39(tmpdir6(), fileStem(options.year));
+  const out = options.out ?? join39(pngDir ?? tmpdir6(), `${fileStem(options.year)}.html`);
   const html = renderHtml(report, options.lang);
   if (pngDir)
     await mkdir26(pngDir, { recursive: true });
-  await writeFile16(out, html);
+  await writeFile17(out, html);
   if (pngDir)
     await exportPngs(report, options, pngDir, out);
   if (options.png === undefined) {
@@ -32302,7 +32342,7 @@ async function exportPngs(report, options, dir, reportFile) {
   }));
   const jobs = cards.map((card) => {
     const [width, height] = kit.size(card);
-    return { svg: kit.render(card), width, height, out: join38(dir, kit.fileName(card)) };
+    return { svg: kit.render(card), width, height, out: join39(dir, kit.fileName(card)) };
   });
   if (options.all) {
     const shown = options.showPhrase ? report : withoutPhrases(report);
@@ -32311,7 +32351,7 @@ async function exportPngs(report, options, dir, reportFile) {
       svg: renderCardSvg(card, index, story.length, options.lang, report.year, { anon: !options.showProjects }),
       width: 1080,
       height: 1350,
-      out: join38(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
+      out: join39(dir, `${fileStem(report.year)}-${String(index + 1).padStart(2, "0")}.png`)
     }));
   }
   const renderer = findRenderer();
@@ -32322,12 +32362,12 @@ async function exportPngs(report, options, dir, reportFile) {
       files.push(job.out);
     else {
       const svg = job.out.replace(/\.png$/, ".svg");
-      await writeFile16(svg, job.svg);
+      await writeFile17(svg, job.svg);
       files.push(svg);
     }
   }
   const text = kit.shareText(cards[0]);
-  await writeFile16(join38(dir, "share.txt"), `${text}
+  await writeFile17(join39(dir, "share.txt"), `${text}
 `);
   const summary = {
     year: report.year,
@@ -32339,7 +32379,7 @@ async function exportPngs(report, options, dir, reportFile) {
     renderer: renderer ? renderer.kind : null,
     containsProjectNames: options.showProjects
   };
-  await writeFile16(join38(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
+  await writeFile17(join39(dir, "summary.json"), `${JSON.stringify(summary, null, 2)}
 `);
   const stats = topStats(report, options.lang).map((s) => s.short).join(" · ");
   console.log(`  ${source_default.green("✓")} ${source_default.bold(zh ? `你的 ${report.year} 年度名片已生成！` : `Your ${report.year} Wrapped cards are ready!`)}`);
@@ -32352,9 +32392,9 @@ async function exportPngs(report, options, dir, reportFile) {
   for (const [i, card] of cards.entries())
     console.log(`    ${source_default.cyan(files[i])}  ${source_default.dim(kit.cardTitle(card))}`);
   if (options.all)
-    console.log(`    ${source_default.cyan(join38(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
-  console.log(`    ${source_default.cyan(join38(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
-  console.log(`    ${source_default.cyan(join38(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
+    console.log(`    ${source_default.cyan(join39(dir, `${fileStem(report.year)}-01…${String(jobs.length - cards.length).padStart(2, "0")}`))}  ${source_default.dim(zh ? "完整故事卡" : "the full story")}`);
+  console.log(`    ${source_default.cyan(join39(dir, "share.txt"))}  ${source_default.dim(zh ? "分享文案" : "share text")}`);
+  console.log(`    ${source_default.cyan(join39(dir, "summary.json"))}  ${source_default.dim(zh ? "机器可读摘要" : "machine-readable summary")}`);
   if (!renderer || done.some((ok) => !ok)) {
     blank();
     console.log(source_default.yellow(zh ? "    没找到可用的 Chrome / Edge（或 rsvg-convert），部分卡片存成了 SVG。装一个浏览器后重新运行，或用浏览器打开 SVG 另存为图片。" : "    No Chrome / Edge (or rsvg-convert) found, so some cards were saved as SVG. Install a browser and run again, or open the SVG in a browser to save it as an image."));
@@ -32488,7 +32528,7 @@ function isRepoLocalEntrypoint(scriptPath) {
   }
   if (!root)
     return false;
-  const packageFile = join39(root, "package.json");
+  const packageFile = join40(root, "package.json");
   if (!existsSync4(packageFile))
     return false;
   try {

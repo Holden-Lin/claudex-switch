@@ -80,6 +80,29 @@ describe("isolated Codex login", () => {
     expect(await pending).toEqual({ exitCode: 130, auth: null });
   });
 
+  test("the home is removed only after the App Server and what it started are gone", async () => {
+    // Ignores SIGTERM for 1.5 s and keeps writing into its home meanwhile.
+    process.env.PATH = `${join(import.meta.dir, "fixtures", "lingering-codex")}:${process.env.PATH}`;
+    const pidsFile = join(TEST_HOME, "lingering-pids.json");
+    process.env.LINGERING_PIDS_FILE = pidsFile;
+    try {
+      expect(await runIsolatedCodexLogin()).toEqual({ exitCode: 1, auth: null });
+      await Bun.sleep(300);
+      expect(homes.map((home) => existsSync(home))).toEqual([false]);
+      const alive = (JSON.parse(readFileSync(pidsFile, "utf-8")) as number[]).filter((pid) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      expect(alive).toEqual([]);
+    } finally {
+      delete process.env.LINGERING_PIDS_FILE;
+    }
+  });
+
   test("a Codex without App Server login can still sign in, and says the window may not be private", async () => {
     start({ codexLogins: [ACCOUNT], codexAppServer: "unsupported" });
     const result = await runIsolatedCodexLogin();

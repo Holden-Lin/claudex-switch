@@ -54,7 +54,7 @@
 | 注册表 `active_account_key` | `~/.codex/accounts/registry.json` | add.ts:671、refresh.ts:459/464、use.ts:166 |
 | 默认账号 `--run` 租约 | `~/.claudex-switch/codex-default-sessions/<pid>-<uuid>.json` | run.ts 启动默认账号会话时写、退出时删（`acquireCodexDefaultSessionLease`）；`use` 切到其他 Codex 账号前读（`liveCodexDefaultSessions`，进程已不在的租约删掉）|
 
-子进程：`codex app-server` 的 `account/login/start`（login.ts）在 0700 临时 `CODEX_HOME` 里登录，由 claudex-switch 在无痕窗口打开返回的登录页；App Server 不支持时才退回 `codex login`，并提示可能是普通窗口。两者都去掉 `OPENAI_API_KEY` / `CODEX_API_KEY` / `CODEX_ACCESS_TOKEN`。额度查询另开空的临时 `CODEX_HOME`，不复制配置和凭据，以 `chatgptAuthTokens` 只发送 access token、account ID、plan；不发送 refresh token，也不响应刷新请求。access token 过期、403、网络错误及旧 CLI 不支持该协议时显示 `usage n/a`，只有明确的永久凭据失效错误才显示 `login expired`。全仓库无 Codex logout / revoke 调用。
+子进程：`codex app-server` 的 `account/login/start`（login.ts）在 0700 临时 `CODEX_HOME` 里登录，由 claudex-switch 在无痕窗口打开返回的登录页；App Server 不支持时才退回 `codex login`，并提示可能是普通窗口。两者都去掉 `OPENAI_API_KEY` / `CODEX_API_KEY` / `CODEX_ACCESS_TOKEN`。App Server 以独立进程组启动；结束时先 SIGTERM，100 ms 后对整组 SIGKILL，等它退出后才删临时 `CODEX_HOME`（已登录的 App Server 收到 SIGTERM 后还要 0.2–1.3 s 才退出，期间会把删掉的目录重建出来）。额度查询另开空的临时 `CODEX_HOME`，不复制配置和凭据（只写一行 `[features] plugins = false`，免得每次启动都把插件仓库克隆进 `.tmp`），以 `chatgptAuthTokens` 只发送 access token、account ID、plan；不发送 refresh token，也不响应刷新请求。access token 过期、403、网络错误及旧 CLI 不支持该协议时显示 `usage n/a`，只有明确的永久凭据失效错误才显示 `login expired`。全仓库无 Codex logout / revoke 调用。
 
 并发边界（2026-12-11，Codex 0.174.0）：`AuthManager.refresh_lock` 是进程内 `Semaphore`，不是跨进程文件锁。共用 run-home 能让后续重读看到新凭据，不能阻止两个 Codex 进程同时从内存中的旧 refresh token 发起刷新；普通 `codex`、审批会话及子代理都可能参与。claudex-switch 的文件锁只串行化自身的初始化与显式登录发布，Codex 不遵守这个锁，不能宣称刷新已串行化。ROOT 决定保留多进程；上游令牌轮换重用或撤销仍可能要求重新登录。已确认的本地风险是临时副本独立刷新和启动重写，不能据此认定 OpenAI 已对这次事故执行整族令牌撤销。真实账号登录、登出和刷新均未用于验证。
 

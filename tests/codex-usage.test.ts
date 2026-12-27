@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "events";
-import { mkdir, readdir, writeFile } from "fs/promises";
+import { existsSync, readFileSync } from "fs";
+import { mkdir, readdir, readFile, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import { PassThrough } from "stream";
-import type { ChildProcess } from "child_process";
+import { spawn, type ChildProcess } from "child_process";
 import { CODEX_AUTH_FILE, CODEX_CONFIG_FILE } from "../src/lib/paths";
 import {
   readActiveAuth,
@@ -23,7 +24,7 @@ import {
 } from "../src/providers/codex/usage";
 import { formatUsage, formatWeeklyReset } from "../src/lib/ui";
 import type { CodexAuthFile, CodexRegistry } from "../src/types";
-import { makeJwt, resetTestHome } from "./helpers";
+import { makeJwt, resetTestHome, TEST_HOME } from "./helpers";
 
 const accountKey = "user-1::acct-1";
 
@@ -157,7 +158,10 @@ describe("Codex App Server usage", () => {
         proc.stdin = stdin;
         proc.stdout = stdout;
         proc.stderr = stderr;
-        proc.kill = () => true;
+        proc.kill = () => {
+          queueMicrotask(() => proc.emit("exit", null, "SIGTERM"));
+          return true;
+        };
 
         let input = "";
         stdin.on("data", (chunk) => {
@@ -174,8 +178,13 @@ describe("Codex App Server usage", () => {
             } else if (request.id === 2) {
               stdout.write(`${JSON.stringify({ id: 2, result: { type: "chatgptAuthTokens" } })}\n`);
             } else if (request.id === 1) {
-              void readdir(isolatedHome).then((files) => {
-                expect(files).toEqual([]);
+              void Promise.all([
+                readdir(isolatedHome),
+                readFile(join(isolatedHome, "config.toml"), "utf-8"),
+              ]).then(([files, config]) => {
+                // Only the switch that stops the plugin sync; no auth, no copied config.
+                expect(files).toEqual(["config.toml"]);
+                expect(config).toBe("[features]\nplugins = false\n");
                 stdout.write(
                   `${JSON.stringify({ id: 1, result: rateLimits })}\n`,
                 );
@@ -199,6 +208,38 @@ describe("Codex App Server usage", () => {
     expect(JSON.stringify(requests)).not.toContain("refresh-old");
     expect(result).toEqual({ response: rateLimits, refreshedAuth: null });
     await expect(Bun.file(isolatedHome).exists()).resolves.toBe(false);
+  });
+
+  test("returns only once the App Server and what it started are gone, leaving no home behind", async () => {
+    // Real child processes: the fake ignores SIGTERM for 1.5 s and keeps
+    // writing into its home, as a signed-in Codex 0.177 does while shutting down.
+    const fake = join(import.meta.dir, "fixtures", "lingering-codex", "codex");
+    const pidsFile = join(TEST_HOME, "lingering-pids.json");
+    let isolatedHome = "";
+    const started = Date.now();
+    const result = await readCodexRateLimits(makeAuth("refresh-old"), (_command, args, options) => {
+      isolatedHome = options.env.CODEX_HOME ?? "";
+      return spawn(process.execPath, [fake, ...args], {
+        ...options,
+        env: { ...options.env, LINGERING_PIDS_FILE: pidsFile },
+      });
+    });
+    const elapsed = Date.now() - started;
+
+    expect(result.response.rateLimits?.primary?.usedPercent).toBe(25);
+    // A quota read does not sit out the server's slow shutdown.
+    expect(elapsed).toBeLessThan(1_200);
+    await Bun.sleep(300);
+    expect(existsSync(isolatedHome)).toBe(false);
+    const alive = (JSON.parse(readFileSync(pidsFile, "utf-8")) as number[]).filter((pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    expect(alive).toEqual([]);
   });
 
   test.each([
